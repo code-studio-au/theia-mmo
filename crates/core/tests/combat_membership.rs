@@ -198,7 +198,8 @@ fn adversarial_distinct_attempts_never_grow_beyond_the_declared_bound() {
 #[test]
 fn profile_is_strict_bounded_and_explicitly_fixture_versioned() {
     let parsed = Profile::from_json(PROFILE).unwrap();
-    assert_eq!(parsed.maximum_opponents(), MAX_OPPONENTS);
+    assert_eq!(parsed.maximum_opponents(), 32);
+    assert_eq!(profile(MAX_OPPONENTS).maximum_opponents(), MAX_OPPONENTS);
     assert_eq!(parsed.hostility_grace_ms(), 5000);
     assert_eq!(parsed.id().as_str(), "theia.dev.combat-membership-v1");
     let original: serde_json::Value = serde_json::from_slice(PROFILE).unwrap();
@@ -206,7 +207,7 @@ fn profile_is_strict_bounded_and_explicitly_fixture_versioned() {
         ("schema", serde_json::json!(2)),
         ("ruleset", serde_json::json!("classic_verified")),
         ("maximum_opponents", serde_json::json!(0)),
-        ("maximum_opponents", serde_json::json!(33)),
+        ("maximum_opponents", serde_json::json!(MAX_OPPONENTS + 1)),
         ("hostility_grace_ms", serde_json::json!(99)),
         ("hostility_grace_ms", serde_json::json!(60001)),
         ("unknown", serde_json::json!(true)),
