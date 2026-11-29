@@ -68,6 +68,7 @@ fn checked_population_uses_real_world_combat_and_fresh_respawn_ids_at_all_rates(
             volume: request.volume.clone(),
             target_alive: request.count as u16,
             respawn_seconds: 30,
+            rank: theia_zone::spawn_groups::Rank::Standard,
             roam_radius_metres: 0.,
             patrol_path: None,
             seed: request.seed,

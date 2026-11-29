@@ -654,14 +654,29 @@ fn present(
             .map_or(30., |s| f64::from(s.tick_hz));
         let health = combat.targets.iter().find(|h| Some(h.entity) == selected);
         panel.has_target = health.is_some_and(|h| h.current > 0);
-        panel.target_is_wolf = health.is_some() && creature_visuals.is_some();
-        if let Some(health) = health {
-            panel.target_level = network.physical_profile().and_then(|profile| {
-                profile
-                    .stats()
-                    .creature(profile.creature_definition())
-                    .map(|stats| stats.level())
+        panel.target_is_wolf = creature_visuals.is_some()
+            && selection.as_ref().is_none_or(|s| s.friendly.is_none())
+            && network.hostile_portrait_target(&state).is_some_and(|id| {
+                state.targeting.as_ref().is_some_and(|view| {
+                    view.targets
+                        .iter()
+                        .any(|t| t.key.entity == id && t.kind.wildlife_id().is_none())
+                })
             });
+        if let Some(health) = health {
+            panel.target_level = state
+                .targeting
+                .as_ref()
+                .and_then(|view| view.targets.iter().find(|t| Some(t.key.entity) == selected))
+                .and_then(|target| target.kind.authored_level())
+                .or_else(|| {
+                    network.physical_profile().and_then(|profile| {
+                        profile
+                            .stats()
+                            .creature(profile.creature_definition())
+                            .map(|stats| stats.level())
+                    })
+                });
             panel.target_mana = health.mana.map(|pool| [pool.current(), pool.maximum()]);
         }
         panel.health = health.map_or(0., |h| h.current as f32 / h.maximum as f32);

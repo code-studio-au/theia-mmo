@@ -265,7 +265,7 @@
       "id": "theia.dev.quest-follow-ranger",
       "version": 1,
       "title": "Follow the NPC",
-      "description": "Follow Ranger Elowen to the ancient tree in the eastern grove. Stay within 10 metres; she will wait if you fall behind. Speak to her at the tree to complete the quest.",
+      "description": "Follow Ranger Elowen to the ancient tree in the eastern grove. Stay within 10 metres so she can lead the way. Help her fight any wolves at the meeting point, then speak to her at the tree.",
       "prerequisites": [
         "theia.dev.quest-meet-ranger"
       ],
@@ -286,7 +286,7 @@
             {
               "kind": "follow_npc",
               "id": "theia.dev.follow-ranger.objective",
-              "label": "Follow Ranger Elowen (stay within 10 m)",
+              "label": "Follow Ranger Elowen and secure the meeting point",
               "npc": "theia.dev.ranger",
               "travel": {
                 "max_distance_metres": 10,

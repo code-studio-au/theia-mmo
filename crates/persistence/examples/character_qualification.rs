@@ -11,7 +11,16 @@ async fn main() -> theia_persistence::Result<()> {
         .ok_or(Error::Invalid("Expected write or read"))?;
     let realm = RealmId::parse("74686569-6100-0000-0000-000000000005").unwrap();
     let world = [83; 32];
-    let appearance = theia_core::appearance::Appearance::new([1, 3, 4, 0, 2, 3, 1]).unwrap();
+    let appearance = theia_core::appearance::Appearance::new([1, 22, 38, 0, 2, 3, 1])
+        .unwrap()
+        .select(7, 7)
+        .select(8, 29)
+        .select(18, 28)
+        .select(21, 15)
+        .select(28, 11)
+        .with_dye(0, Some([13, 201, 72]))
+        .with_dye(1, Some([255, 0, 255]))
+        .with_dye(6, Some([0, 0, 0]));
     let position = GlobalPosition::new([8123.5, -17.125, 8000.5]).unwrap();
     let mut store = Store::connect_loopback(&url, realm).await?;
     let owner = store

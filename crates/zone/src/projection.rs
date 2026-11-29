@@ -134,6 +134,7 @@ mod tests {
                 yaw_degrees: 0.,
                 radius_metres: 1.,
                 definition: None,
+                npc: None,
             }],
             paths: vec![GuidePath {
                 id: 4,

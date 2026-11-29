@@ -52,7 +52,10 @@ pub(super) fn put(bytes: &mut Vec<u8>, fact: &Fact, profile: &Profile) -> Result
     word(bytes, fact.target.entity.value());
     bytes.push(index(profile, &fact.ability)?);
     word(bytes, fact.actor_generation.get());
-    number(bytes, fact.draws.base);
+    number(
+        bytes,
+        crate::simulation::combat::level::pack(fact.draws.base, fact.draws.attack_level)?,
+    );
     bytes.extend(fact.draws.landing.value().to_le_bytes());
     bytes.extend(
         fact.draws
@@ -78,7 +81,7 @@ pub(super) fn get(read: &mut Read<'_>, epoch: u64, profile: &Profile) -> Result<
     let ability = ability(profile, read.byte()?)?;
     let actor_generation =
         NonZeroU64::new(read.word()?).ok_or("Missing ability-damage player life")?;
-    let base = read.number()?;
+    let (base, attack_level) = crate::simulation::combat::level::unpack(read.number()?)?;
     let landing = Roll::new(u16::from_le_bytes(read.take::<2>()?))
         .ok_or("Ability landing roll exceeds domain")?;
     let critical = match u16::from_le_bytes(read.take::<2>()?) {
@@ -91,6 +94,7 @@ pub(super) fn get(read: &mut Read<'_>, epoch: u64, profile: &Profile) -> Result<
     let position = get_point(read)?;
     let draws = Draws {
         base,
+        attack_level,
         landing,
         critical,
     };

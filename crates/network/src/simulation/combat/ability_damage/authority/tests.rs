@@ -376,8 +376,8 @@ fn preview_failure_capacity_and_deadline_checks_leave_damage_and_rng_uncommitted
     a.events.clear();
     let state = a.ordinary_creature_state(&w, npc, h.actor).unwrap();
     let runtime = a.ability_damage.as_ref().unwrap();
-    let p = runtime.preview(&h.ability, state, hp).unwrap();
-    let p2 = runtime.preview(&h.ability, state, hp).unwrap();
+    let p = runtime.preview(&h.ability, state, hp, 0).unwrap();
+    let p2 = runtime.preview(&h.ability, state, hp, 0).unwrap();
     assert_eq!(p.draws, p2.draws);
     assert_eq!(runtime.random.base_draws(), 0);
     a.creatures[0].current = 1;

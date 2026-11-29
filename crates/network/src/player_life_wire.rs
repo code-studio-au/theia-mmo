@@ -100,7 +100,10 @@ fn valid(profile: &Profile, rate: TickRate, value: &Observation) -> bool {
     if value.combat.is_some()
         || value.profile != profile.hash()
         || value.movement_stream == 0
-        || value.maximum_health != profile.life().stats().maximum_health()
+        || !profile
+            .life()
+            .stats()
+            .valid_level_health(value.maximum_health)
         || value.health > value.maximum_health
         || (value.health == 0) != value.respawn_at.is_some()
     {
@@ -349,15 +352,29 @@ impl ClientState {
                     Err("Conflicting life observations at one tick")
                 };
             }
-            if value.key.generation == old.key.generation && value.health > old.health {
-                return Err("Health increased without a new life");
-            }
-            if value.key.generation == old.key.generation
-                && old.health > 0
-                && value.health == 0
-                && value.movement_stream == old.movement_stream
-            {
-                return Err("Death has no movement reset");
+            if value.key.generation == old.key.generation {
+                if old.health == 0 && value.health > 0 {
+                    return Err("Respawn has no new life");
+                }
+                if old.health > 0
+                    && value.health == 0
+                    && value.movement_stream == old.movement_stream
+                {
+                    return Err("Death has no movement reset");
+                }
+                if value.health > old.health {
+                    let stats = self.profile.life().stats();
+                    // A fractional remainder can already be pending at the previous observation.
+                    let regeneration = (value.tick - old.tick)
+                        .saturating_mul(u64::from(stats.health_regeneration_per_second()))
+                        .div_ceil(u64::from(self.rate.hz()));
+                    let level_gain = value.maximum_health.saturating_sub(old.maximum_health);
+                    if u64::from(value.health - old.health) > regeneration + u64::from(level_gain) {
+                        return Err(
+                            "Health increase exceeds configured regeneration and level gain",
+                        );
+                    }
+                }
             }
             if value.key.generation != old.key.generation
                 || value.movement_stream != old.movement_stream

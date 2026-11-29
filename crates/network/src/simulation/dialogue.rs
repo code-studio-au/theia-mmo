@@ -309,6 +309,7 @@ impl World {
             .map(|(npc, c)| crate::dialogue::ContactPresence {
                 npc: npc.clone(),
                 guide: c.guide,
+                cue: None,
             })
             .collect();
         // Commit only after every support/reference check succeeds.
@@ -362,6 +363,7 @@ impl World {
                     position: self.follow.position(actor, npc, c.guide.position),
                     ..c.guide
                 },
+                cue: self.follow.cue(actor, npc, self.tick),
             })
             .collect()
     }

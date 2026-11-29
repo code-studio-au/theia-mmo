@@ -19,6 +19,11 @@ from static_geometry import accessor, hierarchy, transformed_bounds
 
 MAX_ASSET_BYTES = 32 * 1024 * 1024
 MAX_LIBRARY_BYTES = 128 * 1024 * 1024
+STANDALONE_PROFILES = {
+    'unity-standard-opaque-v1': 'standard-opaque',
+    'unity-standard-normal-v1': 'standard-normal',
+    'unity-scenery-albedo-v1': 'scenery-albedo',
+}
 
 
 def digest(path):
@@ -60,7 +65,7 @@ def stage(batch, selection, output, prototypes=()):
     if output.exists() or batch.is_relative_to(output) or selection.is_relative_to(output):
         raise ValueError('Use a new output folder outside the inputs')
     chosen = json.loads(selection.read_bytes())
-    if chosen['schema'] != 1 or not 1 <= len(chosen['assets']) <= 64:
+    if chosen['schema'] != 1 or not 1 <= len(chosen['assets']) <= 128:
         raise ValueError('Unsupported scenery selection')
     records = [(r, batch / 'prototypes' / r['key'])
                for r in json.loads((batch / 'batch.json').read_bytes())['converted']]
@@ -69,10 +74,11 @@ def stage(batch, selection, output, prototypes=()):
         if root.is_relative_to(output):
             raise ValueError('Use an output outside the prototype inputs')
         conversion = json.loads((root / 'conversion.json').read_bytes())
-        if conversion.get('material_plan', {}).get('profile') != 'unity-standard-normal-v1':
-            raise ValueError('Standalone prototypes require the qualified Standard normal profile')
+        profile = STANDALONE_PROFILES.get(conversion.get('material_plan', {}).get('profile'))
+        if profile is None:
+            raise ValueError('Unsupported standalone scenery material profile')
         records.append((dict(source=conversion['prefab'], key=digest(root / 'conversion.json'),
-                             profile='standard-normal', prototype_sha256=conversion['preview_sha256']), root))
+                             profile=profile, prototype_sha256=conversion['preview_sha256']), root))
     prepared, used, total = [], set(), 0
     for item in chosen['assets']:
         identifier = item['id']
@@ -80,13 +86,15 @@ def stage(batch, selection, output, prototypes=()):
             raise ValueError('Invalid or duplicate scenery ID')
         used.add(identifier)
         profile = item.get('profile', 'standard-opaque')
-        if profile not in ('standard-opaque', 'full-static', 'standard-normal'):
+        if profile not in ('standard-opaque', 'full-static', 'standard-normal', 'scenery-albedo'):
             raise ValueError('Unsupported scenery material profile')
         prototype = item.get('prototype')
         if prototype is not None and not re.fullmatch('[0-9a-f]{64}', prototype):
             raise ValueError('Invalid explicit prototype key')
+        source = item.get('source')
         matches = [(r, root) for r, root in records if Path(r['source']).stem == item['prefab']
-                   and r.get('profile') == profile and (prototype is None or r['key'] == prototype)]
+                   and r.get('profile') == profile and (prototype is None or r['key'] == prototype)
+                   and (source is None or r['source'] == source)]
         if len(matches) != 1:
             raise ValueError(f'Expected one qualified material binding: {item["prefab"]}')
         record, root = matches[0]
@@ -118,6 +126,10 @@ def stage(batch, selection, output, prototypes=()):
                     or geometry.get('passed') is not True or geometry.get('asset_sha256') != sha
                     or 'normal' not in proof.get('verified_material', {})):
                 raise ValueError('Standard normal prototype lacks matching geometry/material evidence')
+        if profile == 'scenery-albedo' and (
+                conversion.get('material_plan', {}).get('profile') != 'unity-scenery-albedo-v1'
+                or proof.get('source_palette_pixels_exact') is not True):
+            raise ValueError('Scenery albedo requires verified source atlas pixels')
         if profile == 'full-static':
             if conversion.get('profile', {}).get('profile') != 'synty-full-static-foliage-v1' or conversion.get('canonical_mesh') is not True:
                 raise ValueError('Foliage needs the qualified canonical static profile')
@@ -144,6 +156,9 @@ def stage(batch, selection, output, prototypes=()):
         if profile == 'standard-normal':
             entry['source']['limitations'] = [conversion['normal_scope'], conversion['material_plan']['scope']]
             entry['source']['geometry_reference_sha256'] = digest(root / 'canonical-reference.json')
+            entry['source']['conversion_sha256'] = digest(root / 'conversion.json')
+        if profile == 'scenery-albedo':
+            entry['source']['limitations'] = [conversion['material_plan']['scope']]
             entry['source']['conversion_sha256'] = digest(root / 'conversion.json')
         choice = item.get('collision')
         collision = None
@@ -193,6 +208,6 @@ if __name__ == '__main__':
     parser.add_argument('selection', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--prototype', action='append', type=Path, default=[],
-                        help='additional independently verified Standard normal prototype directory')
+                        help='additional independently verified static prototype directory')
     args = parser.parse_args()
     print(json.dumps(stage(args.batch, args.selection, args.output, args.prototype), indent=2))

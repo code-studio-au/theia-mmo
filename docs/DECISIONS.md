@@ -4,6 +4,48 @@ Adopted decisions, with later explicit supersessions taking precedence. Historic
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+28 November 2026 — Ranger finishing blows and threat
+
+Elowen's sword and spells can kill the assigned wolves and advance the escort.
+Her threat is damage-based and applies only to the wolf she hits. Player
+finishing blows retain ordinary reward attribution. This supersedes the earlier
+player-finishing-blow rule for the escort below.
+
+28 November 2026 — authored modular NPCs and Ranger assistance
+
+Use the player's modular rig and supported clips for authored village NPCs.
+Keep role presets and individually editable, validated parts in the zone
+document. Move enclosed face coverings to Headwear while keeping their IDs.
+Apply a default 30 m Tab search radius to new selections using the supported
+metric range setting. Preserve explicit selection and separate attack ranges.
+
+Elowen waits along the existing follow route and assists at its meeting point.
+The editor sets the assist radius, wolf count and use of spells. The encounter
+uses two or three checked wolves, invulnerable NPC assistance, cooldown-based
+casts and player finishing blows. Damage, threat, range and timing are local
+development encounter values. Preserve the quest ID, journal and turn-in.
+[NPC and escort behavior](gameplay/NPC_DIALOGUE_FOUNDATION.md).
+
+28 November 2026 — full modular character creation and entry portrait:
+The user requests every available part in the owned modular hero pack, larger
+caption-free previews, wheel scrolling with a scrollbar, a fitting Accessories
+label and additional skin tones without explanatory text. Preserve existing
+character looks and validate all cosmetic choices on the server. Photograph the
+actual admitted character once on world entry, framed tightly around the face
+and headgear, for the player HUD. After this slice, implement the pack's clothing
+dye channels with custom colours persisted and presented on the character.
+The user subsequently requests full-colour option thumbnails that follow the
+selected skin tone, a Body tab with male/female tiles on the right, and a left
+colour panel that switches between skin, hair and gear dyes by category. Replace
+full-character fallback tiles with remove/reset symbols. Order skin swatches
+light to dark, style the colour picker/sliders consistently, and make the entry
+portrait a fixed eye-centred close crop even when headwear is cut off. Keep all
+portrait content clipped inside its frame and wait for its GPU-ready image before
+revealing gameplay.
+Use standard Bevy materials/UI/rendering; these remain cosmetics rather than
+inventory, stats or a dye economy. Keep work local; no publication is authorized.
+See [character customisation](client/CHARACTER_CUSTOMISATION.md).
+
 27 November 2026 — documentation ownership and archive:
 The user requested a review of all docs, archival of outdated material worth
 retaining, deletion of unnecessary documents and categorisation into subfolders.

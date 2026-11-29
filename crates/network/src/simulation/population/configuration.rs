@@ -1,6 +1,6 @@
 //! Bounded startup configuration shared by authority and client identity setup.
-use super::{Binding, authoring};
-use crate::{Result, navigation, procedural, simulation::creatures};
+use super::{Binding, EscortPack, Wildlife, authoring};
+use crate::{Result, navigation, procedural, simulation::creatures, targeting::Kind};
 use serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
 
@@ -64,6 +64,7 @@ pub struct Loaded {
     creature_bytes: Vec<u8>,
     navigation: navigation::Store,
     destinations: Vec<theia_zone::markers::Marker>,
+    directory: PathBuf,
 }
 impl Loaded {
     pub fn open(path: &Path, source: &procedural::Source) -> Result<Self> {
@@ -78,7 +79,7 @@ impl Loaded {
             serde_json::from_slice(&crate::content::read_bounded(&path, MAX_BYTES)?)?;
         if !matches!(
             (document.schema, document.access_path),
-            (1, None) | (2, Some(_))
+            (1, None) | (2, Some(_)) | (3 | 4, _)
         ) {
             return Err("Unsupported population configuration schema".into());
         }
@@ -115,7 +116,7 @@ impl Loaded {
         } else {
             (document.access_from, None)
         };
-        let (mut prepared, binding) = authoring::prepare(
+        let (mut prepared, mut binding) = authoring::prepare(
             &zone,
             document.group,
             definition,
@@ -135,6 +136,141 @@ impl Loaded {
             .filter(|m| m.kind == theia_zone::markers::MarkerKind::Quest)
             .cloned()
             .collect();
+        for contact in store.contacts() {
+            let Some(assist) = contact.settings.and_then(|settings| settings.assist) else {
+                continue;
+            };
+            if binding.definition().aggro().is_none() {
+                return Err("Escort assistance requires an aggressive wolf definition".into());
+            }
+            let marker = destinations
+                .iter()
+                .find(|m| Some(m.id) == contact.escort_destination)
+                .ok_or("Escort wolves need the authored meeting point")?;
+            let [x, y, z] = marker.position;
+            let span = (f64::from(assist.range_metres) * 0.6).min(7.);
+            let request = navigation::spawn_candidates::Request {
+                schema: 1,
+                id: format!("escort.{}", marker.id),
+                volume: theia_core::spawn_volume::PolygonVolume::new(
+                    vec![
+                        [x - span, z - span],
+                        [x + span, z - span],
+                        [x + span, z + span],
+                        [x - span, z + span],
+                    ],
+                    y - 3.,
+                    y + 3.,
+                )?,
+                count: usize::from(assist.wolves),
+                seed: marker.id,
+                minimum_spacing_metres: 2.5,
+                access_from: marker.position,
+            };
+            let pack = navigation::spawn_preparation::check_authored(store, &nav, &request)?
+                .into_prepared()?;
+            let approaches = pack
+                .points()
+                .iter()
+                .map(|point| {
+                    navigation::authored_checks::grounded_route(
+                        store,
+                        &nav,
+                        &[marker.position, point.metres()],
+                    )?
+                    .into_iter()
+                    .map(|feet| {
+                        let [x, y, z] = feet.metres();
+                        theia_core::coordinates::GlobalPosition::new([
+                            x,
+                            y + f64::from(crate::world::PAWN_Y),
+                            z,
+                        ])
+                        .ok_or_else(|| "Invalid escort approach position".into())
+                    })
+                    .collect::<Result<Vec<_>>>()
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let slots = prepared.append(pack)?;
+            let npc = theia_core::content::ContentId::new(&contact.npc)
+                .ok_or("Invalid escort NPC identity")?;
+            binding.escorts.insert(
+                npc,
+                EscortPack {
+                    assist,
+                    slots,
+                    approaches,
+                },
+            );
+        }
+        for group in zone
+            .spawn_groups
+            .iter()
+            .filter(|g| g.enabled && g.id != document.group)
+        {
+            if document.schema < 3 {
+                return Err("Additional spawn groups require population schema 3 or 4".into());
+            }
+            let kind = Kind::wildlife(&group.creature);
+            if binding.definition().aggro().is_none()
+                || (kind.is_some() && group.roam_radius_metres <= 0.)
+            {
+                return Err(
+                    "Additional groups need a pursuing primary population; wildlife needs roaming"
+                        .into(),
+                );
+            }
+            let definition = if let Some(kind) = kind {
+                creatures::Definition::wildlife(kind).expect("Recognised wildlife")
+            } else if document.schema == 4
+                && group.creature == binding.definition().id().as_str()
+                && group.respawn_seconds * 1000 == binding.respawn_ms()
+            {
+                binding.definition().clone()
+            } else {
+                return Err("Additional hostile groups need the same pursuing definition and respawn delay in schema 4".into());
+            };
+            let access = if document.schema == 4 {
+                authoring::local_access(&zone, group)?
+            } else {
+                access
+            };
+            let (extra, behaviour) = authoring::prepare(
+                &zone,
+                group.id,
+                definition.clone(),
+                store,
+                &nav,
+                document.minimum_spacing_metres,
+                access,
+            )
+            .map_err(|e| format!("Population group '{}': {e}", group.name))?;
+            let respawn_ms = behaviour.respawn_ms();
+            let slots = prepared.append(extra)?;
+            binding.ranks.extend(
+                behaviour
+                    .ranks
+                    .into_iter()
+                    .map(|(slot, rank)| (slots.start + slot, rank)),
+            );
+            binding.roaming.resize_with(slots.start, Vec::new);
+            binding.roaming.extend(behaviour.roaming);
+            if let Some(kind) = kind {
+                for slot in slots {
+                    binding.wildlife.insert(
+                        slot,
+                        Wildlife {
+                            kind,
+                            definition: definition.clone(),
+                            respawn_ms,
+                        },
+                    );
+                }
+            }
+        }
+        if prepared.points().len() - binding.wildlife.len() > crate::targeting::MAX_HOSTILES {
+            return Err("Prepared wolves exceed the authoritative hostile budget".into());
+        }
         let access_identity = if extra_paths.is_empty() && destinations.is_empty() {
             access_identity
         } else {
@@ -151,6 +287,7 @@ impl Loaded {
             creature_bytes,
             navigation: nav,
             destinations,
+            directory: root.to_path_buf(),
         })
     }
     pub fn profile_identity(&self, base: [u8; 32]) -> [u8; 32] {
@@ -167,8 +304,46 @@ impl Loaded {
     pub fn respawn_ms(&self) -> u32 {
         self.binding.respawn_ms()
     }
+    pub fn wildlife_models(&self) -> Result<Vec<(Kind, PathBuf)>> {
+        let kinds: std::collections::BTreeSet<_> =
+            self.binding.wildlife.values().map(|a| a.kind).collect();
+        kinds
+            .into_iter()
+            .map(|kind| {
+                let path = format!("wildlife/{}", kind.wildlife_file().expect("wildlife kind"));
+                Ok((kind, contained(&self.directory, &path)?))
+            })
+            .collect()
+    }
+
+    pub fn wildlife_spawns(
+        &self,
+    ) -> impl Iterator<Item = (Kind, theia_core::coordinates::GlobalPosition)> {
+        self.binding
+            .wildlife
+            .iter()
+            .map(|(&slot, actor)| (actor.kind, self.prepared.points()[slot]))
+    }
     pub fn count(&self) -> usize {
         self.prepared.points().len()
+    }
+    /// Exact checked spawn feet for each authored escort, in population order.
+    pub fn escort_spawns(
+        &self,
+    ) -> impl Iterator<
+        Item = (
+            &theia_core::content::ContentId,
+            theia_core::npc::Assist,
+            &[theia_core::coordinates::GlobalPosition],
+        ),
+    > {
+        self.binding.escorts.iter().map(|(npc, pack)| {
+            (
+                npc,
+                pack.assist,
+                &self.prepared.points()[pack.slots.clone()],
+            )
+        })
     }
     /// Diagnostic counts only; callers cannot inject unprepared idle routes.
     pub fn idle_route_points(&self) -> Vec<Vec<usize>> {

@@ -70,6 +70,7 @@ impl Fixture {
             ..Default::default()
         };
         let draws = Draws {
+            attack_level: 0,
             base: if weapon { 11 } else { 5 },
             outcome: Roll::new(outcome).unwrap(),
             glancing,

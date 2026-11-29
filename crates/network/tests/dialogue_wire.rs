@@ -391,6 +391,7 @@ fn collection_presence_is_bounded_exact_ordered_and_separate_from_legacy_frames(
         .enumerate()
         .map(|(i, p)| theia_network::dialogue::ContactPresence {
             npc: p.npc().clone(),
+            cue: None,
             guide: Guide {
                 key: key(7, i as u64 + 10),
                 position: GlobalPosition::new([8192. + i as f64, 1., 8192.]).unwrap(),
@@ -409,6 +410,18 @@ fn collection_presence_is_bounded_exact_ordered_and_separate_from_legacy_frames(
     assert_eq!(
         wire::decode_presence(&bytes, &profile, presence.actor).unwrap(),
         presence
+    );
+    let mut action = presence.clone();
+    action.contacts[0].cue = Some(theia_network::dialogue::ContactCue {
+        action: theia_network::dialogue::ContactAction::Cast,
+        starts: 20,
+        facing: 8192,
+    });
+    let encoded = wire::encode_presence(&action, &profile).unwrap();
+    assert!(encoded.starts_with(wire::CONTACT_CUES_TAG));
+    assert_eq!(
+        wire::decode_presence(&encoded, &profile, action.actor).unwrap(),
+        action
     );
     for length in 0..bytes.len() {
         assert!(wire::decode_presence(&bytes[..length], &profile, presence.actor).is_err());

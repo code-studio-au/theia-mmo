@@ -36,7 +36,7 @@ def run(out, once=False, preview_check=False):
                 env=environment(os.environ,identity,cluster,folder,1800)
                 env.update(DISPLAY=display,WINIT_UNIX_BACKEND='x11',VK_DRIVER_FILES='/usr/share/vulkan/icd.d/lvp_icd.json',WGPU_BACKEND='vulkan',WGPU_VALIDATION='1',VK_INSTANCE_LAYERS='VK_LAYER_KHRONOS_validation',BROWSER='/bin/false',THEIA_WORLD_INPUT_OS_QUALIFY=str(game))
                 package=root/'build/modular-hero-v1/native-final-v2/fresh/package'
-                cmd=[sys.executable,'tools/account_population_playtest.py','--package',str(package),'--players',str(root/'build/modular-hero-v1/art-v3'),'--binaries',str(root/'target/release'),'--output',str(session),'--parties','--window-size','1280x700','--fantasy-ui','/home/steven/Downloads/Synty Models/HUDs','--ui-preferences',str(folder/'prefs.json'),'--gameplay-manifest',str(package/'world/gameplay/gameplay.manifest.json')]
+                cmd=[sys.executable,'tools/account_population_playtest.py','--package',str(package),'--players',str(root/'build/modular-hero-v2/art'),'--binaries',str(root/'target/release'),'--output',str(session),'--parties','--window-size','1280x700','--fantasy-ui','/home/steven/Downloads/Synty Models/HUDs','--ui-preferences',str(folder/'prefs.json'),'--gameplay-manifest',str(package/'world/gameplay/gameplay.manifest.json')]
                 desktop=None
                 with (folder/'launcher.log').open('w') as log:
                     process=subprocess.Popen(cmd,env=env,stdin=subprocess.PIPE,stdout=log,stderr=log)

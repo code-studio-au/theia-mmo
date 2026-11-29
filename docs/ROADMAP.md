@@ -4,6 +4,26 @@ Milestones and dated planning history. Historical next steps and permissions app
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+28 November 2026 — modular NPC authoring and Ranger wolf encounter
+
+P2-09/P3-07/P3-11/P3-12/P5-17 extend the authored contact and population
+flows with modular village looks, saved marker properties and an escort
+encounter at the ancient tree. P2-11/P2-14 bound Tab search and preserve the
+wolf portrait during a selection change. See STATUS for qualification and
+[NPC and escort behavior](gameplay/NPC_DIALOGUE_FOUNDATION.md) for the
+export and gameplay contract.
+
+28 November 2026 — full modular creation and entry portrait accepted locally:
+P2-08/P2-09/P2-14/P3-02/P3-03 now expose the full owned catalogue, contextual
+colour panels, saved seven-channel dyes, colour/skin-aware thumbnails and a
+fixed eye-centred portrait prepared before gameplay. See STATUS and
+[character customisation](client/CHARACTER_CUSTOMISATION.md) for separate native,
+persistence, network and asset evidence. This completes cosmetic creation;
+in-game dye items/economy and automatic portrait refresh after equipment changes
+are not part of the requested entry-snapshot behavior. No gameplay item grants,
+deployment or Windows-native qualification is implied. Keep changes local until
+publication is authorized; matching protocol/schema/assets must ship together.
+
 27 November 2026 — narrative repository ownership:
 Story/lore, zone briefs, NPC/character cards and campaign planning now live in
 the sibling [theia-story repository](../../theia-story/README.md). Continue

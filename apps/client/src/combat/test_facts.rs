@@ -67,6 +67,7 @@ pub(crate) fn fact(outcome: Outcome, incoming: bool, health: u32) -> Fact {
         },
         draws: Draws {
             base,
+            attack_level: 0,
             outcome: Roll::new(if outcome == Outcome::Critical {
                 if incoming { 1000 } else { 550 }
             } else {
@@ -122,6 +123,7 @@ pub(crate) fn ability_fact(
         defender: ordinary.defender,
         draws: Draws {
             base: if magic { 20 } else { 11 },
+            attack_level: 0,
             landing: Roll::new(9999).unwrap(),
             critical: Some(Roll::new(0).unwrap()),
         },

@@ -516,10 +516,22 @@ pub async fn run_server_with_admissions(
     world: World,
     authority: std::sync::Arc<dyn AccountAdmissions>,
 ) -> Result<ServerStats> {
+    let (_, requests) = world_control();
+    run_server_with_admissions_and_world_control(transport, shutdown, world, authority, requests)
+        .await
+}
+
+/// Account admission and trusted in-process owner operations share the simulation loop.
+pub async fn run_server_with_admissions_and_world_control(
+    transport: NetcodeServerTransport,
+    shutdown: watch::Receiver<bool>,
+    world: World,
+    authority: std::sync::Arc<dyn AccountAdmissions>,
+    requests: WorldRequests,
+) -> Result<ServerStats> {
     if world.procedural().is_none() || !world.prediction_enabled() || world.dev_tour {
         return Err("Account admission requires normal predicted streamed terrain".into());
     }
-    let (_, requests) = world_control();
     run_server_inner(
         transport,
         shutdown,
@@ -778,6 +790,14 @@ fn publish_progression(
             .entity_key(peer.actor)
             .ok_or("Progression actor missing")?;
         if owner.sent.as_ref() != Some(&progress) {
+            let level = owner
+                .port
+                .profile
+                .profile()
+                .progress(&progress)
+                .map_err(|_| "Invalid committed progression level")?
+                .level;
+            world.observe_combat_level(peer.actor, level);
             let state = crate::progression_wire::State {
                 actor,
                 profile_hash: owner.port.profile.hash(),

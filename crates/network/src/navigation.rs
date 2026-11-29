@@ -19,7 +19,7 @@ use theia_core::{
     coordinates::{ChunkId, GlobalPosition},
 };
 pub const MANIFEST: &str = "navigation.manifest.json";
-pub const MAX_TILES: usize = 9;
+pub const MAX_TILES: usize = 36;
 pub const MAX_VERTICES: usize = 8192;
 pub const MAX_POLYGONS: usize = 4096;
 pub const MAX_ROUTE_POINTS: usize = 256;

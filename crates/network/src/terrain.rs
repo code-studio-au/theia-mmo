@@ -28,6 +28,8 @@ const MAX_SLOPE: f32 = 0.83909965; // tan(40 degrees)
 struct Profile {
     schema: u32,
     #[serde(default)]
+    regional: bool,
+    #[serde(default)]
     bounds: Option<[[f32; 2]; 2]>,
     source_origin: [f32; 3],
     visual_sha256: [u8; 32],
@@ -57,6 +59,7 @@ pub struct Solid {
 
 pub struct Terrain {
     schema: u32,
+    pub(crate) regional: bool,
     bounds: [[f32; 2]; 2],
     pub identity: [u8; 32],
     pub visual_sha256: [u8; 32],
@@ -123,8 +126,10 @@ impl Terrain {
             None if profile.schema < 3 => patch_bounds(),
             None => return Err("General collision profiles require explicit bounds".into()),
         };
+        let frame_limit = if profile.regional { 4095. } else { 1023. };
         if (profile.schema == 1 && bytes.len() > 4 * 1024 * 1024)
             || !matches!(profile.schema, 1..=4)
+            || (profile.regional && profile.schema != 4)
             || ((profile.schema == 4) != profile.static_shapes.is_some())
             || (profile.triangles.is_empty()
                 && (!modern || (profile.solids.is_empty() && !shape_world)))
@@ -137,14 +142,14 @@ impl Terrain {
             || bounds
                 .iter()
                 .flatten()
-                .any(|v| !v.is_finite() || v.abs() > 1023.)
+                .any(|v| !v.is_finite() || v.abs() > frame_limit)
             || (0..2).any(|i| bounds[0][i] >= bounds[1][i])
             || (profile.schema == 1 && bounds != patch_bounds())
             || (profile.schema < 3 && !profile.spawns.is_empty())
             || (modern && (!profile.walk_surfaces.is_empty() || profile.step_height != 0.))
             || profile.spawns.len() > 8
             || profile.spawns.iter().any(|p| {
-                p.iter().any(|v| !v.is_finite() || v.abs() > 1023.)
+                p.iter().any(|v| !v.is_finite() || v.abs() > frame_limit)
                     || p[0] < bounds[0][0] + PAWN_RADIUS + 0.005
                     || p[0] > bounds[1][0] - PAWN_RADIUS - 0.005
                     || p[2] < bounds[0][1] + PAWN_RADIUS + 0.005
@@ -159,7 +164,7 @@ impl Terrain {
                 .chain(profile.walk_surfaces.iter())
                 .flatten()
                 .flatten()
-                .any(|v| !v.is_finite() || v.abs() > 1023.)
+                .any(|v| !v.is_finite() || v.abs() > frame_limit)
         {
             return Err("Invalid bounded terrain profile".into());
         }
@@ -223,6 +228,7 @@ impl Terrain {
                     profile.solids.len()
                         + profile.camera_solids.len()
                         + usize::from(!profile.triangles.is_empty()),
+                    frame_limit,
                 )
             })
             .transpose()?;
@@ -343,6 +349,7 @@ impl Terrain {
         }
         let mut terrain = Self {
             schema: profile.schema,
+            regional: profile.regional,
             bounds,
             identity: sha256(bytes),
             visual_sha256: profile.visual_sha256,

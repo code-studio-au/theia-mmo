@@ -9,29 +9,13 @@ import hashlib
 import json
 from pathlib import Path
 import tarfile
-
-BODIES = ('Male', 'Female')
-PARTS = ('Torso', 'Hips', 'ArmUpperLeft', 'ArmUpperRight', 'ArmLowerLeft',
-         'ArmLowerRight', 'HandLeft', 'HandRight', 'LegLeft', 'LegRight')
-OUTFITS = (1, 3)
-
-
-def selected_names(body=0, face=0, hair=1, beard=0, outfit=0):
-    gender = BODIES[body]
-    result = [f'Chr_{part}_{gender}_{OUTFITS[outfit]:02}' for part in PARTS]
-    result += [f'Chr_Head_{gender}_{face:02}', f'Chr_Eyebrow_{gender}_01']
-    if hair:
-        result.append(f'Chr_Hair_{hair:02}')
-    if beard and body == 0:
-        result.append(f'Chr_FacialHair_Male_{beard:02}')
-    return result
-
+from character_appearance import CATALOGUE, CATALOGUE_FIELDS, default_values, selected_parts
 
 def extract(package, directory):
     wanted = {'Models/FixedScale/ModularCharacters.fbx': 'modular.fbx',
               'Textures/Textures/PolygonFantasyHero_Texture_01_A.png': 'palette.png',
               **{f'Textures/Masks/PolygonFantasyHero_Texture_Mask_{n:02}.png': f'mask-{n}.png'
-                 for n in (3, 4)}}
+                 for n in (1, 2, 3, 4, 5)}}
     found = {}
     with tarfile.open(package, 'r:gz') as archive:
         members = archive.getmembers()
@@ -65,7 +49,7 @@ def palettes(source, output):
     base = np.array(Image.open(source/'palette.png').convert('RGB'))
     skin_mask = np.array(Image.open(source/'mask-3.png').convert('RGB'))
     hair_mask = np.array(Image.open(source/'mask-4.png').convert('RGB'))
-    skin = [(255, 204, 174), (209, 162, 117), (144, 104, 80), (113, 76, 57)]
+    skin = CATALOGUE['skin_colours']
     hair = [(67, 54, 34), (40, 38, 36), (218, 179, 107), (165, 80, 42)]
     for s, colour in enumerate(skin):
         for h, hair_colour in enumerate(hair):
@@ -77,6 +61,24 @@ def palettes(source, output):
             Image.fromarray(pixels).save(output/f'palette-{s}-{h}.png')
 
 
+def dye_mask(source, output):
+    """Bake source shader's seven clothing masks, in its exact precedence order.
+
+    R is a channel ID (zero keeps the source pixel). Hair, skin, scars, stubble,
+    eyes and body art are protected. The runtime uses a standard colour texture.
+    """
+    import numpy as np
+    from PIL import Image
+    masks={n:np.array(Image.open(source/f'mask-{n}.png').convert('RGB')) for n in range(1,6)}
+    ids=np.zeros(masks[1].shape[:2],dtype=np.uint8)
+    for channel,(mask,component) in enumerate(((1,0),(1,1),(4,0),(4,1),(2,0),(2,1),(2,2)),1):
+        ids[masks[mask][:,:,component]<=127]=channel
+    protected=(masks[4][:,:,2]<=127) | (masks[3]<=127).any(axis=2) | (masks[5][:,:,0]<255) | (masks[1][:,:,2]<255)
+    ids[protected]=0
+    pixels=np.zeros((*ids.shape,4),dtype=np.uint8);pixels[:,:,0]=ids;pixels[:,:,3]=255
+    Image.fromarray(pixels).save(output/'dye-mask.png')
+
+
 def convert(package, animation, output):
     import bpy
     from mathutils import Matrix
@@ -86,6 +88,7 @@ def convert(package, animation, output):
     source = output/'source'; source.mkdir()
     provenance = extract(package, source)
     palettes(source, output)
+    dye_mask(source, output)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.fps = 30
@@ -96,19 +99,12 @@ def convert(package, animation, output):
     for bone in rig.data.bones:
         if bone.name.endswith('.001'):
             bone.name = bone.name[:-4] + '_1'
-    wanted = set()
-    for body in range(2):
-        for face in range(4):
-            for outfit in range(2):
-                wanted.update(selected_names(body, face, 0, 0, outfit))
-    wanted.update(f'Chr_Hair_{i:02}' for i in range(1, 5))
-    wanted.update(f'Chr_FacialHair_Male_{i:02}' for i in range(1, 4))
-    meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.name in wanted]
+    wanted = {name for field in CATALOGUE_FIELDS for body in field['parts'] for name in body if name}
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
     if {m.name for m in meshes} != wanted:
-        raise ValueError('Curated character parts are missing')
-    for obj in list(bpy.data.objects):
-        if obj.type == 'MESH' and obj not in meshes:
-            bpy.data.objects.remove(obj, do_unlink=True)
+        raise ValueError('Source meshes and complete character catalogue differ')
+    if provenance['modular.fbx']['sha256'] != CATALOGUE['source_sha256']:
+        raise ValueError('Character source version differs from the qualified catalogue')
     original_objects = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(animation))
     added = set(bpy.data.objects) - original_objects
@@ -148,7 +144,7 @@ def convert(package, animation, output):
                 raise ValueError('Missing/unknown skin binding')
             max_influences = max(max_influences, len(influences))
     if max_influences > 4:
-        raise ValueError('Curated modular parts need an explicit skin-reduction qualification')
+        raise ValueError('Modular parts need an explicit skin-reduction qualification')
     actions, reports = [], {}
     rig.animation_data_create()
     for pose in rig.pose.bones:
@@ -207,10 +203,10 @@ def convert(package, animation, output):
     bpy.ops.object.select_all(action='DESELECT'); rig.select_set(True)
     for mesh in meshes: mesh.select_set(True)
     bpy.ops.export_scene.gltf(filepath=str(output/'character-variants.glb'), **settings)
-    default_names = set(selected_names())
+    default_names = set(selected_parts(default_values()))
     for mesh in meshes: mesh.select_set(mesh.name in default_names)
     bpy.ops.export_scene.gltf(filepath=str(output/'character.glb'), **settings)
-    report = dict(schema=1, blender=bpy.app.version_string, package_sha256=hashlib.sha256(package.read_bytes()).hexdigest(),
+    report = dict(schema=2, catalogue_schema=2, dye_channels=7, blender=bpy.app.version_string, package_sha256=hashlib.sha256(package.read_bytes()).hexdigest(),
         animation_sha256=hashlib.sha256(animation.read_bytes()).hexdigest(), sources=provenance,
         bones=len(bones), max_influences=max_influences, parts=sorted(wanted), default_parts=sorted(default_names), clips=reports)
     (output/'modular-hero.json').write_text(json.dumps(report, indent=2)+'\n')

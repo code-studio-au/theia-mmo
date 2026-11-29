@@ -189,6 +189,20 @@ pub struct Guide {
 pub struct ContactPresence {
     pub npc: ContentId,
     pub guide: Guide,
+    pub cue: Option<ContactCue>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContactAction {
+    Sword,
+    Cast,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContactCue {
+    pub action: ContactAction,
+    pub starts: u64,
+    pub facing: u16,
 }
 pub fn in_range(actor: GlobalPosition, guide: GlobalPosition) -> bool {
     let a = actor.metres();

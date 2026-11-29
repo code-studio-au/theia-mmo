@@ -474,6 +474,7 @@ mod tests {
                     selected_member: None,
                     targets: vec![targeting::Target {
                         key,
+                        kind: Default::default(),
                         position: GlobalPosition::new([4., 0.9, 4.]).unwrap(),
                     }],
                 }),

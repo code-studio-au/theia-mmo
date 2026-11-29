@@ -3,13 +3,17 @@
 pub mod authoring;
 pub mod configuration;
 pub(super) mod motion;
-use super::World;
+#[cfg(test)]
+mod wildlife_tests;
+use super::{World, creatures::Definition};
 use crate::{
     Result,
     navigation::spawn_preparation::Prepared,
-    targeting::{MAX_TARGETS, Target},
+    targeting::{Kind, MAX_POPULATION, Target},
 };
+use std::collections::BTreeMap;
 use theia_core::{
+    content::ContentId,
     coordinates::GlobalPosition,
     identity::{EntityId, EntityKey},
 };
@@ -21,6 +25,23 @@ pub struct Binding {
     definition: super::creatures::Definition,
     respawn_ms: u32,
     roaming: Vec<Vec<Vec<GlobalPosition>>>,
+    escorts: std::collections::BTreeMap<ContentId, EscortPack>,
+    wildlife: BTreeMap<usize, Wildlife>,
+    ranks: BTreeMap<usize, Kind>,
+}
+
+#[derive(Clone)]
+struct Wildlife {
+    kind: Kind,
+    definition: Definition,
+    respawn_ms: u32,
+}
+
+#[derive(Clone)]
+pub(super) struct EscortPack {
+    pub assist: theia_core::npc::Assist,
+    pub slots: std::ops::Range<usize>,
+    pub approaches: Vec<Vec<GlobalPosition>>,
 }
 impl Binding {
     pub fn new(
@@ -38,6 +59,9 @@ impl Binding {
             definition,
             respawn_ms: respawn_seconds * 1000,
             roaming: Vec::new(),
+            escorts: Default::default(),
+            wildlife: BTreeMap::new(),
+            ranks: BTreeMap::new(),
         })
     }
     pub fn definition(&self) -> &super::creatures::Definition {
@@ -68,20 +92,67 @@ impl Binding {
                 .expect("checked roaming positions"),
             );
         }
+        for (&slot, wildlife) in &self.wildlife {
+            bytes.extend(b"wildlife-v1");
+            bytes.extend((slot as u64).to_le_bytes());
+            bytes.extend(wildlife.definition.identity());
+            bytes.extend(wildlife.respawn_ms.to_le_bytes());
+        }
+        for (&slot, rank) in &self.ranks {
+            bytes.extend(b"wolf-rank-v1");
+            bytes.extend((slot as u64).to_le_bytes());
+            bytes.push(*rank as u8);
+        }
         crate::terrain::sha256(&bytes)
     }
 }
 
 impl World {
+    pub(crate) fn creature_kind(&self, key: EntityKey) -> Kind {
+        self.population_motion
+            .iter()
+            .find(|actor| actor.key == key)
+            .map_or(Kind::Creature, |actor| actor.kind)
+    }
+
+    pub(super) fn wildlife_respawn_ms(&self, key: EntityKey) -> Option<u32> {
+        let slot = self
+            .population_motion
+            .iter()
+            .position(|actor| actor.key == key)?;
+        self.population_binding
+            .as_ref()?
+            .wildlife
+            .get(&slot)
+            .map(|a| a.respawn_ms)
+    }
+
+    fn population_definition(&self, key: EntityKey) -> Option<&Definition> {
+        let binding = self.population_binding.as_ref()?;
+        let wildlife = self
+            .population_motion
+            .iter()
+            .position(|actor| actor.key == key)
+            .and_then(|slot| binding.wildlife.get(&slot));
+        Some(wildlife.map_or(binding.definition(), |entry| &entry.definition))
+    }
+
+    pub(super) fn escort_pack(&self, npc: &ContentId) -> Option<&EscortPack> {
+        self.population_binding.as_ref()?.escorts.get(npc)
+    }
+
+    pub(super) fn escort_wolf(&self, slot: usize) -> Option<EntityKey> {
+        self.population_motion.get(slot).map(|actor| actor.key)
+    }
     /// Content references are type IDs, independent of live/dead actor instances.
     pub(super) fn has_creature_definition(&self, id: &theia_core::content::ContentId) -> bool {
         self.patrol
             .as_ref()
             .is_some_and(|patrol| patrol.definition() == id)
-            || self
-                .population_binding
-                .as_ref()
-                .is_some_and(|binding| binding.definition().id() == id)
+            || self.population_binding.as_ref().is_some_and(|binding| {
+                binding.definition().id() == id
+                    || binding.wildlife.values().any(|a| a.definition.id() == id)
+            })
     }
     /// Resolve trusted combat facts even after targetability ends on death.
     /// Retired lives after respawn, unbound targets and player IDs do not resolve.
@@ -95,7 +166,7 @@ impl World {
         if let Some(patrol) = self.patrol.as_ref().filter(|p| p.key == key) {
             return Some(patrol.profile().definition());
         }
-        self.population_binding.as_ref().map(Binding::definition)
+        self.population_definition(key)
     }
     /// Exact live creature orientation. Stationary definitions spawn facing -Z;
     /// pursuing creatures face their movement or their own current attack target.
@@ -120,7 +191,7 @@ impl World {
         prepared: Prepared,
         binding: Binding,
     ) -> Result<Vec<EntityKey>> {
-        if binding.definition().aggro().is_some() {
+        if binding.definition().aggro().is_some() || !binding.wildlife.is_empty() {
             return Err("Aggressive population requires prepared pursuit navigation".into());
         }
         let keys = self.enable_prepared_population(prepared)?;
@@ -160,16 +231,28 @@ impl World {
                 )
                 .ok_or("Invalid population ID")?,
             };
-            motion.push(motion::Actor::new(
-                key,
-                GlobalPosition::new(position).ok_or("Invalid population position")?,
-                patch,
-                binding.roaming.get(index).cloned().unwrap_or_default(),
-            )?);
+            motion.push(
+                motion::Actor::new(
+                    key,
+                    GlobalPosition::new(position).ok_or("Invalid population position")?,
+                    patch,
+                    binding.roaming.get(index).cloned().unwrap_or_default(),
+                )?
+                .with_kind(binding.wildlife.get(&index).map_or_else(
+                    || binding.ranks.get(&index).copied().unwrap_or_default(),
+                    |a| a.kind,
+                )),
+            );
         }
         let keys = self.enable_prepared_population(prepared)?;
         self.population_binding = Some(binding);
         self.population_motion = motion;
+        for actor in &self.population_motion {
+            self.targets
+                .get_mut(&actor.key.entity.value())
+                .expect("Prepared target")
+                .kind = actor.kind;
+        }
         self.population_navigation = Some(worker);
         Ok(keys)
     }
@@ -181,6 +264,28 @@ impl World {
             return;
         };
         let directives = combat.advance_population_pursuit(self);
+        let threats: Vec<_> = if self
+            .population_binding
+            .as_ref()
+            .is_some_and(|binding| !binding.wildlife.is_empty())
+        {
+            self.players
+                .iter()
+                .filter(|&(&id, _)| combat.player_alive(id))
+                .map(|(_, actor)| actor.position)
+                .chain(
+                    self.population_motion
+                        .iter()
+                        .filter(|actor| {
+                            !actor.kind.neutral()
+                                && self.targets.contains_key(&actor.key.entity.value())
+                        })
+                        .map(motion::Actor::position),
+                )
+                .collect()
+        } else {
+            Vec::new()
+        };
         self.combat = Some(combat);
         let mut actors = std::mem::take(&mut self.population_motion);
         let neighbours: Vec<_> = actors
@@ -197,7 +302,14 @@ impl World {
             .map(|a| (a.key, a.position()))
             .collect();
         for actor in &mut actors {
-            if let Some((_, directive)) = directives.iter().find(|(key, _)| *key == actor.key) {
+            if actor.kind.wildlife_id().is_some()
+                && self.targets.contains_key(&actor.key.entity.value())
+            {
+                let directive = actor.wildlife_directive(&threats);
+                actor.advance(self, directive, &[]);
+            } else if let Some((_, directive)) =
+                directives.iter().find(|(key, _)| *key == actor.key)
+            {
                 actor.advance(self, *directive, &neighbours);
             }
         }
@@ -226,7 +338,7 @@ impl World {
         if let Some(patrol) = self.patrol.as_ref().filter(|p| p.key == key) {
             return Some(patrol.profile().definition());
         }
-        self.population_binding.as_ref().map(Binding::definition)
+        self.population_definition(key)
     }
     /// Consume complete navigation/collision preparation. No file I/O, collision
     /// construction or navigation search occurs here or in the fixed step.
@@ -239,12 +351,9 @@ impl World {
             || self.population.is_some()
             || !self.targets.is_empty()
             || prepared.points().is_empty()
-            || prepared.points().len() > MAX_TARGETS
+            || prepared.points().len() > MAX_POPULATION
         {
-            return Err(
-                "Population requires inactive empty targeting world and at most 16 checked points"
-                    .into(),
-            );
+            return Err(format!("Population requires inactive empty targeting world and at most {MAX_POPULATION} checked points").into());
         }
         let runtime = self
             .procedural
@@ -271,6 +380,7 @@ impl World {
                     },
                     position: GlobalPosition::new(position)
                         .ok_or("Invalid population body position")?,
+                    kind: Kind::Creature,
                 })
             })
             .collect::<Result<Vec<_>>>()?;

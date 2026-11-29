@@ -21,6 +21,8 @@ mod fantasy_ui;
 mod floating_origin;
 mod frontend;
 mod graybox;
+#[path = "../../common/ground_cover.rs"]
+mod ground_cover;
 mod inventory;
 mod loading;
 mod loot;
@@ -34,6 +36,7 @@ mod particle_world;
 mod party;
 mod physics;
 mod player_life;
+mod player_portrait;
 mod population_qualification;
 mod progression;
 mod projectile_qualification;
@@ -52,6 +55,8 @@ mod smoke;
 mod spell_feedback;
 mod status_effects;
 mod targeting;
+#[path = "../../common/terrain_material.rs"]
+mod terrain_material;
 mod terrain_scene;
 mod test_controller;
 mod test_window;
@@ -326,6 +331,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let creature_asset =
         creature_visual::parse(&mut args, patrol_binding.is_some() || population.is_some())?;
+    let wildlife_models = population
+        .as_ref()
+        .map(|p| p.wildlife_models())
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
     let classic_combat = classic && combat_catalog.is_some();
     let legacy_ui_source = fantasy_ui::parse(&mut args, classic_combat)?;
     let fantasy_skin =
@@ -1008,6 +1019,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let particle_world = terrain
         .as_mut()
         .and_then(|terrain| terrain.particles.take());
+    let authored_contacts = if let theia_network::procedural::Source::Authored(store) = &source {
+        store.contacts().cloned().collect()
+    } else {
+        Vec::new()
+    };
     let authored_particles = if let theia_network::procedural::Source::Authored(store) = &source {
         particle_world::prepare_authored(store)?.map(|prepared| (prepared, store.origin()))
     } else {
@@ -1027,6 +1043,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .is_none_or(|r| !r.players_only || !r.directory.join("modular-hero.json").is_file())
     {
         return Err("Game front end requires the prepared modular hero player assets".into());
+    }
+    if frontend_directory.is_some() {
+        let references = references.as_ref().unwrap();
+        let metadata: serde_json::Value = serde_json::from_slice(&std::fs::read(
+            references.directory.join("modular-hero.json"),
+        )?)?;
+        let thumbnails = std::fs::read(references.directory.join("appearance-options.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+        let ready = thumbnails.is_some_and(|options| {
+            options["schema"] == 1
+                && options["full_colour"] == true
+                && options["skin_colours"] == 12
+                && options["colour_pipeline"] == "linear-reinhard-v1"
+                && options["tile_size"] == frontend::OPTION_TILE_SIZE
+                && options["columns"] == frontend::OPTION_ATLAS_COLUMNS
+                && (0..2).all(|body| {
+                    (0..12).all(|skin| {
+                        references
+                            .directory
+                            .join(format!("appearance-options-body-{body}-skin-{skin}.png"))
+                            .is_file()
+                    })
+                })
+        });
+        if !ready {
+            return Err("Character customisation requires the high-resolution option sheets for both bodies and all skin tones; run tools/render_character_thumbnails.py".into());
+        }
+        if metadata["catalogue_schema"] != 2 || metadata["dye_channels"] != 7 {
+            return Err("Character customisation requires the complete modular hero assets with dye masks; rebuild the player package with tools/convert_modular_hero.py".into());
+        }
     }
     if let Some(references) = &references
         && content_world != references.players_only
@@ -1347,7 +1394,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(map) = zone_map {
             zone_map::install(&mut app, map);
         }
-        graybox::install(&mut app, source);
+        graybox::install(&mut app, source).map_err(|error| error.to_string())?;
     }
     let material_diagnostic = std::env::var("THEIA_RUNTIME_TRIPLANAR_DIAGNOSTIC")
         .ok()
@@ -1460,6 +1507,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
     }
     if let Some(references) = references {
+        if references.players_only && references.directory.join("modular-hero.json").is_file() {
+            npc_model::install(&mut app, "players");
+        }
         if references.players_only {
             use bevy::asset::{
                 AssetApp,
@@ -1491,6 +1541,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(path) = creature_asset {
         creature_visual::install(&mut app, path);
     }
+    creature_visual::wildlife::install(&mut app, wildlife_models)?;
     app.insert_resource(ClearColor(Color::srgb(0.16, 0.23, 0.33)))
         .insert_resource(Time::<Fixed>::from_hz(60.))
         .init_resource::<MoveIntent>()
@@ -1515,6 +1566,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .after(bevy::picking::PickingSystems::Last),
         )
         .add_systems(FixedUpdate, movement::move_local_pawn);
+    if graybox {
+        terrain_material::install(&mut app);
+        ground_cover::plugin(&mut app);
+    }
+    player_portrait::install(&mut app);
     if let Some(view) = test_view {
         test_window::install(&mut app, view);
     }
@@ -1583,7 +1639,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         status_effects::install(&mut app, catalog);
     }
     if let Some((profile, _)) = dialogue_profile {
-        dialogue::install(&mut app, profile);
+        dialogue::install(&mut app, profile, authored_contacts);
     }
     if let Some(profile) = lifecycle_profile {
         quest_lifecycle::install(&mut app, profile);
@@ -2043,3 +2099,5 @@ mod control_tests {
 
 #[path = "../../common/modular_hero.rs"]
 mod modular_hero;
+#[path = "../../common/npc_model.rs"]
+mod npc_model;

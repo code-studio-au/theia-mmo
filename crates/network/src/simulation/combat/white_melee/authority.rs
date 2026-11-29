@@ -89,7 +89,13 @@ impl Runtime {
             error: None,
         })
     }
-    fn weapon(&self, item: &ContentId, state: DefenderState, health: u32) -> Result<Planned> {
+    fn weapon(
+        &self,
+        item: &ContentId,
+        state: DefenderState,
+        health: u32,
+        attack_level: u8,
+    ) -> Result<Planned> {
         if self.error.is_some() {
             return Err("Ordinary authority is halted".into());
         }
@@ -114,6 +120,7 @@ impl Runtime {
             outcome,
             base,
             glancing,
+            attack_level,
         };
         let result = self.profile.evaluate_outgoing(item, state, draws, health)?;
         Ok(Planned {
@@ -123,7 +130,7 @@ impl Runtime {
             npc_sequence: None,
         })
     }
-    fn creature(&self, state: DefenderState, health: u32) -> Result<Planned> {
+    fn creature(&self, state: DefenderState, health: u32, attack_level: u8) -> Result<Planned> {
         if self.error.is_some() {
             return Err("Ordinary authority is halted".into());
         }
@@ -138,6 +145,7 @@ impl Runtime {
             outcome,
             base,
             glancing: None,
+            attack_level,
         };
         let result = self.profile.evaluate_incoming(state, draws, health)?;
         Ok(Planned {
@@ -238,7 +246,7 @@ impl Authority {
             .ok_or("Missing authoritative creature facing")?;
         Ok(DefenderState {
             standing: true,
-            can_react: true,
+            can_react: world.creature_kind(npc).wildlife_id().is_none(),
             in_front: front(facing, creature.position, position),
             ..Default::default()
         })
@@ -313,7 +321,7 @@ impl Authority {
             .white_melee
             .as_ref()
             .ok_or("Missing ordinary profile")?;
-        let plan = runtime.weapon(weapon.item(), state, health)?;
+        let plan = runtime.weapon(weapon.item(), state, health, self.attack_level(id))?;
         if plan.result.health_lost == health && world.tick.checked_add(self.respawn_ticks).is_none()
         {
             return Err("Ordinary death deadline exhausted".into());
@@ -419,7 +427,11 @@ impl Authority {
             .white_melee
             .as_ref()
             .ok_or("Missing ordinary profile")?;
-        let plan = runtime.creature(state, health)?;
+        let attack_level = world
+            .creature_kind(npc)
+            .authored_level()
+            .unwrap_or(u8::from(self.attack_level(target.actor.entity.value()) > 0));
+        let plan = runtime.creature(state, health, attack_level)?;
         let attack = runtime.profile.physical.creature_attack().0.clone();
         let sequence = plan.npc_sequence.unwrap();
         let membership = self.prepare_membership(

@@ -1,17 +1,17 @@
-//! Opt-in targeting profile 2. Bounded reliable messages; no client coordinates.
+//! Opt-in targeting profile 3. Bounded reliable messages; no client coordinates.
 use crate::{
     Result,
-    targeting::{MAX_TARGETS, Snapshot, Target},
+    targeting::{Kind, MAX_TARGETS, Snapshot, Target},
 };
 use theia_core::{
     coordinates::GlobalPosition,
     identity::{EntityId, EntityKey, WorldEpoch},
 };
 pub const SELECTION_TAG: &[u8; 4] = b"TS01";
-pub const STATE_TAG: &[u8; 4] = b"TG02";
+pub const STATE_TAG: &[u8; 4] = b"TG03";
 pub const SELECTION_BYTES: usize = 28;
 const HEADER_BYTES: usize = 46;
-const TARGET_BYTES: usize = 32;
+const TARGET_BYTES: usize = 33;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection {
     pub epoch: u64,
@@ -129,6 +129,7 @@ impl State {
             for coordinate in target.position.metres() {
                 bytes.extend(coordinate.to_le_bytes());
             }
+            bytes.push(target.kind as u8);
         }
         Ok(bytes)
     }
@@ -157,6 +158,16 @@ impl State {
                     entity,
                 },
                 position,
+                kind: match item[32] {
+                    0 => Kind::Creature,
+                    1 => Kind::Rabbit,
+                    2 => Kind::Fox,
+                    3 => Kind::NeutralWolf,
+                    4 => Kind::DangerousWolf,
+                    5 => Kind::VeteranNeutralWolf,
+                    6 => Kind::VeteranDangerousWolf,
+                    _ => return Err("Unknown target appearance kind".into()),
+                },
             });
         }
         let value = Self {

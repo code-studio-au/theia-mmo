@@ -240,6 +240,7 @@ def main():
     parser.add_argument('--test-window', help='Monitor tile INDEX/COUNT for this account client')
     parser.add_argument('--window-size', default='3440x1440')
     parser.add_argument('--fullscreen', action='store_true', help='Open the game client fullscreen')
+    parser.add_argument('--developer-speed', action='store_true', help='Enable the local owner’s running-speed controls')
     parser.add_argument('--test-route', type=Path, help='Explicit paused test travel; frozen locally and checked by normal client preflight')
     parser.add_argument('--items', type=Path, help='Explicit item catalogue, paired with --reward-catalog')
     parser.add_argument('--reward-catalog', type=Path, help='Explicit rewards; per-life entries enable ordinary corpse pickup')
@@ -254,6 +255,11 @@ def main():
     args = parser.parse_args()
     repository = Path(__file__).resolve().parent.parent
     command = prepare(args, repository)
+    if args.developer_speed:
+        control = args.output.resolve() / 'developer-speed.json'
+        with control.open('x') as file:
+            json.dump({'schema': 1, 'multiplier': 1}, file)
+        os.environ['THEIA_DEVELOPER_SPEED_FILE'] = str(control)
     # Keep the normal launcher's repository-relative development dependencies
     # consistent even when the editor was opened from another working directory.
     os.chdir(repository)

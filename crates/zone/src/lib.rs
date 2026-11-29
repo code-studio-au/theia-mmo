@@ -17,6 +17,7 @@ pub mod spawn_groups;
 pub mod starter_basin;
 pub mod starter_valley;
 pub mod terrain;
+pub mod terrain_surface;
 pub mod test_players;
 mod translation;
 pub mod vegetation;
@@ -188,7 +189,7 @@ impl Zone {
         )
     }
     pub fn validate(&self) -> Result<()> {
-        require(matches!(self.schema, 1..=18), "Unsupported zone schema")?;
+        require(matches!(self.schema, 1..=20), "Unsupported zone schema")?;
         require(
             self.schema != 1 || self.terrain.is_none(),
             "Terrain requires zone schema 2",
@@ -196,11 +197,23 @@ impl Zone {
         if let Some(imported) = &self.imported_terrain {
             require(
                 self.schema >= 16 && self.terrain.is_none(),
-                "Imported terrain needs schema 16..18 and no editable patch",
+                "Imported terrain needs schema 16..20 and no editable patch",
             )?;
             require(
                 !imported.extended_brushes() || self.schema >= 18,
                 "Extended terrain brushes require schema 18",
+            )?;
+            require(
+                imported.style.is_none() || self.schema >= 19,
+                "Biome and season settings require schema 19",
+            )?;
+            require(
+                imported.regions().is_none() || self.schema >= 20,
+                "Regional biome assignments require schema 20",
+            )?;
+            require(
+                imported.dressing().is_empty() || self.schema >= 20,
+                "Terrain scenery sets require schema 20",
             )?;
             imported.validate()?;
             require(
@@ -518,6 +531,15 @@ pub enum Edit {
     PaintTerrain {
         paint: painting::Paint,
     },
+    SetTerrainStyle {
+        style: terrain_surface::Style,
+    },
+    SetTerrainRegions {
+        regions: Option<terrain_surface::regions::Regions>,
+    },
+    SetTerrainDressing {
+        set: terrain_surface::dressing::Set,
+    },
     InsertPathPoint {
         id: u64,
         index: usize,
@@ -737,6 +759,30 @@ impl Editor {
                         Edit::ResampleTerrain { resolution } => {
                             candidate.schema = candidate.schema.max(7);
                             candidate.terrain = Some(resampling::resample(&candidate, resolution)?);
+                        }
+                        Edit::SetTerrainStyle { style } => {
+                            candidate.schema = candidate.schema.max(19);
+                            candidate
+                                .imported_terrain
+                                .as_mut()
+                                .ok_or("Terrain style requires imported ground")?
+                                .set_style(style)?;
+                        }
+                        Edit::SetTerrainRegions { regions } => {
+                            candidate.schema = candidate.schema.max(20);
+                            candidate
+                                .imported_terrain
+                                .as_mut()
+                                .ok_or("Terrain regions require imported ground")?
+                                .set_regions(regions)?;
+                        }
+                        Edit::SetTerrainDressing { set } => {
+                            candidate.schema = candidate.schema.max(20);
+                            candidate
+                                .imported_terrain
+                                .as_mut()
+                                .ok_or("Terrain scenery sets require imported ground")?
+                                .set_dressing(set)?;
                         }
                         Edit::PaintTerrain { paint } => {
                             candidate.schema = candidate.schema.max(6);

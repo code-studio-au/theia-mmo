@@ -32,7 +32,16 @@ async fn owned_characters_names_quotas_selection_and_rejections_are_transactiona
             .await,
         Err(Error::AccountMissing)
     ));
-    let appearance = theia_core::appearance::Appearance::new([0, 2, 4, 3, 2, 1, 1]).unwrap();
+    let appearance = theia_core::appearance::Appearance::new([0, 22, 38, 18, 2, 1, 1])
+        .unwrap()
+        .select(7, 10)
+        .select(8, 29)
+        .select(18, 28)
+        .select(21, 15)
+        .select(28, 11)
+        .with_dye(0, Some([13, 201, 72]))
+        .with_dye(1, Some([255, 0, 255]))
+        .with_dye(6, Some([0, 0, 0]));
     let arden = store
         .create_character_with_appearance(alice, world, name("Arden"), spawn(), appearance)
         .await
@@ -42,7 +51,26 @@ async fn owned_characters_names_quotas_selection_and_rejections_are_transactiona
         store.list_characters(alice, world).await.unwrap()[0].appearance,
         appearance
     );
-    for invalid in [vec![0_u8; 6], vec![255; 7], vec![1, 0, 1, 1, 0, 0, 0]] {
+    let mut invalids = vec![vec![0_u8; 6], vec![255; 7], vec![1, 0, 1, 1, 0, 0, 0]];
+    for (field, &count) in theia_core::appearance::CHOICE_COUNTS.iter().enumerate() {
+        let mut values = appearance.to_bytes();
+        values[field] = count;
+        invalids.push(values.to_vec());
+    }
+    for field in [3, 7] {
+        let mut values = appearance.select(0, 1).to_bytes();
+        values[field] = if field == 3 { 1 } else { 8 };
+        invalids.push(values.to_vec());
+    }
+    for channel in 0..theia_core::appearance::DYE_COUNT {
+        for dye in [[2, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] {
+            let mut bytes = appearance.to_bytes();
+            let start = theia_core::appearance::FIELD_COUNT + channel * 4;
+            bytes[start..start + 4].copy_from_slice(&dye);
+            invalids.push(bytes.to_vec());
+        }
+    }
+    for invalid in invalids {
         let error = admin
             .execute(
                 "UPDATE theia.characters SET appearance=$1 WHERE realm_id=$2 AND character_id=$3",
@@ -285,6 +313,32 @@ async fn owned_characters_names_quotas_selection_and_rejections_are_transactiona
     assert_eq!(selected.saved, changed);
     assert_eq!(selected.name.as_str(), "Arden");
     assert_eq!(store.resolve_owner(&issuer, "alice").await.unwrap(), alice);
+    // Existing full-catalogue v2 characters retain all their parts and source colours.
+    store.close().await.unwrap();
+    admin.batch_execute("ALTER TABLE theia.characters DROP CONSTRAINT character_appearance_v3; UPDATE theia.characters SET appearance=substring(appearance FROM 1 FOR 29); ALTER TABLE theia.characters ADD CONSTRAINT character_appearance_v2 CHECK(octet_length(appearance)=29); DELETE FROM theia.schema_migrations WHERE version=17;").await.unwrap();
+    let store = Store::connect_loopback(&url, realm).await.unwrap();
+    let upgraded = store
+        .select_character(arden.saved.binding, world)
+        .await
+        .unwrap();
+    assert_eq!(upgraded.appearance.values(), appearance.values());
+    assert_eq!(
+        upgraded.appearance.dyes(),
+        [None; theia_core::appearance::DYE_COUNT]
+    );
+    // Recreate a genuine v1 appearance column and migrate non-default saved looks.
+    store.close().await.unwrap();
+    admin.batch_execute("ALTER TABLE theia.characters DROP CONSTRAINT character_appearance_v3; UPDATE theia.characters SET appearance=decode('00020403020101','hex'); ALTER TABLE theia.characters ALTER COLUMN appearance SET DEFAULT decode('00000100000000','hex'), ADD CONSTRAINT character_appearance_v1 CHECK (octet_length(appearance)=7); DELETE FROM theia.schema_migrations WHERE version>=16;").await.unwrap();
+    let store = Store::connect_loopback(&url, realm).await.unwrap();
+    let upgraded = store
+        .select_character(arden.saved.binding, world)
+        .await
+        .unwrap();
+    assert_eq!(
+        upgraded.appearance,
+        theia_core::appearance::Appearance::new([0, 2, 4, 3, 2, 1, 1]).unwrap()
+    );
+    assert_eq!(upgraded.saved, changed);
     // Upgrade a genuine version-3 shape while preserving accounts, development
     // bindings and unnamed character rows. Names did not exist in version 3.
     store.close().await.unwrap();

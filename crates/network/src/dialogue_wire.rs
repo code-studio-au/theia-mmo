@@ -14,7 +14,8 @@ pub const REQUEST_TAG: &[u8; 4] = b"DI01";
 pub const VIEW_TAG: &[u8; 4] = b"DV01";
 pub const GUIDE_TAG: &[u8; 4] = b"DG01";
 pub const CONTACTS_TAG: &[u8; 4] = b"DG02";
-pub const MAX_CONTACTS_BYTES: usize = 53 + 41 * theia_core::dialogue::catalog::MAX_CONTACTS;
+pub const CONTACT_CUES_TAG: &[u8; 4] = b"DG03";
+pub const MAX_CONTACTS_BYTES: usize = 53 + 52 * theia_core::dialogue::catalog::MAX_CONTACTS;
 pub const REPLY_TAG: &[u8; 4] = b"DR01";
 pub const REPLY_BYTES: usize = 69;
 pub const MAX_REQUEST_BYTES: usize = 126;
@@ -235,7 +236,17 @@ fn encode_contacts(presence: &Presence, profile: &Profile) -> Result<Vec<u8>> {
     {
         return Err("Invalid contact collection presence".into());
     }
-    let mut bytes = CONTACTS_TAG.to_vec();
+    use crate::dialogue::ContactAction;
+    let with_cues = presence
+        .contacts
+        .iter()
+        .any(|contact| contact.cue.is_some());
+    let mut bytes = if with_cues {
+        CONTACT_CUES_TAG
+    } else {
+        CONTACTS_TAG
+    }
+    .to_vec();
     push_key(&mut bytes, presence.actor);
     bytes.extend(presence.profile_hash);
     bytes.push(presence.contacts.len() as u8);
@@ -258,18 +269,39 @@ fn encode_contacts(presence: &Presence, profile: &Profile) -> Result<Vec<u8>> {
         for value in contact.guide.position.metres() {
             bytes.extend(value.to_le_bytes());
         }
+        if with_cues {
+            if let Some(cue) = contact.cue {
+                if cue.starts == 0 {
+                    return Err("Invalid contact action tick".into());
+                }
+                bytes.push(match cue.action {
+                    ContactAction::Sword => 1,
+                    ContactAction::Cast => 2,
+                });
+                bytes.extend(cue.starts.to_le_bytes());
+                bytes.extend(cue.facing.to_le_bytes());
+            } else {
+                bytes.extend([0; 11]);
+            }
+        }
     }
     Ok(bytes)
 }
 fn decode_contacts(bytes: &[u8], profile: &Profile, actor: EntityKey) -> Result<Presence> {
+    use crate::dialogue::{ContactAction, ContactCue};
+    let stride = if bytes.starts_with(CONTACT_CUES_TAG) {
+        52
+    } else {
+        41
+    };
     if !(53..=MAX_CONTACTS_BYTES).contains(&bytes.len())
-        || !bytes.starts_with(CONTACTS_TAG)
-        || bytes.len() != 53 + usize::from(bytes[52]) * 41
+        || (stride == 41 && !bytes.starts_with(CONTACTS_TAG))
+        || bytes.len() != 53 + usize::from(bytes[52]) * stride
     {
         return Err("Invalid contact collection frame".into());
     }
     let mut contacts = Vec::new();
-    for offset in (53..bytes.len()).step_by(41) {
+    for offset in (53..bytes.len()).step_by(stride) {
         let npc = profile
             .contacts()
             .nth(usize::from(bytes[offset]))
@@ -283,7 +315,26 @@ fn decode_contacts(bytes: &[u8], profile: &Profile, actor: EntityKey) -> Result<
             }))
             .ok_or("Invalid contact position")?,
         };
-        contacts.push(crate::dialogue::ContactPresence { npc, guide });
+        let cue = if stride == 52 {
+            let starts = word(bytes, offset + 42);
+            let facing = u16::from_le_bytes(bytes[offset + 50..offset + 52].try_into().unwrap());
+            match bytes[offset + 41] {
+                0 if starts == 0 && facing == 0 => None,
+                kind @ (1 | 2) if starts != 0 => Some(ContactCue {
+                    action: if kind == 1 {
+                        ContactAction::Sword
+                    } else {
+                        ContactAction::Cast
+                    },
+                    starts,
+                    facing,
+                }),
+                _ => return Err("Invalid contact action".into()),
+            }
+        } else {
+            None
+        };
+        contacts.push(crate::dialogue::ContactPresence { npc, guide, cue });
     }
     let presence = Presence {
         actor: key(bytes, 4)?,
@@ -294,7 +345,9 @@ fn decode_contacts(bytes: &[u8], profile: &Profile, actor: EntityKey) -> Result<
     if presence.actor != actor {
         return Err("Foreign private contacts".into());
     }
-    encode_presence(&presence, profile)?;
+    if encode_presence(&presence, profile)? != bytes {
+        return Err("Noncanonical contact frame".into());
+    }
     Ok(presence)
 }
 

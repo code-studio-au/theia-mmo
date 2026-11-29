@@ -522,7 +522,13 @@ mod tests {
             .id();
         let live = app
             .world_mut()
-            .spawn((Mesh3d::default(), crate::targeting::TargetVisual { key }))
+            .spawn((
+                Mesh3d::default(),
+                crate::targeting::TargetVisual {
+                    key,
+                    kind: Default::default(),
+                },
+            ))
             .id();
         app.update();
         assert!(
@@ -746,7 +752,10 @@ mod tests {
         };
         let root = app
             .world_mut()
-            .spawn(crate::targeting::TargetVisual { key })
+            .spawn(crate::targeting::TargetVisual {
+                key,
+                kind: Default::default(),
+            })
             .id();
         let mesh = app.world_mut().spawn(ChildOf(root)).id();
         for _ in 0..100 {

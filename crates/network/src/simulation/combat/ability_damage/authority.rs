@@ -89,6 +89,7 @@ impl Runtime {
         ability: &ContentId,
         state: white_melee::DefenderState,
         health: u32,
+        attack_level: u8,
     ) -> Result<Planned> {
         let landing_draws = self
             .metrics
@@ -111,6 +112,7 @@ impl Runtime {
         };
         let draws = Draws {
             base,
+            attack_level,
             landing,
             critical,
         };
@@ -230,7 +232,12 @@ impl Authority {
             .ability_damage
             .as_ref()
             .ok_or("Missing ability-damage profile")?;
-        let plan = runtime.preview(&hit.ability, state, health)?;
+        let plan = runtime.preview(
+            &hit.ability,
+            state,
+            health,
+            self.attack_level(hit.actor.entity.value()),
+        )?;
         let result = plan.result;
         if result.damage.health_lost == health
             && world.tick.checked_add(self.respawn_ticks).is_none()

@@ -40,6 +40,17 @@ pub fn request(zone: &Zone, id: u64, spacing: f64, access: [f64; 3]) -> Result<R
     Ok(request)
 }
 
+/// Use a ground anchor beside the local spawn candidates for separated sites.
+/// The first authored vertex provides a stable access point even for concave volumes.
+pub fn local_access(zone: &Zone, group: &SpawnGroup) -> Result<[f64; 3]> {
+    let [x, z] = group.volume.polygon()[0];
+    let terrain = zone
+        .imported_terrain
+        .as_ref()
+        .ok_or("Separated population sites require imported terrain")?;
+    Ok([x, f64::from(terrain.height([x, z])?), z])
+}
+
 /// Explicit road guide from the actual player access pose into this population.
 /// These are requests only; the loader must ground and clearance-check the route.
 pub fn access_waypoints(
@@ -115,6 +126,25 @@ pub fn prepare(
     let prepared =
         spawn_preparation::check_authored(store, navigation, &request)?.into_prepared()?;
     let group = group(zone, id)?;
+    let rank = match group.rank {
+        theia_zone::spawn_groups::Rank::Standard => None,
+        theia_zone::spawn_groups::Rank::Neutral => Some(crate::targeting::Kind::NeutralWolf),
+        theia_zone::spawn_groups::Rank::Dangerous => Some(crate::targeting::Kind::DangerousWolf),
+        theia_zone::spawn_groups::Rank::VeteranNeutral => {
+            Some(crate::targeting::Kind::VeteranNeutralWolf)
+        }
+        theia_zone::spawn_groups::Rank::VeteranDangerous => {
+            Some(crate::targeting::Kind::VeteranDangerousWolf)
+        }
+    };
+    if let Some(rank) = rank {
+        if binding.definition().aggro().is_none() {
+            return Err("Ranked wolves require a pursuing creature definition".into());
+        }
+        binding
+            .ranks
+            .extend((0..request.count).map(|slot| (slot, rank)));
+    }
     if let Some(path_id) = group.patrol_path {
         let path = zone
             .paths
@@ -154,7 +184,9 @@ pub fn prepare(
             binding.roaming.push(vec![route]);
         }
     } else if group.roam_radius_metres > 0. {
-        if binding.definition().aggro().is_none() {
+        if binding.definition().aggro().is_none()
+            && crate::targeting::Kind::wildlife(binding.definition().id().as_str()).is_none()
+        {
             return Err(
                 "Roaming currently requires the ordinary pursuing creature definition".into(),
             );
@@ -239,6 +271,7 @@ mod tests {
             .unwrap(),
             target_alive: 5,
             respawn_seconds: 61,
+            rank: theia_zone::spawn_groups::Rank::Standard,
             roam_radius_metres: 0.,
             patrol_path: None,
             seed: 17,

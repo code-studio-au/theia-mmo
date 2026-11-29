@@ -46,6 +46,7 @@ def package(output, release, public_keys=(), *, native_auth_bundle=None):
         (application / 'VERSION').write_text(release + '\n', encoding='utf-8')
         for filename in ('client_install.py', 'account_login.py', 'game_frontend.py', 'character_appearance.py'):
             shutil.copyfile(ROOT / 'tools' / filename, application / filename)
+        shutil.copyfile(ROOT / 'content/characters/modular-catalogue.json', application / 'modular-catalogue.json')
         icon = ROOT / ASSET_SOURCES['icon']
         for name, source in ASSET_SOURCES.items():
             shutil.copyfile(ROOT / source, assets / f'{name}.png')

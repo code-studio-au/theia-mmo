@@ -73,7 +73,8 @@ impl FrameCap {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<FrameCap>()
         .init_resource::<Vsync>()
-        .init_resource::<ViewDistance>();
+        .init_resource::<ViewDistance>()
+        .init_resource::<crate::ground_cover::Quality>();
     // Preserve the existing explicit benchmark override without rewriting the
     // player's saved choice. Ordinary editor playtests do not set this flag.
     if std::env::var("THEIA_PERFORMANCE_UNCAPPED").as_deref() == Ok("1") {

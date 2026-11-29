@@ -24,6 +24,16 @@ pub struct Definition {
     pub(super) can_deflect: bool,
 }
 impl Definition {
+    pub(crate) fn wildlife(kind: crate::targeting::Kind) -> Option<Self> {
+        Some(Self {
+            id: ContentId::new(kind.wildlife_id()?)?,
+            speed: 1.2,
+            wait_ms: 12_000,
+            aggro: None,
+            can_deflect: false,
+        })
+    }
+
     /// Startup-only type loading. Schema 3 deliberately has no route field;
     /// schema 1/2 inputs retain all existing patrol validation before extraction.
     pub fn from_json(bytes: &[u8]) -> Result<Self> {

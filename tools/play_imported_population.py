@@ -59,7 +59,7 @@ def run(args):
                    '--package', str(package), '--players', str(args.players.resolve()),
                    '--binaries', str(binaries), '--output', str(output/'owned'),
                    '--gameplay-manifest', str(manifest), '--window-size', args.window_size,
-                   '--fantasy-ui', str(args.fantasy_ui.resolve())]
+                   '--fantasy-ui', str(args.fantasy_ui.resolve()), '--developer-speed']
         try:
             with (output/'launcher.log').open('w') as log:
                 launcher = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.PIPE,

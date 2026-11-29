@@ -67,6 +67,7 @@ fn state() -> DefenderState {
 }
 fn draws(outcome: u16) -> Draws {
     Draws {
+        attack_level: 0,
         outcome: Roll::new(outcome).unwrap(),
         base: 11,
         glancing: None,
@@ -128,6 +129,7 @@ fn checked_draws_resolve_both_directions_with_separate_avoidance_and_overkill() 
         .evaluate_incoming(
             state(),
             Draws {
+                attack_level: 0,
                 base: 5,
                 ..draws(1000)
             },
@@ -280,6 +282,7 @@ fn invalid_health_base_draws_or_unused_glancing_draws_cannot_produce_a_result() 
                 &item(),
                 state(),
                 Draws {
+                    attack_level: 0,
                     base,
                     ..draws(9999)
                 },
@@ -304,6 +307,7 @@ fn invalid_health_base_draws_or_unused_glancing_draws_cannot_produce_a_result() 
         p.evaluate_incoming(
             state(),
             Draws {
+                attack_level: 0,
                 base: 5,
                 glancing: Some(65),
                 ..draws(9999)

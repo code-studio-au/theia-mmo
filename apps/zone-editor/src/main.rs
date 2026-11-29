@@ -19,6 +19,8 @@ mod export_dialog;
 mod file_picker;
 mod gameplay_export;
 mod gizmo;
+#[path = "../../common/ground_cover.rs"]
+mod ground_cover;
 mod ground_item_export;
 mod group_selection;
 #[cfg(test)]
@@ -70,6 +72,9 @@ mod spawn;
 mod spawn_groups;
 mod status_bar;
 mod terrain;
+#[path = "../../common/terrain_material.rs"]
+mod terrain_material;
+mod terrain_regions;
 mod test_players;
 mod theme;
 mod transform_target;
@@ -147,6 +152,8 @@ struct Session {
     path: Option<PathBuf>,
     last_directory: PathBuf,
     save_as_requested: bool,
+    regions_open_requested: bool,
+    region_index: usize,
     next_id: u64,
     drag: Option<Drag>,
     play: Option<playtest::Playtest>,
@@ -247,6 +254,8 @@ impl Session {
             path: Some(path),
             last_directory,
             save_as_requested: false,
+            regions_open_requested: false,
+            region_index: 0,
             next_id,
             drag: None,
             play: None,
@@ -614,6 +623,8 @@ enum Action {
     AddSpawnGroup,
     ToggleSpawnGroup,
     BindSpawnCreature,
+    BindSpawnWildlife(theia_network::targeting::Kind),
+    CycleSpawnRank,
     SpawnPatrolChoice(i8),
     ViewSpawnPatrol,
     SpawnBoundaryPoint(i8),
@@ -628,6 +639,14 @@ enum Action {
     CreateStarterValley,
     TerrainToggle,
     TerrainResolution,
+    TerrainBiome,
+    TerrainSeason,
+    TerrainCover,
+    TerrainRegionsOpen,
+    TerrainRegion,
+    TerrainRegionBiome,
+    TerrainRegionBlend,
+    TerrainRegionsClear,
     Brush(terrain::Tool),
     Radius(i8),
     FlattenHeight(i8),
@@ -793,7 +812,16 @@ fn run() -> Result<(), String> {
         println!("{report}");
         return Ok(());
     }
-    let initial_target = camera_views::terrain_target(editor.zone());
+    let spawn_capture = options.capture_view == Some(cli::CaptureView::Spawn);
+    let initial_target = if spawn_capture {
+        editor
+            .zone()
+            .local(editor.zone().spawn)
+            .ok()
+            .map(Vec3::from_array)
+    } else {
+        camera_views::terrain_target(editor.zone())
+    };
     let imported_distance = editor
         .zone()
         .imported_terrain
@@ -812,6 +840,9 @@ fn run() -> Result<(), String> {
     if let Some(directory) = &options.player_assets {
         playtest_avatar::install(&mut app, directory)?;
         account_picker::install(&mut app, directory)?;
+        if directory.join("modular-hero.json").is_file() {
+            npc_model::install(&mut app, "hero-preview");
+        }
     }
     scenery_library.register(&mut app);
     app.insert_resource(scenery_library);
@@ -860,18 +891,27 @@ fn run() -> Result<(), String> {
         }
         None => {}
     }
-    imported_terrain::install(&mut app);
     app.insert_resource(session);
     app.insert_resource(View {
         target: initial_target.unwrap_or(Vec3::ZERO),
-        yaw: if imported_view {
+        yaw: if spawn_capture {
+            0.75
+        } else if imported_view {
             std::f32::consts::PI
         } else {
             0.6
         },
-        pitch: if imported_view { 1.1 } else { 0.8 },
+        pitch: if spawn_capture {
+            0.66
+        } else if imported_view {
+            1.1
+        } else {
+            0.8
+        },
         show_grid: true,
-        distance: if let Some(distance) = imported_distance {
+        distance: if spawn_capture {
+            78.
+        } else if let Some(distance) = imported_distance {
             distance
         } else if initial_target.is_some() {
             120.
@@ -911,6 +951,9 @@ fn run() -> Result<(), String> {
                 ..default()
             }),
     )
+    .add_plugins(terrain_material::install)
+    .add_plugins(ground_cover::plugin)
+    .add_plugins(imported_terrain::install)
     .add_plugins(theme::plugin)
     .add_plugins(sidebar::plugin)
     .add_plugins(property_tabs::plugin)
@@ -999,6 +1042,8 @@ fn run() -> Result<(), String> {
             paths::sync,
             (
                 markers::sync,
+                npc_panel::preview,
+                npc_model::sync,
                 particle_anchors::sync,
                 quest_area_preview::sync,
                 quest_inspector::locations::sync,
@@ -1242,6 +1287,8 @@ fn perform(action: Action, session: &mut Session, view: &mut View) {
         Action::AddSpawnGroup => spawn_groups::add(session),
         Action::ToggleSpawnGroup => spawn_groups::toggle(session),
         Action::BindSpawnCreature => spawn_groups::bind_creature(session),
+        Action::BindSpawnWildlife(kind) => spawn_groups::bind_wildlife(session, kind),
+        Action::CycleSpawnRank => spawn_groups::cycle_rank(session),
         Action::SpawnPatrolChoice(direction) => spawn_groups::choose_patrol(session, direction),
         Action::ViewSpawnPatrol => spawn_groups::view_patrol(session, view),
         Action::SpawnBoundaryPoint(direction) => spawn_groups::boundary_action(
@@ -1502,6 +1549,41 @@ fn perform(action: Action, session: &mut Session, view: &mut View) {
                 view.distance = 120.;
             }
         }
+        Action::TerrainBiome | Action::TerrainSeason | Action::TerrainCover => {
+            use theia_zone::terrain_surface::{Biome, Season};
+            if let Some(terrain) = &session.editor.zone().imported_terrain {
+                let mut style = terrain.style.unwrap_or_default();
+                if terrain.style.is_some() {
+                    match action {
+                        Action::TerrainBiome => {
+                            style.biome = match style.biome {
+                                Biome::Meadow => Biome::Desert,
+                                Biome::Desert => Biome::Alpine,
+                                Biome::Alpine => Biome::Meadow,
+                            };
+                        }
+                        Action::TerrainCover => style.grass_cover = !style.grass_cover,
+                        Action::TerrainSeason => {
+                            style.season = match style.season {
+                                Season::Spring => Season::Summer,
+                                Season::Summer => Season::Autumn,
+                                Season::Autumn => Season::Winter,
+                                Season::Winter => Season::Spring,
+                            };
+                        }
+                        _ => unreachable!(),
+                    }
+                } else if matches!(action, Action::TerrainCover) {
+                    style.grass_cover = true;
+                }
+                session.edit(vec![Edit::SetTerrainStyle { style }]);
+            }
+        }
+        Action::TerrainRegionsOpen
+        | Action::TerrainRegion
+        | Action::TerrainRegionBiome
+        | Action::TerrainRegionBlend
+        | Action::TerrainRegionsClear => terrain_regions::action(session, action),
         Action::Brush(tool) => {
             session.brush_tool = tool;
             session.brush_radius = session.brush_radius.min(terrain::radius_limit(tool));
@@ -1993,3 +2075,6 @@ fn present(
 
 #[path = "../../common/modular_hero.rs"]
 mod modular_hero;
+#[path = "../../common/npc_model.rs"]
+mod npc_model;
+mod npc_panel;

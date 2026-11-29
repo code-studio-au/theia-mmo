@@ -17,6 +17,7 @@ pub(super) enum Stamp {
 pub(super) struct Edited {
     pub heights: Vec<Arc<[f32]>>,
     pub weights: Vec<Option<Arc<[[u8; 4]]>>>,
+    overrides: Vec<Option<Arc<[[u8; 5]]>>>,
     pub stamps: usize,
 }
 impl Imported {
@@ -28,6 +29,12 @@ impl Imported {
     }
     pub fn stamp_count(&self) -> usize {
         self.journal.iter().map(|p| p.len()).sum()
+    }
+    pub fn has_sculpt_edits(&self) -> bool {
+        self.journal
+            .iter()
+            .flat_map(|p| p.iter())
+            .any(|stamp| matches!(stamp, Stamp::Sculpt { .. }))
     }
     pub(super) fn replay(&mut self) -> Result<()> {
         require(
@@ -88,6 +95,70 @@ impl Imported {
     }
     pub fn tile_weights(&self, id: ChunkId) -> Option<Arc<[[u8; 4]]>> {
         self.edited.as_ref()?.weights[self.tile_index(id)?].clone()
+    }
+    pub fn tile_surface_paint(&self, id: ChunkId) -> Option<Arc<[[u8; 5]]>> {
+        self.edited.as_ref()?.overrides[self.tile_index(id)?].clone()
+    }
+
+    pub fn surface_tile(&self, id: ChunkId) -> Option<Vec<u8>> {
+        use crate::terrain_surface::{Biome, Style, pack};
+        let style = self.style?;
+        let source = self.surface.as_ref()?;
+        self.tile_index(id)?;
+        let start_x = (id.x - source.origin[0]) as usize * self.cells;
+        let start_z = (id.z - source.origin[1]) as usize * self.cells;
+        let spacing = 128. / self.cells as f32;
+        let limits = source.counts.map(|n| n * self.cells);
+        let painted = self.tile_surface_paint(id);
+        let axis = self.cells + 1;
+        let mut pixels = Vec::with_capacity(axis * axis * 4);
+        let mut region_pixels = Vec::new();
+        if self.region_blend.is_some() {
+            region_pixels.reserve(axis * axis * 4);
+        }
+        for z in 0..axis {
+            for x in 0..axis {
+                let gx = start_x + x;
+                let gz = start_z + z;
+                let [left, right] = [gx.saturating_sub(1), (gx + 1).min(limits[0])];
+                let [near, far] = [gz.saturating_sub(1), (gz + 1).min(limits[1])];
+                let dx = (self.sample(right, gz) - self.sample(left, gz))
+                    / ((right - left) as f32 * spacing);
+                let dz = (self.sample(gx, far) - self.sample(gx, near))
+                    / ((far - near) as f32 * spacing);
+                let height = self.sample(gx, gz);
+                let slope = dx.hypot(dz);
+                let xz = [
+                    source.bounds[0][0] as f32 + gx as f32 * spacing,
+                    source.bounds[0][1] as f32 + gz as f32 * spacing,
+                ];
+                let weights = if let Some(region) = &self.region_blend {
+                    let blend = region.at(xz);
+                    region_pixels.extend(pack(
+                        [blend[0], blend[1], blend[2], 0., 0.],
+                        [0, 0, 0, 0, 255],
+                    ));
+                    let mut weights = [0.; 5];
+                    for (biome, coverage) in Biome::ALL.into_iter().zip(blend) {
+                        if coverage > 0. {
+                            let local = Style { biome, ..style }.weights(height, slope, xz);
+                            for (total, weight) in weights.iter_mut().zip(local) {
+                                *total += weight * coverage;
+                            }
+                        }
+                    }
+                    weights
+                } else {
+                    style.weights(height, slope, xz)
+                };
+                let paint = painted
+                    .as_ref()
+                    .map_or([0, 0, 0, 0, 255], |p| p[z * axis + x]);
+                pixels.extend(pack(weights, paint));
+            }
+        }
+        pixels.extend(region_pixels);
+        Some(pixels)
     }
     // Global sample indices within this package; no duplicated seam ownership.
     fn sample(&self, x: usize, z: usize) -> f32 {
@@ -156,6 +227,7 @@ impl Imported {
             || Edited {
                 heights: s.heights.clone(),
                 weights: vec![None; s.heights.len()],
+                overrides: vec![None; s.heights.len()],
                 stamps: 0,
             },
             |e| (**e).clone(),
@@ -242,6 +314,28 @@ impl Imported {
                                     });
                                     Arc::make_mut(weights)[i] = value;
                                     changed = true;
+                                }
+                                let previous = next.overrides[tile]
+                                    .as_ref()
+                                    .map_or([0, 0, 0, 0, 255], |p| p[i]);
+                                let mut override_value = previous;
+                                let mut remaining = 255_u16;
+                                for (channel, weight) in override_value.iter_mut().enumerate() {
+                                    if channel != target {
+                                        *weight = (f32::from(*weight)
+                                            * (1. - influence * paint.blend))
+                                            .round()
+                                            as u8;
+                                        remaining -= u16::from(*weight);
+                                    }
+                                }
+                                override_value[target] = remaining as u8;
+                                if override_value != previous {
+                                    let data = next.overrides[tile].get_or_insert_with(|| {
+                                        vec![[0, 0, 0, 0, 255]; (self.cells + 1).pow(2)].into()
+                                    });
+                                    Arc::make_mut(data)[i] = override_value;
+                                    changed |= self.style.is_some();
                                 }
                             }
                         }

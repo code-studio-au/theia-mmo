@@ -44,17 +44,25 @@ def members(archive, include_meta=False):
 
 def inspect(archive):
     paths, sizes = {}, {}
+    root_markers = set()
     for stream, guid, kind, member in members(archive):
         if kind == 'pathname':
-            if guid in paths or not 1 <= member.size <= 16384:
+            if guid in paths or guid in root_markers or not 1 <= member.size <= 16384:
                 raise ValueError('Duplicate or oversized Unity pathname')
-            paths[guid] = asset_path(stream.extractfile(member).read())
+            data = stream.extractfile(member).read()
+            # Unity can include a metadata-only record for the top-level Assets folder.
+            if data.rstrip(b'\x00\r\n') == b'Assets':
+                root_markers.add(guid)
+            else:
+                paths[guid] = asset_path(data)
         else:
             if guid in sizes or not 0 <= member.size <= MAX_MEMBER:
                 raise ValueError('Duplicate or oversized Unity asset')
             sizes[guid] = member.size
-        if len(paths) > 65536 or len(sizes) > 65536:
+        if len(paths) + len(root_markers) > 65536 or len(sizes) > 65536:
             raise ValueError('Unity package inventory exceeds budget')
+    if root_markers.intersection(sizes):
+        raise ValueError('Unity Assets root must be metadata only')
     files = {path: {'guid': guid, 'bytes': sizes[guid]} for guid, path in paths.items() if guid in sizes}
     if len(files) != sum(guid in sizes for guid in paths):
         raise ValueError('Duplicate Unity asset destinations')

@@ -18,7 +18,7 @@ from private_postgres import Cluster
 from qualify_world_input_os import Desktop, owned_window, wait, capture_ready
 from gpu_validation import check_gpu_diagnostics
 
-EXPECTED = dict(schema=1, body=1, face=1, hair=2, facial_hair=0, skin=1, hair_colour=1, outfit=1)
+EXPECTED = dict(schema=3, body=1, face=1, hair=2, facial_hair=0, skin=1, hair_colour=1, outfit=1, parts=[1]+[0]*21, dyes=[None]*7)
 
 
 def run(args):
@@ -199,7 +199,7 @@ if __name__=='__main__':
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--binary',type=Path,default=Path('target/release/theia-zone-editor'))
     parser.add_argument('--zone',type=Path,default=Path('build/millhaven-population-v1/zone.json'))
-    parser.add_argument('--players',type=Path,default=Path('build/modular-hero-v1/art-v3'))
+    parser.add_argument('--players',type=Path,default=Path('build/modular-hero-v2/art'))
     parser.add_argument('--creature',type=Path,default=Path('build/millhaven-population-v1/gameplay/creature.json'))
     parser.add_argument('--creature-asset',type=Path,default=Path('build/starter-valley-population-editor-native-v2/package/creature.glb'))
     parser.add_argument('--scenery-library',type=Path,default=Path('build/starter-valley-scenery-v2/catalog.json'))

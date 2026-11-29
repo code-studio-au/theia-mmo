@@ -69,7 +69,7 @@ impl Runtime {
         npcs: &[EntityKey],
     ) -> Result<()> {
         if npcs.is_empty()
-            || npcs.len() > crate::targeting::MAX_TARGETS
+            || npcs.len() > crate::targeting::MAX_POPULATION
             || npcs.len() > profile.policy().maximum_opponents()
             || npcs.iter().enumerate().any(|(i, key)| {
                 npcs[..i].iter().any(|prior| prior.entity == key.entity)
@@ -406,15 +406,21 @@ mod registry_tests {
     fn registry_checks_actor_capacity_and_exact_identity() {
         assert!(Runtime::new(profile(), &[]).is_err());
         assert!(Runtime::new(profile(), &[key(20), key(20)]).is_err());
-        let keys: Vec<_> = (20..=20 + crate::targeting::MAX_TARGETS as u64)
+        let keys: Vec<_> = (20..=20 + crate::targeting::MAX_POPULATION as u64)
             .map(key)
             .collect();
         assert!(Runtime::new(profile(), &keys).is_err());
-        assert!(Runtime::new(profile(), &keys[..crate::targeting::MAX_TARGETS]).is_ok());
+        assert!(Runtime::new(profile(), &keys[..32]).is_ok());
         let mut raw: serde_json::Value = serde_json::from_slice(include_bytes!(
             "../../../../../content/gameplay/development-combat-membership.json"
         ))
         .unwrap();
+        raw["maximum_opponents"] = 48.into();
+        let regional = Arc::new(
+            crate::combat_membership_wire::Profile::from_json(&serde_json::to_vec(&raw).unwrap())
+                .unwrap(),
+        );
+        assert!(Runtime::new(regional, &keys[..crate::targeting::MAX_POPULATION]).is_ok());
         raw["maximum_opponents"] = 1.into();
         let limited = Arc::new(
             crate::combat_membership_wire::Profile::from_json(&serde_json::to_vec(&raw).unwrap())

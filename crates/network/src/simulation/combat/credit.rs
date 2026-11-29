@@ -62,7 +62,7 @@ pub(super) struct Planned {
 }
 impl Runtime {
     fn new(profile: Profile, hash: [u8; 32], creatures: &[EntityKey]) -> Result<Self> {
-        if creatures.is_empty() || creatures.len() > crate::targeting::MAX_TARGETS {
+        if creatures.is_empty() || creatures.len() > crate::targeting::MAX_POPULATION {
             return Err("Creature credit encounter count exceeds bounds".into());
         }
         let encounters: BTreeMap<_, _> = creatures
@@ -81,7 +81,7 @@ impl Runtime {
     }
     fn sync_passive(&mut self, tick: u64, keys: &[EntityKey]) -> Result<()> {
         if keys.is_empty()
-            || keys.len() > crate::targeting::MAX_TARGETS
+            || keys.len() > crate::targeting::MAX_POPULATION
             || keys.iter().enumerate().any(|(i, key)| {
                 keys[..i].iter().any(|old| old.entity == key.entity) || key.epoch != keys[0].epoch
             })
@@ -286,6 +286,9 @@ impl Authority {
             health_lost,
             fatal,
         } = hit;
+        if world.creature_kind(target).wildlife_id().is_some() {
+            return Ok(None);
+        }
         let Some(runtime) = &self.credit else {
             return Ok(None);
         };
@@ -551,10 +554,17 @@ mod index_tests {
         let mut other_epoch = key(1);
         other_epoch.epoch = WorldEpoch::new(2).unwrap();
         assert!(Runtime::new(profile(), [0; 32], &[key(1), other_epoch]).is_err());
-        let keys: Vec<_> = (1..=crate::targeting::MAX_TARGETS as u64 + 1)
+        let keys: Vec<_> = (1..=crate::targeting::MAX_POPULATION as u64 + 1)
             .map(key)
             .collect();
         assert!(Runtime::new(profile(), [0; 32], &keys).is_err());
-        assert!(Runtime::new(profile(), [0; 32], &keys[..crate::targeting::MAX_TARGETS]).is_ok());
+        assert!(
+            Runtime::new(
+                profile(),
+                [0; 32],
+                &keys[..crate::targeting::MAX_POPULATION]
+            )
+            .is_ok()
+        );
     }
 }

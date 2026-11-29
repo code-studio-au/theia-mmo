@@ -1,0 +1,444 @@
+{
+  "schema": 1,
+  "id": "theia.scenery.covenant",
+  "assets": [
+    {
+      "id": "synty.forest.pebbles",
+      "name": "Rock cluster",
+      "category": "Nature",
+      "prefab": "SM_Env_Rock_Pebbles_05",
+      "collision": "decorative"
+    },
+    {
+      "id": "synty.forest.tree-trunk",
+      "name": "Ancient hollow trunk",
+      "category": "Nature",
+      "prefab": "SM_Env_Tree_Trunk_01",
+      "collision": "triangle_mesh"
+    },
+    {
+      "id": "synty.kingdom.hut-01",
+      "name": "Kingdom hut 1",
+      "category": "Buildings",
+      "prefab": "SM_Bld_Preset_Hut_01_Optimized",
+      "profile": "standard-normal",
+      "collision": "triangle_mesh"
+    },
+    {
+      "id": "synty.kingdom.hut-02",
+      "name": "Kingdom hut 2",
+      "category": "Buildings",
+      "prefab": "SM_Bld_Preset_Hut_02_Optimized",
+      "profile": "standard-normal",
+      "collision": "triangle_mesh"
+    },
+    {
+      "id": "synty.farm.flowers-01",
+      "name": "Flowers 01",
+      "category": "Meadow plants",
+      "prefab": "SM_Env_Flowers_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Flowers_01.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.farm.flowers-02",
+      "name": "Flowers 02",
+      "category": "Meadow plants",
+      "prefab": "SM_Env_Flowers_02",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Flowers_02.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.farm.reeds-01",
+      "name": "Reeds 01",
+      "category": "Meadow plants",
+      "prefab": "SM_Env_Reeds_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Reeds_01.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.farm.reeds-02",
+      "name": "Reeds 02",
+      "category": "Meadow plants",
+      "prefab": "SM_Env_Reeds_02",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Reeds_02.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.farm.tree-apple-grown-01",
+      "name": "Tree Apple Grown 01",
+      "category": "Meadow trees",
+      "prefab": "SM_Env_Tree_Apple_Grown_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Tree_Apple_Grown_01.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.farm.tree-01",
+      "name": "Tree 01",
+      "category": "Meadow trees",
+      "prefab": "SM_Generic_Tree_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Tree_01.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.farm.tree-02",
+      "name": "Tree 02",
+      "category": "Meadow trees",
+      "prefab": "SM_Generic_Tree_02",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Tree_02.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.farm.pumpkin-01-m",
+      "name": "Pumpkin 01 M",
+      "category": "Farm props",
+      "prefab": "SM_Prop_Pumpkin_01_M",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Pumpkin_01_M.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.farm.hay-bale-square-01",
+      "name": "Hay Bale Square 01",
+      "category": "Farm props",
+      "prefab": "SM_Prop_Hay_Bale_Square_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Props/SM_Prop_Hay_Bale_Square_01.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.kingdom.tree-pine-cluster-01",
+      "name": "Tree Pine Cluster 01",
+      "category": "Pine trees",
+      "prefab": "SM_Env_Tree_Pine_Cluster_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Tree_Pine_Cluster_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.tree-pine-cluster-02",
+      "name": "Tree Pine Cluster 02",
+      "category": "Pine trees",
+      "prefab": "SM_Env_Tree_Pine_Cluster_02",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Tree_Pine_Cluster_02.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.path-rock-group-02",
+      "name": "Path Rock Group 02",
+      "category": "Stoneford rocks",
+      "prefab": "SM_Prop_Path_Rock_Group_02",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Props/Paths/SM_Prop_Path_Rock_Group_02.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.path-rock-group-03",
+      "name": "Path Rock Group 03",
+      "category": "Stoneford rocks",
+      "prefab": "SM_Prop_Path_Rock_Group_03",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Props/Paths/SM_Prop_Path_Rock_Group_03.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.enchanted.undergrowth-fern-04",
+      "name": "Undergrowth Fern 04",
+      "category": "Woodland plants",
+      "prefab": "SM_Env_Undergrowth_Fern_04",
+      "profile": "full-static",
+      "collision": "decorative"
+    },
+    {
+      "id": "synty.kingdom.grass-tuft-01",
+      "name": "Grass tuft 01",
+      "category": "Meadow plants",
+      "prefab": "SM_Env_Grass_Tuft_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Grass_Tuft_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.grass-tuft-02",
+      "name": "Grass tuft 02",
+      "category": "Meadow plants",
+      "prefab": "SM_Env_Grass_Tuft_02",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Grass_Tuft_02.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.grass-tuft-03",
+      "name": "Grass tuft 03",
+      "category": "Meadow plants",
+      "prefab": "SM_Env_Grass_Tuft_03",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Grass_Tuft_03.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.boulder-02",
+      "name": "Boulder 02",
+      "category": "Stoneford rocks",
+      "prefab": "SM_Env_Rock_02",
+      "profile": "scenery-albedo",
+      "collision": "triangle_mesh",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Rock_02.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.boulder-04",
+      "name": "Boulder 04",
+      "category": "Stoneford rocks",
+      "prefab": "SM_Env_Rock_04",
+      "profile": "scenery-albedo",
+      "collision": "triangle_mesh",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Rock_04.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.rock-chunk-01",
+      "name": "Rock chunk 01",
+      "category": "Stoneford rocks",
+      "prefab": "SM_Env_Rock_Chunk_01",
+      "profile": "scenery-albedo",
+      "collision": "triangle_mesh",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Rock_Chunk_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.rock-cliff-02",
+      "name": "Rock cliff 02",
+      "category": "Stoneford rocks",
+      "prefab": "SM_Env_Rock_Cliff_02",
+      "profile": "scenery-albedo",
+      "collision": "triangle_mesh",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Rock_Cliff_02.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.rock-cliff-04",
+      "name": "Rock cliff 04",
+      "category": "Stoneford rocks",
+      "prefab": "SM_Env_Rock_Cliff_04",
+      "profile": "scenery-albedo",
+      "collision": "triangle_mesh",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Rock_Cliff_04.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.rock-cliff-05",
+      "name": "Rock cliff 05",
+      "category": "Stoneford rocks",
+      "prefab": "SM_Env_Rock_Cliff_05",
+      "profile": "scenery-albedo",
+      "collision": "triangle_mesh",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Rock_Cliff_05.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.broken-cart",
+      "name": "Abandoned freight cart",
+      "category": "Covenant settlements",
+      "prefab": "SM_Veh_Cart_Damaged_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Vehicles/SM_Veh_Cart_Damaged_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.grain-cart",
+      "name": "Grain cart",
+      "category": "Covenant settlements",
+      "prefab": "SM_Prop_Hay_Cart_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Props/SM_Prop_Hay_Cart_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.barrel",
+      "name": "Barrel",
+      "category": "Covenant settlements",
+      "prefab": "SM_Prop_Barrel_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Props/SM_Prop_Barrel_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.crate",
+      "name": "Freight crate",
+      "category": "Covenant settlements",
+      "prefab": "SM_Item_Crate_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Items/SM_Item_Crate_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.split-rail-fence",
+      "name": "Split-rail fence",
+      "category": "Covenant settlements",
+      "prefab": "SM_Prop_Fence_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Props/SM_Prop_Fence_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.farm.signpost",
+      "name": "Road signpost",
+      "category": "Covenant settlements",
+      "prefab": "SM_Prop_SignPost_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Props/SM_Prop_SignPost_01.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.farm.crop-rows",
+      "name": "Cultivated field rows",
+      "category": "Covenant settlements",
+      "prefab": "SM_Env_Dirt_Rows_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Dirt_Rows_01.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.kingdom.bridge-stone",
+      "name": "Stone bridge approach",
+      "category": "Covenant settlements",
+      "prefab": "SM_Env_Bridge_Stone_01",
+      "profile": "scenery-albedo",
+      "collision": "triangle_mesh",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_Bridge_Stone_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.wheel",
+      "name": "Mill wheel",
+      "category": "Covenant settlements",
+      "prefab": "SM_Bld_Waterwheel_Attach_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Castle/SM_Bld_Waterwheel_Attach_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.anvil",
+      "name": "Blacksmith anvil",
+      "category": "Covenant settlements",
+      "prefab": "SM_Prop_Anvil_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Props/SM_Prop_Anvil_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.wall",
+      "name": "Dry-stone wall",
+      "category": "Covenant settlements",
+      "prefab": "SM_Env_StoneWall_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Environments/SM_Env_StoneWall_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.farm.wheat-field",
+      "name": "Standing wheat bed",
+      "category": "Covenant settlements",
+      "prefab": "SM_Prop_Plant_Wheat_Optimised_02",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Plant_Wheat_Optimised_02.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.farm.wheat-cut",
+      "name": "Cut wheat",
+      "category": "Covenant settlements",
+      "prefab": "SM_Prop_Plant_Wheat_Cut_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Plant_Wheat_Cut_01.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.farm.grain-bag",
+      "name": "Open grain bag",
+      "category": "Covenant settlements",
+      "prefab": "SM_Prop_GrainBag_Open_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFarm/Prefabs/Props/SM_Prop_GrainBag_Open_01.prefab",
+      "pack": "farm"
+    },
+    {
+      "id": "synty.kingdom.well-plinth",
+      "name": "Stone well base",
+      "category": "Covenant settlements",
+      "prefab": "SM_Prop_Well_Plinth_01",
+      "profile": "scenery-albedo",
+      "collision": "triangle_mesh",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Props/SM_Prop_Well_Plinth_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.freight-crates",
+      "name": "Warehouse crate stack",
+      "category": "Covenant settlements",
+      "prefab": "SM_Prop_Crate_Stack_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Props/SM_Prop_Crate_Stack_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.sacks",
+      "name": "Grain sacks",
+      "category": "Covenant settlements",
+      "prefab": "SM_Prop_Sack_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Props/SM_Prop_Sack_01.prefab",
+      "pack": "kingdom"
+    },
+    {
+      "id": "synty.kingdom.trade-tent",
+      "name": "Market canvas cover",
+      "category": "Covenant settlements",
+      "prefab": "SM_Bld_Tent_Open_01",
+      "profile": "scenery-albedo",
+      "collision": "decorative",
+      "source": "Assets/PolygonFantasyKingdom/Prefabs/Buildings/SM_Bld_Tent_Open_01.prefab",
+      "pack": "kingdom"
+    }
+  ]
+}

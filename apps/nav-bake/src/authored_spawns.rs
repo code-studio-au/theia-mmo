@@ -90,6 +90,7 @@ mod tests {
                 .unwrap(),
                 target_alive: 5,
                 respawn_seconds: 30,
+                rank: theia_zone::spawn_groups::Rank::Standard,
                 roam_radius_metres: 0.,
                 patrol_path: None,
                 seed: u64::MAX,

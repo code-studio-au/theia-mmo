@@ -1,6 +1,9 @@
 //! Bounded offline authored-world navigation publication; existing format/runtime.
 use std::{fs, io::Read, path::Path, time::Instant};
-use theia_core::{content::ContentId, coordinates::GlobalPosition};
+use theia_core::{
+    content::ContentId,
+    coordinates::{ChunkId, GlobalPosition},
+};
 use theia_network::navigation::authored_checks::{Grounding, clearance};
 use theia_network::{
     Result,
@@ -12,28 +15,40 @@ use theia_network::{
 pub(super) fn bake(source: &Path, output: &Path, route: &Path) -> Result<()> {
     let (request, endpoints) = request(route)?;
     let centre = procedural::owner(endpoints[0]).ok_or("Route outside prediction domain")?;
-    bake_region(source, output, centre, Some((request, endpoints)))
+    bake_region(
+        source,
+        output,
+        procedural::neighbours(centre, 1),
+        Some((request, endpoints)),
+    )
 }
 
 /// Passive populations need static navigation, not a fabricated patrol route.
-pub(super) fn bake_area(
-    source: &Path,
-    output: &Path,
-    centre: theia_core::coordinates::ChunkId,
-) -> Result<()> {
-    if !procedural::contains(centre) {
+pub(super) fn bake_area(source: &Path, output: &Path, centres: &[ChunkId]) -> Result<()> {
+    if centres.is_empty() || centres.iter().any(|id| !procedural::contains(*id)) {
         return Err("Authored navigation centre outside supported world".into());
     }
-    bake_region(source, output, centre, None)
+    let tiles = centres
+        .iter()
+        .flat_map(|&centre| procedural::neighbours(centre, 1))
+        .collect();
+    bake_region(source, output, tiles, None)
 }
 
 fn bake_region(
     source: &Path,
     output: &Path,
-    centre: theia_core::coordinates::ChunkId,
+    ids: std::collections::BTreeSet<ChunkId>,
     route: Option<(Route, Vec<GlobalPosition>)>,
 ) -> Result<()> {
     let started = Instant::now();
+    if ids.len() > nav::MAX_TILES {
+        return Err(format!(
+            "Authored navigation exceeds the {}-tile budget",
+            nav::MAX_TILES
+        )
+        .into());
+    }
     if output.exists() {
         return Err("Navigation output exists; choose a new directory".into());
     }
@@ -43,7 +58,7 @@ fn bake_region(
     let mut inputs = Vec::new();
     let mut empty_tiles = Vec::new();
     let allow_empty = route.is_none();
-    for id in procedural::neighbours(centre, 1) {
+    for id in ids {
         let patch = store.patch(id)?;
         let geometry = if allow_empty {
             match theia_nav_bake::authored::geometry_if_present(&patch.scene.colliders)? {

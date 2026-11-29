@@ -18,10 +18,11 @@ impl Artwork {
     }
     fn for_id(id: &str) -> Self {
         match id {
-            // Millhaven's current editor export retains its original stable ID.
+            // The combined Covenant package currently starts new characters in Millhaven.
             "theia.zone.starter-valley"
             | "theia.zone.millhaven"
-            | "theia.zone.millhaven-population-village" => Self::Millhaven,
+            | "theia.zone.millhaven-population-village"
+            | "theia.zone.covenant-settlements" => Self::Millhaven,
             _ => Self::Valley,
         }
     }
@@ -53,6 +54,10 @@ mod tests {
         assert_eq!(Artwork::for_id("theia.zone.millhaven"), Artwork::Millhaven);
         assert_eq!(
             Artwork::for_id("theia.zone.millhaven-population-village"),
+            Artwork::Millhaven
+        );
+        assert_eq!(
+            Artwork::for_id("theia.zone.covenant-settlements"),
             Artwork::Millhaven
         );
         for other in ["theia.zone.other", "theia.zone.millhaven-annex", ""] {

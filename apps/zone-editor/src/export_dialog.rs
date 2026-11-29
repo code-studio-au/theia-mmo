@@ -987,7 +987,7 @@ pub(super) fn finish(
                 Mode::NetworkTest => "Starts one server and a client per enabled Test Player from this zone snapshot. Stop from the Zone menu. Zone files change only with Save.",
                 Mode::AccountPopulationTest => "Sign in and choose a persistent character. Select a gameplay template for authored quests. Leave AI test road blank for manual play; an optional saved Road starts paused and uses F7 to travel out and back. Requires configured account services.",
                 Mode::PopulationTest => "Starts a checked population with one client per enabled Test Player. Stop through the Zone menu. Choose the matching creature profile and player assets.",
-                Mode::Population => "Exports one enabled spawn group, its static world and checked navigation. Select a gameplay template to include authored quests and the guide. Does not start a server.",
+                Mode::Population => "Exports the primary spawn group, any wildlife groups, the static world and checked navigation. Select a gameplay template to include authored quests and the guide.",
                 Mode::World => "Exports the current zone. Use a matching gameplay template for quest areas and NPC references. Save particle edits first.",
                 Mode::ParticleChunks => "Copies a particle-free chunk world with these placements. Save particle edits first.",
                 Mode::ReplaceParticleChunks => "Replaces ALL particle placements in a new copy of the chunk world with this zone's placements. An empty zone removes all world particles. Save particle edits first."

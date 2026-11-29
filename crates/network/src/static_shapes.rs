@@ -14,9 +14,6 @@ const MAX_INSTANCE_TRIANGLES: usize = 262_144;
 const MAX_INSTANCE_VERTICES: usize = 1_048_576;
 const MAX_HEIGHT_SAMPLES: usize = 263_169;
 const MAX_BODIES: usize = 4096;
-const FRAME_LIMIT: f32 = 1023.;
-// Keep a millimetre for conservative cross-language contributor bounds.
-const GEOMETRY_LIMIT: f32 = FRAME_LIMIT - 0.001;
 fn queries() -> u32 {
     physics::GROUND | physics::SOLID | physics::CAMERA
 }
@@ -119,7 +116,12 @@ impl ShapeSet {
                 .iter()
                 .any(|h| h.queries & (physics::SOLID | physics::GROUND) != 0)
     }
-    pub fn compile(&self, legacy_triangles: usize, legacy_bodies: usize) -> Result<Compiled> {
+    pub fn compile(
+        &self,
+        legacy_triangles: usize,
+        legacy_bodies: usize,
+        frame_limit: f32,
+    ) -> Result<Compiled> {
         if legacy_triangles > MAX_INPUT_TRIANGLES || self.meshes.len() > 128 || self.heightfields.len() > 8
             || self.objects.len() + self.heightfields.len() > MAX_BODIES
             // Reserve the four finite-world walls used by standalone adoption.
@@ -187,8 +189,8 @@ impl ShapeSet {
                 || !(2..=1025).contains(&field.columns)
                 || field.heights_column_major.len() != field.rows * field.columns
                 || !valid_queries(field.queries)
-                || !bounded(&field.center, FRAME_LIMIT)
-                || !bounded(&field.scale, FRAME_LIMIT)
+                || !bounded(&field.center, frame_limit)
+                || !bounded(&field.scale, 1023.)
                 || field.scale.iter().any(|v| *v <= 0.)
                 || !bounded(&field.heights_column_major, 4096.)
             {
@@ -201,10 +203,10 @@ impl ShapeSet {
             if field
                 .heights_column_major
                 .iter()
-                .any(|h| (h * field.scale[1] + field.center[1]).abs() > FRAME_LIMIT)
+                .any(|h| (h * field.scale[1] + field.center[1]).abs() > frame_limit)
                 || [0, 2]
                     .iter()
-                    .any(|&i| field.center[i].abs() + field.scale[i] / 2. > FRAME_LIMIT)
+                    .any(|&i| field.center[i].abs() + field.scale[i] / 2. > frame_limit)
             {
                 return Err("Heightfield exceeds local physics frame".into());
             }
@@ -226,10 +228,10 @@ impl ShapeSet {
                         .iter()
                         .map(|v| matrix.transform_vector3(Vec3::from_array(*v)))
                         .collect::<Vec<_>>();
-                    if !bounded(&center.to_array(), FRAME_LIMIT)
+                    if !bounded(&center.to_array(), frame_limit)
                         || points
                             .iter()
-                            .any(|v| !bounded(&(*v + center).to_array(), FRAME_LIMIT))
+                            .any(|v| !bounded(&(*v + center).to_array(), frame_limit))
                     {
                         return Err("Static mesh instance exceeds local physics frame".into());
                     }
@@ -249,7 +251,7 @@ impl ShapeSet {
                     ..
                 } => {
                     let q = Quat::from_array(*rotation);
-                    if !bounded(center, FRAME_LIMIT)
+                    if !bounded(center, frame_limit)
                         || !bounded(size, 1024.)
                         || size.iter().any(|v| *v <= 0.)
                         || !q.is_finite()
@@ -270,11 +272,11 @@ impl ShapeSet {
                     half_segment,
                     ..
                 } => {
-                    if !bounded(center, FRAME_LIMIT)
-                        || !bounded(half_segment, FRAME_LIMIT)
+                    if !bounded(center, frame_limit)
+                        || !bounded(half_segment, 1023.)
                         || !radius.is_finite()
                         || *radius <= 0.
-                        || *radius > FRAME_LIMIT
+                        || *radius > 1023.
                     {
                         return Err("Invalid static capsule".into());
                     }
@@ -308,8 +310,9 @@ impl ShapeSet {
         let mut world_max_y = f32::NEG_INFINITY;
         for collider in &colliders {
             let aabb = collider.shape.aabb(collider.center, Quat::IDENTITY, 0.);
-            if !bounded(&aabb.min.to_array(), GEOMETRY_LIMIT)
-                || !bounded(&aabb.max.to_array(), GEOMETRY_LIMIT)
+            // Leave a millimetre for conservative contributor bounds.
+            if !bounded(&aabb.min.to_array(), frame_limit - 0.001)
+                || !bounded(&aabb.max.to_array(), frame_limit - 0.001)
             {
                 return Err("Cooked static shape exceeds local physics frame".into());
             }

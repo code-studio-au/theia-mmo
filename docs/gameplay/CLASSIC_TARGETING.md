@@ -31,8 +31,10 @@ Camera rotation does not participate. This deterministic search is a Theia
 policy, not a verified reconstruction of Classic's exact algorithm.
 
 The bounded classic controls JSON accepts `targeting.prefer_front` and optional
-`targeting.maximum_distance_metres` (positive, at most 4096 m; null disables the
-extra search radius). These are search settings, independent of attack range.
+`targeting.maximum_distance_metres` (positive, at most 4096 m). Omitted or null
+uses the 30 m search range. Both Tab directions measure three-dimensional
+distance between the authoritative body centres. This only limits new Tab
+choices. Attack and spell ranges are checked separately.
 Existing movement-only files retain defaults. Panels and lost window focus gate
 keyboard targeting. Friendly selection clears when Tab actually chooses a
 hostile, rather than when a Tab press finds no eligible target.

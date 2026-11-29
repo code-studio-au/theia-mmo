@@ -18,6 +18,24 @@ def properties(rows):
     return result
 
 
+def scenery_albedo(fields):
+    """Use the source atlas on an opaque, matte static decoration."""
+    shader = fields['m_Shader']
+    saved = fields['m_SavedProperties']
+    floats = properties(saved['m_Floats'])
+    colours = properties(saved['m_Colors'])
+    base = properties(saved['m_TexEnvs'])['_MainTex']
+    if (shader.get('fileID') != 46 or shader.get('guid') != '0000000000000000f000000000000000'
+            or floats.get('_Mode') != 0 or fields.get('m_CustomRenderQueue', -1) not in (-1, 2000)
+            or fields.get('disabledShaderPasses') or colours.get('_Color') != dict(r=1, g=1, b=1, a=1)
+            or base['m_Scale'] != dict(x=1, y=1) or base['m_Offset'] != dict(x=0, y=0)
+            or base['m_Texture'].get('fileID', 0) == 0):
+        raise ValueError('Scenery albedo requires an opaque white Standard material with an untransformed atlas')
+    return dict(profile='unity-scenery-albedo-v1', base_color=base['m_Texture'],
+                metallic=0., roughness=.8, emissive=None, emissive_factor=[0., 0., 0.],
+                scope='Source atlas with matte PBR. Active normal, metallic, emission and Unity shader effects are unapplied.')
+
+
 def standard_material(fields, normal_map=False):
     shader = fields['m_Shader']
     if shader.get('guid') != '0000000000000000f000000000000000' or shader.get('fileID') != 46:

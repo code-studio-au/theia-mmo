@@ -104,6 +104,7 @@ pub(super) struct Asset {
 #[derive(Resource, Clone, Default)]
 pub(super) struct Library {
     pub assets: BTreeMap<String, Asset>,
+    root: Option<std::path::PathBuf>,
 }
 pub(super) fn bounded(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
@@ -127,7 +128,7 @@ impl Library {
             serde_json::from_slice(&bounded(&path, 128 * 1024)?).map_err(|e| e.to_string())?;
         if catalog.schema != 1
             || theia_core::content::ContentId::new(&catalog.id).is_none()
-            || !(1..=64).contains(&catalog.assets.len())
+            || !(1..=128).contains(&catalog.assets.len())
         {
             return Err("Invalid scenery catalog identity or entry count".into());
         }
@@ -195,7 +196,27 @@ impl Library {
                 return Err("Duplicate scenery asset ID".into());
             }
         }
-        Ok(Self { assets })
+        Ok(Self {
+            assets,
+            root: Some(root.to_path_buf()),
+        })
+    }
+
+    pub fn wildlife(&self, kind: theia_network::targeting::Kind) -> Result<Vec<u8>, String> {
+        let root = self
+            .root
+            .as_ref()
+            .ok_or("Load the biome scenery catalogue to include animal models")?;
+        let file = kind.wildlife_file().ok_or("Unknown wildlife model")?;
+        let path = root
+            .join("wildlife")
+            .join(file)
+            .canonicalize()
+            .map_err(|e| format!("Loading {file}: {e}"))?;
+        if !path.starts_with(root) {
+            return Err("Wildlife model escapes the local asset library".into());
+        }
+        crate::creature_asset::read_with_clips(&path, crate::creature_asset::wildlife_clips(kind))
     }
 
     /// Register before DefaultPlugins; rendering reads the validated snapshot,

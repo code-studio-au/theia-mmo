@@ -153,6 +153,7 @@ mod tests {
                 yaw_degrees: 0.,
                 radius_metres: 1.,
                 definition: Some("theia.dev.villager".into()),
+                npc: None,
             }],
             ..default()
         };

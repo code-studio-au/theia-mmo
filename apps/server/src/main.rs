@@ -1144,6 +1144,8 @@ async fn main() -> Result<()> {
             config,
             shutdown,
             theia_server::authenticated::GameplayProfiles {
+                developer_speed_file: std::env::var_os(theia_network::development::ENV)
+                    .map(PathBuf::from),
                 quest_journal,
                 quest_lifecycle,
                 inventory,

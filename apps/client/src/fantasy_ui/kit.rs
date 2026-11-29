@@ -15,6 +15,7 @@ pub(crate) struct Preview;
 pub(crate) enum Value {
     FrameCap,
     Distance,
+    Vegetation,
     DisplayMode,
     Resolution,
 }
@@ -23,6 +24,7 @@ impl Value {
         match self {
             Self::FrameCap => "fps-menu",
             Self::Distance => "view-menu",
+            Self::Vegetation => "vegetation-menu",
             Self::DisplayMode => "display-mode",
             Self::Resolution => "resolution",
         }
@@ -965,6 +967,7 @@ fn activate(
     mut cap: Option<ResMut<super::graphics::FrameCap>>,
     mut vsync: Option<ResMut<super::graphics::Vsync>>,
     mut distance: Option<ResMut<super::graphics::ViewDistance>>,
+    mut vegetation: Option<ResMut<crate::ground_cover::Quality>>,
     mut scale: Option<ResMut<super::PreferredScale>>,
     mut display: Option<ResMut<display::State>>,
     display_options: Query<(&DisplayOption, &ChildOf), Without<InteractionDisabled>>,
@@ -1002,6 +1005,9 @@ fn activate(
         if let Some(ref mut v) = distance {
             **v = default();
         }
+        if let Some(ref mut v) = vegetation {
+            **v = default();
+        }
         if let Some(ref mut v) = scale {
             v.0 = 1.;
         }
@@ -1013,6 +1019,7 @@ fn present(
     mut labels: Query<(&Value, &mut Text)>,
     cap: Option<Res<super::graphics::FrameCap>>,
     distance: Option<Res<super::graphics::ViewDistance>>,
+    vegetation: Option<Res<crate::ground_cover::Quality>>,
     display_state: Res<display::State>,
 ) {
     for (e, mut n) in &mut lists {
@@ -1035,6 +1042,12 @@ fn present(
                 .label()
                 .into(),
             Value::DisplayMode => display_state.label(),
+            Value::Vegetation => vegetation
+                .as_deref()
+                .copied()
+                .unwrap_or_default()
+                .label()
+                .into(),
             Value::Resolution => display_state.resolution_label(),
         };
         let next = label;
@@ -1143,10 +1156,15 @@ pub(crate) fn graphics(
                                     "Lighting Quality",
                                     "Effect Quality",
                                     "Terrain Quality",
-                                    "Vegetation Quality",
                                 ] {
                                     unsupported_row(quality, caption, "Unavailable");
                                 }
+                                dropdown(
+                                    quality,
+                                    "Vegetation Quality",
+                                    Value::Vegetation,
+                                    |options| choices(options, Value::Vegetation),
+                                );
                                 dropdown(quality, "View Distance", Value::Distance, |options| {
                                     choices(options, Value::Distance)
                                 });
@@ -1230,6 +1248,7 @@ struct Values {
     cap: u16,
     vsync: bool,
     distance: super::graphics::ViewDistance,
+    vegetation: crate::ground_cover::Quality,
     scale: f32,
 }
 #[derive(Resource, Default)]
@@ -1267,6 +1286,7 @@ fn transaction_action(
     mut cap: Option<ResMut<super::graphics::FrameCap>>,
     mut vsync: Option<ResMut<super::graphics::Vsync>>,
     mut distance: Option<ResMut<super::graphics::ViewDistance>>,
+    mut vegetation: Option<ResMut<crate::ground_cover::Quality>>,
     mut scale: Option<ResMut<super::PreferredScale>>,
     mut display: Option<ResMut<display::State>>,
     mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
@@ -1293,6 +1313,9 @@ fn transaction_action(
             cap.0 = base.cap;
             vsync.0 = base.vsync;
             **distance = base.distance;
+            if let Some(choice) = &mut vegetation {
+                **choice = base.vegetation;
+            }
             scale.0 = base.scale;
         }
     } else {
@@ -1300,6 +1323,7 @@ fn transaction_action(
             cap: cap.0,
             vsync: vsync.0,
             distance: **distance,
+            vegetation: vegetation.as_deref().copied().unwrap_or_default(),
             scale: scale.0,
         });
     }
@@ -1313,6 +1337,7 @@ fn transactions(
     mut cap: Option<ResMut<super::graphics::FrameCap>>,
     mut vsync: Option<ResMut<super::graphics::Vsync>>,
     mut distance: Option<ResMut<super::graphics::ViewDistance>>,
+    mut vegetation: Option<ResMut<crate::ground_cover::Quality>>,
     mut scale: Option<ResMut<super::PreferredScale>>,
     mut display: Option<ResMut<display::State>>,
     mut opened: ResMut<OpenList>,
@@ -1326,6 +1351,7 @@ fn transactions(
         cap: cap.0,
         vsync: vsync.0,
         distance: **distance,
+        vegetation: vegetation.as_deref().copied().unwrap_or_default(),
         scale: scale.0,
     };
     if roots.iter().any(|n| n.display != Display::None) {
@@ -1351,6 +1377,9 @@ fn transactions(
             cap.0 = base.cap;
             vsync.0 = base.vsync;
             **distance = base.distance;
+            if let Some(choice) = &mut vegetation {
+                **choice = base.vegetation;
+            }
             scale.0 = base.scale;
         }
     }

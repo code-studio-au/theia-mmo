@@ -6,7 +6,7 @@ use serde::Deserialize;
 use std::time::Duration;
 
 pub const MAX_PROFILE_BYTES: usize = 4096;
-pub const MAX_OPPONENTS: usize = 32;
+pub const MAX_OPPONENTS: usize = 48;
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Raw {

@@ -8,6 +8,22 @@ pub const MAX_GROUPS: usize = 16;
 pub const MAX_ALIVE_PER_GROUP: u16 = 64;
 pub const MAX_REQUESTED_ALIVE: usize = 256;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rank {
+    #[default]
+    Standard,
+    Neutral,
+    Dangerous,
+    VeteranNeutral,
+    VeteranDangerous,
+}
+impl Rank {
+    fn standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnGroup {
@@ -22,6 +38,8 @@ pub struct SpawnGroup {
     pub volume: PolygonVolume,
     pub target_alive: u16,
     pub respawn_seconds: u32,
+    #[serde(default, skip_serializing_if = "Rank::standard")]
+    pub rank: Rank,
     /// Zero preserves stationary legacy groups; independent of spawn spacing.
     #[serde(default)]
     pub roam_radius_metres: f64,
@@ -149,6 +167,7 @@ mod tests {
             .unwrap(),
             target_alive: 5,
             respawn_seconds: 30,
+            rank: Rank::Standard,
             roam_radius_metres: 0.,
             patrol_path: None,
             seed: 42,

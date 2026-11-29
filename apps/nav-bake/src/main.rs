@@ -162,7 +162,7 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|v| v == "--help") {
         println!(
-            "theia-nav-bake bake SOURCE OUTPUT [CENTRE_X CENTRE_Z]\ntheia-nav-bake verify SOURCE OUTPUT\ntheia-nav-bake bake-authored SOURCE OUTPUT ROUTE_JSON\ntheia-nav-bake bake-authored-area SOURCE OUTPUT CENTRE_X CENTRE_Z\ntheia-nav-bake verify-authored SOURCE OUTPUT\ntheia-nav-bake route-authored SOURCE NAVIGATION ROUTE_JSON\ntheia-nav-bake spawns-authored SOURCE NAVIGATION REQUEST_JSON\ntheia-nav-bake spawns-zone SOURCE NAVIGATION ZONE_JSON GROUP_ID SPACING_METRES ACCESS_X ACCESS_Y ACCESS_Z\nBakes at most nine 128m tiles; authored route input uses global f64 waypoints."
+            "theia-nav-bake bake SOURCE OUTPUT [CENTRE_X CENTRE_Z]\ntheia-nav-bake verify SOURCE OUTPUT\ntheia-nav-bake bake-authored SOURCE OUTPUT ROUTE_JSON\ntheia-nav-bake bake-authored-area SOURCE OUTPUT CENTRE_X CENTRE_Z [CENTRE_X CENTRE_Z ...]\ntheia-nav-bake verify-authored SOURCE OUTPUT\ntheia-nav-bake route-authored SOURCE NAVIGATION ROUTE_JSON\ntheia-nav-bake spawns-authored SOURCE NAVIGATION REQUEST_JSON\ntheia-nav-bake spawns-zone SOURCE NAVIGATION ZONE_JSON GROUP_ID SPACING_METRES ACCESS_X ACCESS_Y ACCESS_Z\nAuthored areas bake bounded sets of 128 m tiles around their centres. Route input uses global f64 waypoints."
         );
         return Ok(());
     }
@@ -172,14 +172,20 @@ fn main() -> Result<()> {
             Path::new(&args[2]),
             Path::new(&args[3]),
         ),
-        Some("bake-authored-area") if args.len() == 5 => authored_cli::bake_area(
-            Path::new(&args[1]),
-            Path::new(&args[2]),
-            ChunkId {
-                x: args[3].parse()?,
-                z: args[4].parse()?,
-            },
-        ),
+        Some("bake-authored-area") if args.len() >= 5 && args.len() % 2 == 1 => {
+            let centres = args[3..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| {
+                    Ok(ChunkId {
+                        x: pair[0].parse()?,
+                        z: pair[1].parse()?,
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
+            authored_cli::bake_area(Path::new(&args[1]), Path::new(&args[2]), &centres)
+        }
         Some("spawns-authored") if args.len() == 4 => authored_spawns::check(
             Path::new(&args[1]),
             Path::new(&args[2]),

@@ -12,6 +12,10 @@ struct Raw {
     maximum_health: u32,
     maximum_mana: u32,
     mana_regeneration_per_second: u32,
+    #[serde(default)]
+    health_regeneration_per_second: u32,
+    #[serde(default)]
+    health_per_level: u32,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
@@ -19,6 +23,8 @@ pub struct Profile {
     health: u32,
     mana: u32,
     mana_regeneration: u32,
+    health_regeneration: u32,
+    health_per_level: u32,
 }
 impl Profile {
     pub fn from_json(bytes: &[u8]) -> Result<Self, &'static str> {
@@ -33,6 +39,8 @@ impl Profile {
         if !(1..=MAX_VALUE).contains(&raw.maximum_health)
             || !(1..=MAX_VALUE).contains(&raw.maximum_mana)
             || raw.mana_regeneration_per_second > MAX_VALUE
+            || raw.health_regeneration_per_second > raw.mana_regeneration_per_second
+            || raw.health_per_level > 1000
         {
             return Err("Stats profile values exceed development bounds");
         }
@@ -41,6 +49,8 @@ impl Profile {
             health: raw.maximum_health,
             mana: raw.maximum_mana,
             mana_regeneration: raw.mana_regeneration_per_second,
+            health_regeneration: raw.health_regeneration_per_second,
+            health_per_level: raw.health_per_level,
         })
     }
     pub fn id(&self) -> &ContentId {
@@ -54,6 +64,19 @@ impl Profile {
     }
     pub fn mana_regeneration_per_second(&self) -> u32 {
         self.mana_regeneration
+    }
+    pub fn health_regeneration_per_second(&self) -> u32 {
+        self.health_regeneration
+    }
+    pub fn level_scaling(&self) -> bool {
+        self.health_per_level > 0
+    }
+    pub fn health_at_level(&self, level: u8) -> u32 {
+        (self.health + u32::from(level.saturating_sub(1)) * self.health_per_level).min(MAX_VALUE)
+    }
+    pub fn valid_level_health(&self, maximum: u32) -> bool {
+        (1..=crate::progression::MAX_LEVELS as u8)
+            .any(|level| self.health_at_level(level) == maximum)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

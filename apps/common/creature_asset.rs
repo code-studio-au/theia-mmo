@@ -5,7 +5,19 @@ use std::{collections::BTreeSet, io::Read, path::Path};
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 pub const NAMES: [&str; 6] = ["Idle", "Walk", "Run", "Attack", "Hit", "Death"];
 
+pub fn wildlife_clips(kind: theia_network::targeting::Kind) -> &'static [&'static str] {
+    match kind {
+        theia_network::targeting::Kind::Rabbit => &["Preview"],
+        theia_network::targeting::Kind::Fox => &["Idle", "Walk", "Run"],
+        _ => &NAMES,
+    }
+}
+
 pub fn read(path: &Path) -> Result<Vec<u8>, String> {
+    read_with_clips(path, &NAMES)
+}
+
+pub fn read_with_clips(path: &Path, clips: &[&str]) -> Result<Vec<u8>, String> {
     if path.extension().and_then(|s| s.to_str()) != Some("glb") {
         return Err("Creature appearance must be a .glb file".into());
     }
@@ -18,10 +30,10 @@ pub fn read(path: &Path) -> Result<Vec<u8>, String> {
         .take(MAX_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    validate(&bytes)?;
+    validate(&bytes, clips)?;
     Ok(bytes)
 }
-fn validate(bytes: &[u8]) -> Result<(), String> {
+fn validate(bytes: &[u8], clips: &[&str]) -> Result<(), String> {
     let word = |offset: usize| -> Option<u32> {
         Some(u32::from_le_bytes(
             bytes.get(offset..offset.checked_add(4)?)?.try_into().ok()?,
@@ -79,10 +91,11 @@ fn validate(bytes: &[u8]) -> Result<(), String> {
         .iter()
         .filter_map(|a| a["name"].as_str())
         .collect();
-    if animations.len() != NAMES.len() || names != BTreeSet::from(NAMES) {
-        return Err(
-            "Creature appearance needs exactly Idle, Walk, Run, Attack, Hit and Death clips".into(),
-        );
+    if animations.len() != clips.len() || names != clips.iter().copied().collect() {
+        return Err(format!(
+            "Creature appearance requires clips {}",
+            clips.join(", ")
+        ));
     }
     Ok(())
 }
@@ -119,11 +132,11 @@ mod tests {
     #[test]
     fn bounded_envelope_refuses_truncation_external_files_and_wrong_adapter_contract() {
         let good = glb(&document());
-        validate(&good).unwrap();
+        validate(&good, &NAMES).unwrap();
         for length in [0, 12, 19, good.len() - 1] {
-            assert!(validate(&good[..length]).is_err());
+            assert!(validate(&good[..length], &NAMES).is_err());
         }
-        assert!(validate(&vec![0; MAX_BYTES + 1]).is_err());
+        assert!(validate(&vec![0; MAX_BYTES + 1], &NAMES).is_err());
         for (field, value) in [
             (
                 "buffers",
@@ -139,10 +152,10 @@ mod tests {
         ] {
             let mut bad = document();
             bad[field] = value;
-            assert!(validate(&glb(&bad)).is_err(), "{field}");
+            assert!(validate(&glb(&bad), &NAMES).is_err(), "{field}");
         }
         let mut bad = document();
         bad["buffers"][0]["byteLength"] = serde_json::json!(5);
-        assert!(validate(&glb(&bad)).is_err());
+        assert!(validate(&glb(&bad), &NAMES).is_err());
     }
 }

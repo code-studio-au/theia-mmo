@@ -845,8 +845,16 @@ async fn encrypted_equipment_streams_keep_two_actors_separate_under_impaired_udp
             let mut state = policy.state.lock().unwrap();
             state.code = i as u8 + 1;
             state.appearance =
-                theia_core::appearance::Appearance::new([i as u8, 2, 4, 0, i as u8 + 1, 3, 1])
-                    .unwrap();
+                theia_core::appearance::Appearance::new([i as u8, 22, 38, 0, i as u8 + 1, 3, 1])
+                    .unwrap()
+                    .select(7, 7)
+                    .select(8, 29)
+                    .select(18, 28)
+                    .select(21, 15)
+                    .select(28, 11)
+                    .with_dye(0, Some([13, 201, 72]))
+                    .with_dye(1, Some([255, 0, 255]))
+                    .with_dye(6, Some([0, 0, 0]));
             state.name = Some(
                 theia_core::character_name::CharacterName::parse(if i == 0 {
                     "Arden"
@@ -934,7 +942,19 @@ async fn encrypted_equipment_streams_keep_two_actors_separate_under_impaired_udp
         assert!(names.contains(&"Arden") && names.contains(&"Briar"));
         for actor in &roster.actors {
             let i = u8::from(actor.name.as_ref().unwrap().as_str() == "Briar");
-            assert_eq!(actor.appearance.values(), [i, 2, 4, 0, i + 1, 3, 1]);
+            assert_eq!(
+                actor.appearance,
+                theia_core::appearance::Appearance::new([i, 22, 38, 0, i + 1, 3, 1])
+                    .unwrap()
+                    .select(7, 7)
+                    .select(8, 29)
+                    .select(18, 28)
+                    .select(21, 15)
+                    .select(28, 11)
+                    .with_dye(0, Some([13, 201, 72]))
+                    .with_dye(1, Some([255, 0, 255]))
+                    .with_dye(6, Some([0, 0, 0]))
+            );
         }
         assert!(
             roster

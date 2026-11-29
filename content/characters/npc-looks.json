@@ -1,0 +1,332 @@
+[
+  {
+    "npc": "theia.dev.guide",
+    "name": "Village guide",
+    "appearance": {
+      "body": 0,
+      "face": 2,
+      "hair": 7,
+      "facial_hair": 3,
+      "skin": 1,
+      "hair_colour": 2,
+      "outfit": 0,
+      "schema": 3,
+      "parts": [
+        1,
+        8,
+        4,
+        4,
+        4,
+        4,
+        4,
+        2,
+        2,
+        4,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "dyes": [
+        [
+          89,
+          111,
+          119
+        ],
+        [
+          171,
+          136,
+          91
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  {
+    "npc": "theia.dev.steward",
+    "name": "Village steward",
+    "appearance": {
+      "body": 0,
+      "face": 3,
+      "hair": 9,
+      "facial_hair": 5,
+      "skin": 3,
+      "hair_colour": 3,
+      "outfit": 1,
+      "schema": 3,
+      "parts": [
+        1,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0
+      ],
+      "dyes": [
+        [
+          49,
+          68,
+          109
+        ],
+        [
+          184,
+          134,
+          70
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  {
+    "npc": "theia.dev.weapon-merchant",
+    "name": "Weapons merchant",
+    "appearance": {
+      "body": 1,
+      "face": 5,
+      "hair": 5,
+      "facial_hair": 0,
+      "skin": 10,
+      "hair_colour": 2,
+      "outfit": 0,
+      "schema": 3,
+      "parts": [
+        1,
+        15,
+        8,
+        4,
+        4,
+        6,
+        6,
+        5,
+        5,
+        5,
+        5,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0,
+        0
+      ],
+      "dyes": [
+        [
+          115,
+          71,
+          59
+        ],
+        null,
+        [
+          80,
+          53,
+          42
+        ],
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  {
+    "npc": "theia.dev.ranger",
+    "name": "Ranger",
+    "appearance": {
+      "body": 1,
+      "face": 2,
+      "hair": 6,
+      "facial_hair": 0,
+      "skin": 9,
+      "hair_colour": 1,
+      "outfit": 1,
+      "schema": 3,
+      "parts": [
+        1,
+        29,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        28,
+        0,
+        0,
+        0,
+        4,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "dyes": [
+        [
+          71,
+          102,
+          75
+        ],
+        [
+          111,
+          131,
+          92
+        ],
+        [
+          90,
+          70,
+          54
+        ],
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  {
+    "npc": "theia.dev.villager",
+    "name": "Villager",
+    "appearance": {
+      "body": 0,
+      "face": 1,
+      "hair": 4,
+      "facial_hair": 0,
+      "skin": 8,
+      "hair_colour": 1,
+      "outfit": 0,
+      "schema": 3,
+      "parts": [
+        1,
+        9,
+        4,
+        4,
+        4,
+        4,
+        4,
+        2,
+        2,
+        4,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "dyes": [
+        [
+          123,
+          82,
+          67
+        ],
+        [
+          177,
+          148,
+          117
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  {
+    "npc": null,
+    "name": "Guard",
+    "appearance": {
+      "body": 1,
+      "face": 4,
+      "hair": 3,
+      "facial_hair": 0,
+      "skin": 4,
+      "hair_colour": 0,
+      "outfit": 1,
+      "schema": 3,
+      "parts": [
+        1,
+        23,
+        0,
+        10,
+        10,
+        0,
+        0,
+        0,
+        0,
+        10,
+        10,
+        19,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "dyes": [
+        [
+          73,
+          88,
+          115
+        ],
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  }
+]

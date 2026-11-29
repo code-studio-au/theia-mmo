@@ -37,6 +37,27 @@ impl Check {
     }
 }
 impl Prepared {
+    pub(crate) fn append(&mut self, extra: Prepared) -> Result<std::ops::Range<usize>> {
+        if self.source != extra.source
+            || self.navigation != extra.navigation
+            || self.points.len() + extra.points.len() > crate::targeting::MAX_POPULATION
+        {
+            return Err("Additional creatures exceed the checked world population budget".into());
+        }
+        for point in &extra.points {
+            let [x, _, z] = point.metres();
+            if self.points.iter().any(|other| {
+                let [ox, _, oz] = other.metres();
+                (x - ox).hypot(z - oz) < 2.5
+            }) {
+                return Err("Additional creatures overlap another checked spawn".into());
+            }
+        }
+        let start = self.points.len();
+        self.points.extend(extra.points);
+        self.patches.extend(extra.patches);
+        Ok(start..self.points.len())
+    }
     /// Carry the loader's checked access road through authority admission.
     pub(crate) fn bind_access_identity(&mut self, identity: Option<[u8; 32]>) {
         self.access_identity = identity;

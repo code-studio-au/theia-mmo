@@ -151,12 +151,63 @@ pub(super) fn bind_creature(session: &mut Session) {
     group.creature = creature;
     session.edit(vec![Edit::PutSpawnGroup { group }]);
 }
+pub(super) fn can_bind_wildlife(session: &Session, kind: theia_network::targeting::Kind) -> bool {
+    kind.wildlife_id().is_some_and(|id| {
+        session.play.is_none() && selected_group(session).is_some_and(|group| group.creature != id)
+    })
+}
+pub(super) fn bind_wildlife(session: &mut Session, kind: theia_network::targeting::Kind) {
+    if !can_bind_wildlife(session, kind) {
+        return;
+    }
+    let mut group = selected_group(session).unwrap().clone();
+    group.creature = kind.wildlife_id().unwrap().into();
+    group.rank = theia_zone::spawn_groups::Rank::Standard;
+    group.model = None;
+    group.patrol_path = None;
+    if group.roam_radius_metres == 0. {
+        group.roam_radius_metres = 5.;
+    }
+    session.edit(vec![Edit::PutSpawnGroup { group }]);
+}
+pub(super) fn can_rank(session: &Session) -> bool {
+    session.play.is_none()
+        && selected_group(session).is_some_and(|group| {
+            theia_network::targeting::Kind::wildlife(&group.creature).is_none()
+        })
+}
+pub(super) fn cycle_rank(session: &mut Session) {
+    use theia_zone::spawn_groups::Rank;
+    if !can_rank(session) {
+        return;
+    }
+    let mut group = selected_group(session).expect("Selected group").clone();
+    group.rank = match group.rank {
+        Rank::Standard => Rank::Neutral,
+        Rank::Neutral => Rank::Dangerous,
+        Rank::Dangerous => Rank::VeteranNeutral,
+        Rank::VeteranNeutral => Rank::VeteranDangerous,
+        Rank::VeteranDangerous => Rank::Standard,
+    };
+    session.edit(vec![Edit::PutSpawnGroup { group }]);
+}
 pub(super) fn inspection(session: &Session) -> String {
     let mut report = inspect_binding(
         session.editor.zone(),
         session.spawn_group_selected,
         loaded_definition(session),
     );
+    if let Some(group) = selected_group(session) {
+        use theia_zone::spawn_groups::Rank;
+        let rank = match group.rank {
+            Rank::Standard => "",
+            Rank::Neutral => "\nLevel 2 · neutral",
+            Rank::Dangerous => "\nLevel 4 · hostile",
+            Rank::VeteranNeutral => "\nLevel 6 · neutral",
+            Rank::VeteranDangerous => "\nLevel 9 · hostile",
+        };
+        report.push_str(rank);
+    }
     if let Some(context) = &session.creature_context {
         report.push_str(&format!("\nCreature file: {}", context.path.display()));
     }
@@ -170,6 +221,15 @@ fn inspect_binding(
     let Some(id) = id else {
         return String::new();
     };
+    if let Some(group) = zone.spawn_groups.iter().find(|g| g.id == id)
+        && let Some(kind) = theia_network::targeting::Kind::wildlife(&group.creature)
+    {
+        return format!(
+            "{} · respawn {} s\nRandom roaming with 12–24 s pauses · flees players and wolves",
+            kind.wildlife_name().unwrap(),
+            group.respawn_seconds
+        );
+    }
     let travel = zone
         .spawn_groups
         .iter()
@@ -258,6 +318,7 @@ pub(super) fn add(session: &mut Session) {
             volume,
             target_alive: 3,
             respawn_seconds: 30,
+            rank: theia_zone::spawn_groups::Rank::Standard,
             roam_radius_metres: 4.,
             patrol_path: None,
             seed: 42,

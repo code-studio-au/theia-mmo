@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 from edit_zone import build_environment
 from private_identity import Identity
 from private_postgres import Cluster
@@ -41,7 +41,7 @@ def run(args):
                 '--gameplay-manifest',str(args.package.resolve()/'world/gameplay/gameplay.manifest.json')]
             if resumed: command += ['--test-window', '4/4']
             if args.chat_check: command += ['--chat-area', '7']
-            desktop=None
+            desktop=Desktop();desktop.prepare_wheel()
             with (folder/'launcher.log').open('w') as log:
                 process=subprocess.Popen(command,env=env,stdin=subprocess.PIPE,stdout=log,stderr=log)
                 try:
@@ -53,14 +53,33 @@ def run(args):
                         alive();return json.loads((session/'runtime/frontend-evidence.json').read_text())
                     initial=wait(lambda:state(),120)
                     pid=initial['pid'];window=wait(lambda:owned_window(pid),60)
-                    desktop=Desktop();desktop.focus(window)
+                    desktop.focus(window)
                     wait(lambda: menu()['page']=='Login',30)
                     time.sleep(2)
-                    def click(label):
+                    def click_raw(label):
+                        desktop.focus(window)
                         rect=menu()['widgets'][label]
                         desktop.move(window,[rect[0]+rect[2]/2,rect[1]+rect[3]/2],1)
                         time.sleep(.1);desktop.owned_focus(pointer=True)
                         desktop.button(1,True);time.sleep(.08);desktop.button(1,False);time.sleep(.3)
+                    def click(label):
+                        field=int(label.split('(')[1].split(',')[0]) if label.startswith('Appearance(') else None
+                        if field==0 and menu()['options']['category']!='Body':click_raw('Category(Body)')
+                        if field==4 and menu()['options']['category'] not in ('Body','Face','Features'):click_raw('Category(Body)')
+                        if field==5 and menu()['options']['category']!='Hair':click_raw('Category(Hair)')
+                        if label.startswith('Dye') and menu()['options']['category'] not in ('Outfit','Arms','Legs','Headwear','Accessories'):click_raw('Category(Outfit)')
+                        if field is not None or label.startswith('Dye'):
+                            for _ in range(100):
+                                view=menu();rect=view['widgets'].get(label)
+                                if rect is None:raise AssertionError('Unavailable choice '+label)
+                                pane=(view['options']['colours'] if field in (4,5) or label.startswith('Dye') else view['options'])['rect']
+                                # Painted slot borders extend two pixels beyond the layout box.
+                                if rect[1]>=pane[1]-3 and rect[1]+rect[3]<=pane[1]+pane[3]+3:break
+                                desktop.focus(window)
+                                desktop.move(window,[pane[0]+pane[2]/2,pane[1]+pane[3]/2],1)
+                                desktop.scroll(4 if rect[1]<pane[1] else -4);time.sleep(.2)
+                            else:raise AssertionError('Cannot scroll to '+label)
+                        click_raw(label)
                     def select_hero():
                         roster=json.loads((session/'runtime/frontend-state.json').read_text())['characters']
                         index=next(i for i,c in enumerate(roster) if c['name'].casefold()=='heroarden')
@@ -79,8 +98,22 @@ def run(args):
                             subprocess.run(['wmctrl','-i','-r',hex(window),'-e',f'0,0,30,{width},{height}'],check=True)
                             wait(lambda:abs(state()['window'][0]-width)<2 and abs(state()['window'][1]-height)<2,15)
                             time.sleep(2)
+                            view=menu()['preview_continuity']
+                            if view['viewport_visible']:
+                                expected_viewport=view['viewport_pixels']
+                                assert expected_viewport and min(expected_viewport[2:])>1
+                                last_frame=view['frames']
+                                for _ in range(20):
+                                    def next_frame():
+                                        continuity=menu()['preview_continuity']
+                                        return continuity if continuity['frames']>last_frame else None
+                                    view=wait(next_frame)
+                                    assert view['viewport_pixels']==expected_viewport, (page,label,expected_viewport,view['viewport_pixels'])
+                                    last_frame=view['frames']
                             screenshot(f'{page}-{label}.png')
                             for name,(x,y,w,h) in menu()['widgets'].items():
+                                if name.startswith('Dye'): continue
+                                if name.startswith('Appearance('): continue
                                 assert x>=-1 and y>=-1 and x+w<=width+1 and y+h<=height+1, (page,label,name,[x,y,w,h])
                         subprocess.run(['wmctrl','-i','-r',hex(window),'-e','0,0,30,1920,1080'],check=True)
                         wait(lambda:abs(state()['window'][0]-1920)<2 and abs(state()['window'][1]-1080)<2,15)
@@ -163,6 +196,16 @@ def run(args):
                     screenshot('characters.png')
                     if not resumed:
                         click('New');wait(lambda:menu()['page']=='Create')
+                        click('Category(Body)')
+                        wait(lambda: menu()['options']['category']=='Body')
+                        for option in ('Appearance(0, 0)','Appearance(0, 1)'):
+                            assert menu()['widgets'][option][0]>=menu()['options']['rect'][0]
+                        assert menu()['widgets']['Appearance(4, 0)'][0]<menu()['options']['rect'][0]
+                        from character_appearance import CATALOGUE
+                        swatches=sorted((menu()['widgets'][f'Appearance(4, {i})'][1],menu()['widgets'][f'Appearance(4, {i})'][0],i) for i in range(12))
+                        luma=[sum(c*w for c,w in zip(CATALOGUE['skin_colours'][i],(2126,7152,722))) for _,_,i in swatches]
+                        assert luma==sorted(luma,reverse=True),'Skin swatches are not light to dark'
+                        screenshot('body-tab.png')
                         click('Randomize')
                         click('Appearance(0, 0)')
                         click('Category(Features)');click('Appearance(3, 2)')
@@ -170,11 +213,36 @@ def run(args):
                         click('Appearance(0, 1)')
                         assert menu()['appearance']['facial_hair']==0
                         assert 'Appearance(3, 2)' in menu()['disabled']
+                        click('Appearance(4, 11)');wait(lambda:menu()['preview_ready']);screenshot('skin-tone-12.png')
                         click('Appearance(4, 1)')
                         click('Category(Face)');click('Appearance(1, 1)');screenshot('face-options.png')
                         click('Category(Outfit)');click('Appearance(6, 1)');screenshot('outfit-options.png')
                         click('Category(Hair)');click('Appearance(2, 2)');click('Appearance(5, 1)')
-                        assert menu()['appearance']==dict(schema=1,body=1,face=1,hair=2,facial_hair=0,skin=1,hair_colour=1,outfit=1)
+                        assert all(menu()['appearance'][k]==v for k,v in dict(schema=3,body=1,face=1,hair=2,facial_hair=0,skin=1,hair_colour=1,outfit=1).items())
+                        click('Category(Arms)')
+                        wait(lambda: 'thumb' in menu()['options'])
+                        pane=menu()['options']['rect']
+                        desktop.move(window,[pane[0]+pane[2]/2,pane[1]+pane[3]/2],1)
+                        before=menu()['options']['scroll'];desktop.scroll(-3)
+                        wait(lambda:menu()['options']['scroll']>before)
+                        bar=menu()['options']['scrollbar'];thumb=menu()['options']['thumb']
+                        yaw=menu()['preview_yaw'];point=[thumb[0]+thumb[2]/2,thumb[1]+thumb[3]/2]
+                        desktop.move(window,point,1);desktop.button(1,True)
+                        for i in range(1,11):
+                            desktop.move(window,[point[0],point[1]+(bar[1]+bar[3]-thumb[3]/2-point[1])*i/10],1)
+                            time.sleep(.04)
+                        desktop.button(1,False)
+                        wait(lambda:menu()['options']['scroll']>before+100)
+                        assert abs(menu()['preview_yaw']-yaw)<.001
+                        assert not any('ScrollOptions' in key for key in menu()['widgets'])
+                        screenshot('scrollbar-drag.png')
+                        (folder/'scrollbar-check.json').write_text(json.dumps(menu()['options'],indent=2))
+                        if args.catalogue_check:
+                            from qualify_character_catalogue import exercise
+                            exercise(click,menu,screenshot,folder)
+                        if args.dye_check:
+                            from qualify_character_dyes import exercise as dye_exercise
+                            dye_exercise(click,menu,screenshot,desktop,window,folder)
                         rect=menu()['widgets']['Rotate'];point=[rect[0]+rect[2]/2,rect[1]+rect[3]/2]
                         initial_yaw=menu()['preview_yaw']
                         desktop.move(window,point,1);desktop.owned_focus(pointer=True);desktop.button(1,True)
@@ -227,25 +295,54 @@ def run(args):
                         for _ in range(20):
                             assert menu()['preview_ready'] and menu()['preview_visible']
                             time.sleep(.1)
-                        for name in ['Birchwarden','Elmwarden','Ashwarden','Pinewarden','Firwarden','Yewwarden']:
+                        for name in ([] if args.quick else ['Birchwarden','Elmwarden','Ashwarden','Pinewarden','Firwarden','Yewwarden']):
                             click('New');wait(lambda:menu()['page']=='Create')
                             type_name(name);wait(lambda:menu()['preview_ready']);click('Create');wait(lambda:menu()['page']=='Characters')
                         select_hero();wait(lambda:menu()['appearance']==expected)
-                        assert menu()['character_count']==8 and 'New' in menu()['disabled']
+                        assert menu()['character_count']==(2 if args.quick else 8)
+                        assert ('New' in menu()['disabled']) == (not args.quick)
                         screenshot('full-roster.png')
                         layout_matrix('roster')
                     else:
                         select_hero();wait(lambda:menu()['appearance']==expected)
-                        assert menu()['character_count']==8 and 'New' in menu()['disabled']
+                        assert menu()['character_count']==(2 if args.quick else 8)
+                        assert ('New' in menu()['disabled']) == (not args.quick)
                         screenshot('restored-character.png')
                     wait(lambda:menu()['preview_ready'])
                     if not args.frontend_only:
                         click('Enter')
                         observed=wait(lambda:state() if state().get('connected') and state().get('loading',{}).get('phase')=='Playing' else None,120)
+                        assert observed['player_portrait']['ready'] and observed['player_portrait']['gpu_ready'] and observed['player_portrait']['hud_uses_snapshot'], 'World became ready before the portrait'
+                        assert observed['player_portrait']['face_extent']==.4
+                        assert observed['loading']['entered_with']['portrait']
                         assert observed['pid']==pid and owned_window(pid)==window,'The game window was replaced'
                         assert any(h['appearance']==expected for h in observed.get('modular_heroes',[])), 'Appearance changed on entry'
+                        portrait=wait(lambda: state().get('player_portrait',{}).get('ready') and not state()['player_portrait']['camera_active'],45)
+                        snapshot=state()['player_portrait']
+                        assert snapshot['appearance']==expected and snapshot['captures']==1
+                        assert not snapshot['camera_active']
+                        wait(lambda: capture_ready(game/'player-portrait.png'),15)
+                        portrait_bytes=(game/'player-portrait.png').read_bytes()
+                        with Image.open(game/'player-portrait.png') as face:
+                            assert face.size==(256,256) and len(set(face.convert('RGB').getdata()))>100
+                        time.sleep(1)
+                        assert state()['player_portrait']['captures']==1
+                        assert (game/'player-portrait.png').read_bytes()==portrait_bytes
+
                         desktop.focus(window);desktop.hold_key('q',.4)
                         screenshot('world.png')
+                        portrait=wait(lambda: state()['player_portrait'] if state()['player_portrait'].get('hud_uses_snapshot') else None,15)
+                        assert not portrait['camera_retained']
+                        x,y,pw,ph=portrait['hud_rect']
+                        box=(round(x),round(y),round(x+pw),round(y+ph))
+                        with Image.open(folder/'world.png') as shot, Image.open(game/'player-portrait.png') as face:
+                            actual=shot.convert('RGB').crop(box)
+                            wanted=face.convert('RGB').resize(actual.size,Image.Resampling.BILINEAR)
+                            w0,h0=actual.size
+                            centre=(round(w0*.3),round(h0*.3),round(w0*.7),round(h0*.7))
+                            error=ImageStat.Stat(ImageChops.difference(actual.crop(centre),wanted.crop(centre))).mean
+                            assert max(error)<20, ('HUD does not display the captured face',error)
+                        (folder/'portrait-check.json').write_text(json.dumps(dict(snapshot=portrait,hud_pixel_mean_error=error),indent=2))
                         w,h,scale=state()['window']
                         desktop.click(window,[60,h/scale-340],scale,1);time.sleep(.4);screenshot('world-chat.png')
                         desktop.click(window,[158,h/scale-340],scale,1);time.sleep(.4)
@@ -267,7 +364,7 @@ def run(args):
                             from qualify_chat_composer import qualify
                             saved_name=next(c['name'] for c in json.loads((session/'runtime/frontend-state.json').read_text())['characters'] if c['name'].casefold()=='heroarden')
                             chat_result=qualify(desktop,window,state,screenshot,saved_name)
-                    results.append(dict(sprite_package='sprites-v3',native_password_login=True,settings_apply_cancel=not args.creation_only,roster_count=8,resumed=resumed,pid=pid,window=window,same_window=True,appearance=expected,playing=not args.frontend_only,layout_check=args.layout_check))
+                    results.append(dict(sprite_package='sprites-v3',native_password_login=True,settings_apply_cancel=not args.creation_only,roster_count=len(json.loads((session/'runtime/frontend-state.json').read_text())['characters']),resumed=resumed,pid=pid,window=window,same_window=True,appearance=expected,playing=not args.frontend_only,layout_check=args.layout_check))
                     if args.chat_check: results[-1]['chat']=chat_result
                     print(json.dumps(results[-1]),flush=True)
                 finally:
@@ -287,11 +384,14 @@ def run(args):
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True)
     p.add_argument('--package',type=Path,default=Path('build/modular-hero-v1/native-final-v2/fresh/package'))
-    p.add_argument('--players',type=Path,default=Path('build/modular-hero-v1/art-v3'))
+    p.add_argument('--players',type=Path,default=Path('build/modular-hero-v2/art'))
     p.add_argument('--layout-check',action='store_true')
     p.add_argument('--frontend-only',action='store_true',help='Qualify menus/preview without entering the world')
     p.add_argument('--chat-check',action='store_true',help='Exercise real account Say/Area composer after world entry')
     p.add_argument('--once',action='store_true')
+    p.add_argument('--quick',action='store_true',help='Use two characters for focused UI/entry checks; skip the already-qualified eight-slot quota')
+    p.add_argument('--dye-check',action='store_true',help='Verify all dye channels, RGB sliders, resets and matching skin-tone thumbnails')
+    p.add_argument('--catalogue-check',action='store_true',help='Check every modular category and coverage through native selection')
     p.add_argument('--creation-only',action='store_true',help='Skip unchanged login/settings matrix for focused creation refinement')
     args=p.parse_args()
     if args.chat_check and args.frontend_only: p.error('--chat-check requires world entry')

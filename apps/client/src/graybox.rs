@@ -1,7 +1,14 @@
 //! Normal development world: bounded asynchronous procedural terrain and standard
 //! Bevy meshes, frustum culling, distance LOD, Avian collision and animated player.
+use crate::{ground_cover, terrain_material};
 use bevy::{
-    asset::RenderAssetUsages,
+    asset::{
+        AssetApp, RenderAssetUsages,
+        io::{
+            AssetSourceBuilder,
+            memory::{Dir, MemoryAssetReader, Value},
+        },
+    },
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
@@ -30,6 +37,7 @@ struct Built {
     id: ChunkId,
     cells: usize,
     geometry: Geometry,
+    surface: Option<Vec<u8>>,
 }
 #[derive(Resource)]
 pub struct Graybox {
@@ -49,6 +57,9 @@ pub struct Graybox {
     patch_pending: Option<ChunkId>,
     pub patch: Option<Arc<Patch>>,
     material: Option<Handle<StandardMaterial>>,
+    style: Option<theia_network::terrain_surface::Style>,
+    regional_surfaces: bool,
+    palette: Option<Handle<Image>>,
     pub loaded: u64,
     pub unloaded: u64,
     pub patches: u64,
@@ -71,8 +82,19 @@ impl Graybox {
     pub(crate) fn saved_stats(&self) -> Option<theia_network::saved_terrain::Stats> {
         self.saved.as_ref().map(|s| s.stats())
     }
-    pub fn new(source: procedural::Source) -> Self {
+    pub(crate) fn terrain_readiness(&self) -> (usize, u32) {
+        (
+            self.prepared_visuals.len(),
+            self.terrain_pipeline_clear_frames,
+        )
+    }
+    pub fn new(
+        source: procedural::Source,
+        surface: Option<theia_network::terrain_surface::Store>,
+    ) -> Self {
         let saved = source.saved().cloned();
+        let style = surface.as_ref().map(|s| s.style());
+        let regional_surfaces = surface.as_ref().is_some_and(|s| s.regional());
         let view = view::View::parse(
             std::env::var("THEIA_TERRAIN_VIEW").ok().as_deref(),
             saved.as_ref().map(|store| store.chunk_layout()),
@@ -90,10 +112,13 @@ impl Graybox {
             .spawn(move || {
                 while let Ok((id, cells)) = jobs.recv() {
                     if results
-                        .send(visual_source.geometry(id, cells).map(|geometry| Built {
-                            id,
-                            cells,
-                            geometry,
+                        .send(visual_source.geometry(id, cells).and_then(|geometry| {
+                            Ok(Built {
+                                id,
+                                cells,
+                                geometry,
+                                surface: surface.as_ref().map(|s| s.tile(id)).transpose()?,
+                            })
                         }))
                         .is_err()
                     {
@@ -134,6 +159,9 @@ impl Graybox {
             patch_pending: None,
             patch: None,
             material: None,
+            style,
+            regional_surfaces,
+            palette: None,
             loaded: 0,
             unloaded: 0,
             patches: 0,
@@ -232,7 +260,9 @@ fn mesh(mut g: Geometry, cells: usize) -> Mesh {
 fn setup(
     mut commands: Commands,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mut gray: ResMut<Graybox>,
+    mut cover: ResMut<ground_cover::Focus>,
     skin: Option<Res<crate::fantasy_ui::Skin>>,
 ) {
     gray.material = Some(materials.add(StandardMaterial {
@@ -241,6 +271,12 @@ fn setup(
         cull_mode: None,
         ..default()
     }));
+    gray.palette = gray
+        .style
+        .map(|style| images.add(terrain_material::textures(style, gray.regional_surfaces)));
+    if gray.style.is_some_and(|style| style.grass_cover) {
+        cover.asset = Some("ground-cover://grass.glb".into());
+    }
     commands.insert_resource(GlobalAmbientLight {
         brightness: 350.,
         ..default()
@@ -280,6 +316,16 @@ pub fn tick(world: &mut World) {
         return;
     };
     let owner = procedural::owner(global).unwrap();
+    let metres = global.metres();
+    let quality = world
+        .get_resource::<ground_cover::Quality>()
+        .copied()
+        .unwrap_or_default();
+    let mut cover = world.resource_mut::<ground_cover::Focus>();
+    if cover.asset.is_some() {
+        cover.centre = Some([metres[0], metres[2]]);
+        cover.quality = quality;
+    }
     let authored = world.contains_resource::<crate::authored_scene::Scene>();
     let gray = world.resource::<Graybox>();
     let full_cells = gray.source.cells();
@@ -325,9 +371,31 @@ pub fn tick(world: &mut World) {
                 world.resource_mut::<Assets<Mesh>>().remove(handle.id());
                 world.resource_mut::<Graybox>().unloaded += 1;
             }
-            let handle = world
-                .resource_mut::<Assets<Mesh>>()
-                .add(mesh(built.geometry, built.cells));
+            let gray = world.resource::<Graybox>();
+            let palette = gray.palette.clone();
+            let field = if built.cells == full_cells
+                && gray.style.is_some_and(|style| style.grass_cover)
+                && let Some(pixels) = &built.surface
+            {
+                Some(ground_cover::Field::new(
+                    built.id,
+                    Vec3::ZERO,
+                    built
+                        .geometry
+                        .positions
+                        .iter()
+                        .map(|position| position[1])
+                        .collect(),
+                    pixels,
+                ))
+            } else {
+                None
+            };
+            let mut geometry = mesh(built.geometry, built.cells);
+            if palette.is_some() {
+                terrain_material::coordinates(&mut geometry, [0.; 2], 0.);
+            }
+            let handle = world.resource_mut::<Assets<Mesh>>().add(geometry);
             let material = world
                 .resource::<Graybox>()
                 .material
@@ -337,16 +405,32 @@ pub fn tick(world: &mut World) {
             let translation = world
                 .resource::<crate::floating_origin::Frame>()
                 .project(built.id.origin(128).unwrap());
-            world.spawn((
-                Tile {
-                    id: built.id,
-                    cells: built.cells,
-                    mesh: handle.clone(),
-                },
-                Mesh3d(handle),
-                MeshMaterial3d(material),
-                Transform::from_translation(translation),
-            ));
+            let entity = world
+                .spawn((
+                    Tile {
+                        id: built.id,
+                        cells: built.cells,
+                        mesh: handle.clone(),
+                    },
+                    Mesh3d(handle),
+                    Transform::from_translation(translation),
+                ))
+                .id();
+            if let Some(field) = field {
+                world.entity_mut(entity).insert(field);
+            }
+            if let (Some(pixels), Some(palette)) = (built.surface, palette) {
+                let regional = world.resource::<Graybox>().regional_surfaces;
+                let mask = world
+                    .resource_mut::<Assets<Image>>()
+                    .add(terrain_material::mask(pixels, regional));
+                let material = world
+                    .resource_mut::<Assets<terrain_material::Material>>()
+                    .add(terrain_material::material(mask, palette));
+                world.entity_mut(entity).insert(MeshMaterial3d(material));
+            } else {
+                world.entity_mut(entity).insert(MeshMaterial3d(material));
+            }
             world.resource_mut::<Graybox>().loaded += 1;
         }
     }
@@ -630,18 +714,40 @@ fn report(
     gray.frames.clear();
     gray.last_report = Instant::now();
 }
-pub fn install(app: &mut App, source: procedural::Source) {
+pub fn install(app: &mut App, source: procedural::Source) -> theia_network::Result<()> {
+    let surface = source
+        .saved()
+        .map(|heights| theia_network::terrain_surface::Store::open(heights))
+        .transpose()
+        .map_err(|error| format!("Terrain surface: {error}"))?
+        .flatten();
+    if let Some(surface) = &surface
+        && let Some(model) = surface
+            .grass()
+            .map_err(|error| format!("Terrain grass: {error}"))?
+    {
+        let root = Dir::default();
+        root.insert_asset(
+            std::path::Path::new("grass.glb"),
+            Value::Vec(Arc::new(model)),
+        );
+        app.register_asset_source(
+            "ground-cover",
+            AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: root.clone() })),
+        );
+    }
     if let procedural::Source::Authored(store) = &source {
         crate::authored_scene::install(app, store.clone());
     }
     crate::minimap::install(app);
-    app.insert_resource(Graybox::new(source))
+    app.insert_resource(Graybox::new(source, surface))
         .add_systems(Startup, setup)
         .add_systems(PreUpdate, autoplay.after(crate::input))
         .add_systems(Last, qualification.after(report))
         .add_systems(Update, tick.after(crate::network::present))
         .add_systems(Last, report.after(crate::physics::probe));
     view::install(app);
+    Ok(())
 }
 
 /// Opt-in reproducible native qualification. Ordinary interactive input is unchanged.

@@ -1,3 +1,72 @@
+28 November 2026 — P3-07/P3-11/P3-13/P3-15/P5-17 Covenant settlement rebuild
+
+Keep the existing seven-zone heightfield and region mask. Rebuild Millhaven
+and Stoneford in one authoring document. Connect the village freight road
+to the Stoneford crossing and place Greyfall off the freight route. Bind
+the modular contacts and quest stages to the existing journal. Publish
+separated spawn groups with independently checked local approach paths.
+Keep the per-client target limit while admitting more authoritative lives
+across the two towns and freight road.
+
+Acceptance covers editor save and reload, bridge and freight road
+clearance, authoritative neutral and hostile behavior, rank after
+respawn, character-bound level scaling, and the town-to-quarry journal.
+See [Covenant settlement authoring](../../content/zones/covenant/README.md).
+
+28 November 2026 — P3-07/P5-17 attackable wildlife
+
+Reuse saved spawn-group polygons, seeded placement, prepared patrols and
+server-owned combat lives. Add rabbits and foxes as named groups alongside the
+current pursuing wolf population. Validate long idle pauses, a player closing
+the gap on fleeing prey, single-hit player kills, wolf chase and strike, and
+fresh lives at the original spawn feet. Keep public target species and animation
+selection consistent across respawn. Qualify Millhaven and Stoneford through
+the population exporter and a connected client.
+
+28 November 2026 — P2-10/P3-13/P3-15/P5-04/P5-17 biome terrain materials
+
+Reuse the saved heightfield, imported terrain editor and authored world export.
+Blend grass, dirt, cliff rock, sand and snow from elevation, slope, biome,
+season and the existing paint strokes. Keep collision and navigation on the
+original heightfield. Acceptance covers saved paint and settings, matched
+weights across tile seams, the Millhaven escort route, alpine snow and a desert
+palette through the editor and game. A named region profile reuses the Covenant
+overview bounds for material transitions. The asset browser saves separate
+scenery sets for the base biome and named regions. Add opt-in near-field
+grass using Bevy mesh/material instancing, with F7 authoring and a separate
+player Vegetation Quality setting. Millhaven exercises the grass and route
+materials, and Stoneford exercises rocky terrain and scenery. See
+[saved terrain](../world/SAVED_TERRAIN.md).
+
+28 November 2026 — P2-09/P2-11/P2-14/P3-07/P3-11/P3-12/P5-17 modular contacts and escort combat
+
+Build on the qualified modular rig, explicit targeting, authored NPC contacts,
+follow objectives, synchronous navigation preflight and normal population
+combat. Give placed NPC markers saved role looks, modular parts and escort
+settings without introducing a parallel document format. Validate candidate
+wolf locations and approaches before publishing. Extend the existing follow
+objective to gate readiness on the assigned wolf lives and return to the
+meeting point. Tab must exclude new targets beyond the search radius and display
+the correct portrait throughout a wolf-to-wolf swap.
+
+Acceptance covers native appearance/preset/assist changes, ordinary save and
+reopen, export of both wolf counts, repeat spell and sword use, participant
+finishing blows, turn-in at the tree and both Tab directions inside and outside
+range. See [NPC and escort behavior](../gameplay/NPC_DIALOGUE_FOUNDATION.md).
+
+28 November 2026 — P2-08/P2-09/P2-14/P3-02/P3-03 full cosmetic catalogue:
+Prerequisites: existing authoritative account/appearance persistence and public
+identity stream; standard Bevy skinned rendering, 22 qualified animation clips,
+and native account/creation/roster flow. Import the owned pack's complete 720-part
+catalogue, retain legacy looks through bounded upgrades, use standard UI for
+category scrolling and custom RGB dyes, and capture the actual admitted character
+once for a face-only HUD portrait. Body choices move to the right panel; colours
+on the left follow the category. No new renderer, service, inventory authority or
+cosmetic economy is introduced. Acceptance covers all meshes/fields, validated
+RGB bytes and reset behavior, legacy migrations/restart, two encrypted peers,
+native scrolling/colour selection/resize/entry and a frozen HUD snapshot.
+See [implementation and evidence](../client/CHARACTER_CUSTOMISATION.md).
+
 23 November 2026 — P6-09/P2-14/P3-01 launcher reference and login readiness:
 Build on the existing standalone GTK application, verified local installer and
 guarded account service. Reference artwork guides the shell and release states.

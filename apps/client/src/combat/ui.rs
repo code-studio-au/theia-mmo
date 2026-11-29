@@ -262,8 +262,6 @@ fn setup(
     graybox: Option<Res<crate::graybox::Graybox>>,
     skin: Option<Res<crate::fantasy_ui::Skin>>,
     layout: Res<super::action_bar::Layout>,
-    server: Option<Res<AssetServer>>,
-    references: Option<Res<crate::reference_scene::Config>>,
 ) {
     if config.1.is_some() {
         commands
@@ -301,15 +299,7 @@ fn setup(
             ))
             .with_children(|panel| {
                 if let Some(skin) = skin.as_deref() {
-                    unit_frame::portrait(
-                        panel,
-                        crate::frontend::thumbnail_atlas(
-                            server.as_deref(),
-                            references.as_deref(),
-                            true,
-                        ),
-                        true,
-                    );
+                    unit_frame::portrait(panel, None, true);
                     unit_frame::heading(panel, PlayerHeading, "Player");
                     unit_frame::bar(
                         panel,
@@ -744,8 +734,8 @@ fn paint_portrait(
     model: Res<Model>,
     mut badges: Query<(&unit_frame::Level, &Children, &mut Node), LevelBadge>,
     mut labels: Query<&mut Text>,
-    mut photos: Query<(&mut Node, &mut ImageNode, &unit_frame::PlayerPortrait)>,
-    images: Option<Res<Assets<Image>>>,
+    mut photos: Query<(&mut Node, &mut ImageNode), With<unit_frame::PlayerPortrait>>,
+    portrait: Option<Res<crate::player_portrait::Portrait>>,
     mut wolves: Query<&mut Node, WolfPhoto>,
 ) {
     for mut node in &mut wolves {
@@ -782,16 +772,9 @@ fn paint_portrait(
             }
         }
     }
-    for (mut node, mut image, atlas) in &mut photos {
-        let rect = model
-            .player_appearance
-            .filter(|_| {
-                images
-                    .as_ref()
-                    .is_some_and(|images| images.contains(atlas.0.id()))
-            })
-            .map(crate::frontend::face_thumbnail);
-        let display = if rect.is_some() {
+    for (mut node, mut image) in &mut photos {
+        let snapshot = portrait.as_ref().and_then(|p| p.image.as_ref());
+        let display = if snapshot.is_some() {
             Display::Flex
         } else {
             Display::None
@@ -799,8 +782,11 @@ fn paint_portrait(
         if node.display != display {
             node.display = display;
         }
-        if image.rect != rect {
-            image.rect = rect;
+        if let Some(snapshot) = snapshot
+            && (image.image != *snapshot || image.rect.is_some())
+        {
+            image.image = snapshot.clone();
+            image.rect = None;
         }
     }
 }

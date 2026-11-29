@@ -29,3 +29,25 @@ orientation. Farm display names are remapped to their game compass quadrants;
 the exact source X,Z coordinates and feature order remain unchanged.
 No terrain, world position, controls or facing is changed. Other worlds keep
 their existing -Z-north / +X-east minimap orientation.
+
+## Millhaven escort route materials
+
+`escort-surface.commands.jsonl` applies the summer Meadow profile and paints
+a dirt path from the village spawn past Elowen toward the ancient tree.
+It also enables automatic grass cover in the meadow.
+Apply it to the unstyled Covenant escort draft at revision zero, then export
+the resulting zone through the usual authored population export. The route
+uses the existing terrain elevations and coordinates.
+
+`escort-dressing.commands.jsonl` adds 18 flower and shrub placements along
+the route and defines Meadow and Desert scenery sets. Apply it as a separate
+transaction to the saved terrain draft and export with the expanded
+`build/biome-scenery-v2/catalog.json` library.
+
+## Meadow and grove rabbits
+
+Apply `wildlife.commands.jsonl` as a separate transaction to the saved escort
+draft. It adds two groups with five rabbits total and a 35-second respawn.
+The ordinary population export includes the same western grove wolves and
+Elowen encounter. The catalogue directory also needs the local
+`wildlife/rabbit.glb` model.

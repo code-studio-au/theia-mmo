@@ -21,9 +21,7 @@ pub(crate) fn owner_level(state: &State, profile: &Profile) -> Option<u8> {
 }
 
 /// Identity must belong to the admitted owner in the current roster.
-pub(in crate::combat) fn owner_identity(
-    state: &State,
-) -> Option<&theia_network::player_identity_wire::Actor> {
+pub(crate) fn owner_identity(state: &State) -> Option<&theia_network::player_identity_wire::Actor> {
     let welcome = state.welcome.as_ref()?;
     let snapshot = state.snapshot.as_ref()?;
     let view = state.player_identity.as_ref()?;
@@ -110,7 +108,7 @@ pub(super) enum Level {
 pub(super) struct WolfPortrait;
 
 #[derive(Component)]
-pub(super) struct PlayerPortrait(pub Handle<Image>);
+pub(crate) struct PlayerPortrait;
 
 pub(in crate::combat) fn portrait(
     parent: &mut ChildSpawnerCommands,
@@ -157,7 +155,7 @@ pub(in crate::combat) fn portrait(
                 },
                 Pickable::IGNORE,
             ));
-            if let Some(image) = atlas {
+            if let Some(image) = atlas.or_else(|| player.then(Handle::default)) {
                 let mut picture = portrait.spawn((
                     ImageNode::new(image.clone()),
                     Node {
@@ -173,7 +171,7 @@ pub(in crate::combat) fn portrait(
                     Pickable::IGNORE,
                 ));
                 if player {
-                    picture.insert(PlayerPortrait(image));
+                    picture.insert(PlayerPortrait);
                 } else {
                     picture.insert(WolfPortrait);
                 }

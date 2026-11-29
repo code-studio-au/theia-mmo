@@ -3,7 +3,9 @@ import argparse
 from contextlib import contextmanager
 import hashlib
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,6 +13,26 @@ import account_population_playtest as launcher
 
 
 class AccountPopulation(unittest.TestCase):
+    def test_developer_speed_file_is_private_to_the_opted_in_launch(self):
+        for enabled in [False, True]:
+            with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                args = self.fixture(root)
+                argv = ["launcher", "--package", str(args.package), "--players", str(args.players),
+                        "--output", str(args.output)]
+                if enabled:
+                    argv.append("--developer-speed")
+                with patch.object(sys, 'argv', argv), patch.dict(os.environ, {}, clear=True), \
+                     patch.object(launcher, 'prepare', side_effect=lambda parsed, _: launcher.prepare_profiles(parsed, root)), \
+                     patch.object(launcher.os, 'chdir'), patch.object(launcher.play, 'main') as play:
+                    launcher.main()
+                    play.assert_called_once()
+                    control = args.output / 'developer-speed.json'
+                    self.assertEqual(control.exists(), enabled)
+                    self.assertEqual(os.environ.get('THEIA_DEVELOPER_SPEED_FILE'), str(control) if enabled else None)
+                    if enabled:
+                        self.assertEqual(json.loads(control.read_text()), {'schema': 1, 'multiplier': 1})
+
     def test_chat_area_opt_in_reaches_account_launch_and_frozen_report(self):
         for area in [None, 7, 0xffffffff]:
             with tempfile.TemporaryDirectory() as folder:

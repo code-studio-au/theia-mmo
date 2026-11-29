@@ -2,6 +2,7 @@
 mod loot;
 #[cfg(test)]
 mod population_tests;
+pub(crate) mod wildlife;
 use bevy::{
     asset::{
         AssetApp, LoadState,
@@ -50,8 +51,21 @@ fn attack_cue(state: &theia_network::client::State, creature: EntityKey) -> Opti
                 .welcome
                 .as_ref()
                 .is_some_and(|w| w.epoch == pending.target.epoch.value());
-        let target = if own {
+        let contact = state.guide.as_ref().and_then(|view| {
+            view.contacts
+                .iter()
+                .find(|contact| contact.guide.key == pending.target)
+        });
+        let target = if let Some(contact) = contact {
+            Some(contact.guide.position)
+        } else if own {
             state.authority_focus()
+        } else if let Some(prey) = state.targeting.as_ref().and_then(|view| {
+            view.targets
+                .iter()
+                .find(|target| target.key == pending.target && target.kind.wildlife_id().is_some())
+        }) {
+            Some(prey.position)
         } else {
             state
                 .snapshot
@@ -370,7 +384,8 @@ fn prepare(mut pending: ResMut<Pending>, network: Res<crate::network::Network>) 
     }
 }
 pub(crate) fn initial_assets_ready(world: &World) -> bool {
-    !world.contains_resource::<Loading>() || world.contains_resource::<Catalog>()
+    (!world.contains_resource::<Loading>() || world.contains_resource::<Catalog>())
+        && wildlife::ready(world)
 }
 fn load(world: &mut World) -> Result<bool, String> {
     if world.contains_resource::<Catalog>() {
@@ -450,6 +465,7 @@ fn update(world: &mut World) {
     let owners: Vec<_> = world
         .query_filtered::<(Entity, &crate::targeting::TargetVisual), Without<Attached>>()
         .iter(world)
+        .filter(|(_, target)| target.kind.wildlife_id().is_none())
         .map(|(e, t)| (e, t.key))
         .collect();
     for (owner, key) in owners {

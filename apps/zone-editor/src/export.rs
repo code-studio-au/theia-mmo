@@ -118,6 +118,7 @@ fn validate_chunk_export_paths(
 }
 
 struct Glb {
+    frame_limit: f32,
     bytes: Vec<u8>,
     views: Vec<Value>,
     accessors: Vec<Value>,
@@ -126,8 +127,9 @@ struct Glb {
     triangles: usize,
 }
 impl Glb {
-    fn new() -> Self {
+    fn new(frame_limit: f32) -> Self {
         Self {
+            frame_limit,
             bytes: vec![],
             views: vec![],
             accessors: vec![],
@@ -184,7 +186,7 @@ impl Glb {
         if positions
             .iter()
             .flatten()
-            .any(|v| !v.is_finite() || v.abs() > 1023.)
+            .any(|v| !v.is_finite() || v.abs() > self.frame_limit)
         {
             return Err("Export mesh outside local frame".into());
         }
@@ -379,7 +381,7 @@ pub(super) fn geometry_with_ground(
     imported_ground: Option<&theia_network::procedural::Geometry>,
 ) -> Result<(Vec<u8>, Value, Value), String> {
     zone.validate()?;
-    if zone.imported_terrain.is_some() {
+    if zone.imported_terrain.is_some() && imported_ground.is_none() {
         return Err("Imported-zone object edits can be saved; this legacy playtest/export path does not yet publish them. Use the full-zone terrain walkthrough for terrain testing.".into());
     }
     if !zone.spawn_groups.is_empty() {
@@ -402,7 +404,11 @@ pub(super) fn geometry_with_ground(
     let painted = zone.terrain.as_ref().is_some_and(|p| !p.weights.is_empty());
     let paint_material =
         2 + guide_kinds.iter().filter(|v| **v).count() + if zone.plants.is_empty() { 0 } else { 2 };
-    let mut glb = Glb::new();
+    let mut glb = Glb::new(if zone.imported_terrain.is_some() {
+        4095.
+    } else {
+        1023.
+    });
     let mut bodies = vec![];
     let mut pool = vec![];
     for (i, (centre, size)) in terrain::ground_boxes(zone)
@@ -608,11 +614,42 @@ fn publish_combined(
     } else {
         Some(crate::particle_export::draft(zone, library)?)
     };
-    let (visual, profile, mut report) = if let Some(scenery) = scenery {
-        scenery_export::geometry_with_ground(zone, gameplay.is_some(), scenery, ground)?
+    // Styled terrain uses painted roads. Keep guides in the saved draft and
+    // gameplay preparation while omitting the flat greybox road ribbons.
+    let styled_roads = original_zone
+        .imported_terrain
+        .as_ref()
+        .is_some_and(|source| source.style.is_some())
+        && zone
+            .paths
+            .iter()
+            .any(|path| path.kind == theia_zone::paths::PathKind::Road);
+    let visual_zone = if styled_roads {
+        let mut draft = zone.clone();
+        draft
+            .paths
+            .retain(|path| path.kind != theia_zone::paths::PathKind::Road);
+        std::borrow::Cow::Owned(draft)
     } else {
-        geometry_with_ground(zone, gameplay.is_some(), ground)?
+        std::borrow::Cow::Borrowed(zone)
     };
+    let (visual, mut profile, mut report) = if let Some(scenery) = scenery {
+        scenery_export::geometry_with_ground(&visual_zone, gameplay.is_some(), scenery, ground)?
+    } else {
+        geometry_with_ground(&visual_zone, gameplay.is_some(), ground)?
+    };
+    if imported.as_ref().is_some_and(|p| p.regional) {
+        profile["regional"] = json!(true);
+        let limits = visual_zone.bounds();
+        let bounds = [0, 1].map(|side| {
+            [0, 2].map(|axis| {
+                let value = limits[side][axis].clamp(1., theia_network::procedural::SIDE - 1.)
+                    - visual_zone.origin[axis];
+                value.clamp(-4094., 4094.)
+            })
+        });
+        profile["bounds"] = json!(bounds);
+    }
     let profile = serde_json::to_vec(&profile).map_err(|e| e.to_string())?;
     // Run the actual headless runtime decoder/spawn validator before writing.
     let terrain = Terrain::decode(&profile)
@@ -627,7 +664,11 @@ fn publish_combined(
         .map_or_else(Vec::new, |draft| draft.contacts.clone());
     report["npc_contacts"] = serde_json::to_value(&contacts).map_err(|e| e.to_string())?;
     report["npc_contact"] = serde_json::to_value(&contact).map_err(|e| e.to_string())?;
-    for contact in contact.iter().chain(contacts.iter()) {
+    for contact in contact
+        .iter()
+        .chain(contacts.iter())
+        .filter(|_| imported.is_none())
+    {
         contact
             .validate(
                 theia_core::coordinates::GlobalPosition::new(zone.origin)
@@ -702,31 +743,52 @@ fn publish_combined(
         original_zone.save(&stage.join("authoring.zone.json"))?;
         if let Some(imported) = &imported {
             imported.write(&stage)?;
+            if let Some(source) = &original_zone.imported_terrain {
+                let model = scenery
+                    .and_then(|library| {
+                        library.assets.get(theia_zone::terrain_surface::GRASS_ASSET)
+                    })
+                    .map(|asset| asset.bytes.as_slice());
+                theia_zone::terrain_surface::bake(source, &stage.join("heightfield"), model)?;
+            }
         }
+        let anchor = theia_network::authored_world::Anchor {
+            schema: if imported.is_some() {
+                4
+            } else if !contacts.is_empty() {
+                3
+            } else if contact.is_some() {
+                2
+            } else {
+                1
+            },
+            origin: zone.origin,
+            world_identity: checked.identity(),
+            contact: contact.clone(),
+            contacts: contacts.clone(),
+            imported: imported.as_ref().map(|p| p.binding()),
+        };
+        let formatted = serde_json::to_vec_pretty(&anchor).map_err(|e| e.to_string())?;
+        let anchor_bytes = if formatted.len() > theia_network::authored_world::MAX_ANCHOR_BYTES {
+            serde_json::to_vec(&anchor).map_err(|e| e.to_string())?
+        } else {
+            formatted
+        };
         fs::write(
             stage.join(theia_network::authored_world::ANCHOR_FILE),
-            serde_json::to_vec_pretty(&theia_network::authored_world::Anchor {
-                schema: if imported.is_some() {
-                    4
-                } else if !contacts.is_empty() {
-                    3
-                } else if contact.is_some() {
-                    2
-                } else {
-                    1
-                },
-                origin: zone.origin,
-                world_identity: checked.identity(),
-                contact: contact.clone(),
-                contacts: contacts.clone(),
-                imported: imported.as_ref().map(|p| p.binding()),
-            })
-            .map_err(|e| e.to_string())?,
+            anchor_bytes,
         )
         .map_err(|e| e.to_string())?;
         if imported.is_some() {
             theia_network::authored_world::Store::open(&stage).map_err(|e| e.to_string())?;
             report["imported_ground"] = json!({"full_streamed_terrain":true,"terrain_unchanged":true,"ground_snapshot_visual":false});
+            if let Some(style) = original_zone
+                .imported_terrain
+                .as_ref()
+                .and_then(|t| t.style)
+            {
+                report["terrain_style"] = json!(style);
+            }
         }
         report["patrol_route_requests"] = crate::patrol_export::write(zone, &stage)?;
         fs::write(
@@ -846,7 +908,7 @@ mod tests {
     fn scenery_export_shares_visuals_retains_document_and_refuses_unresolved_assets() {
         let folder = Folder::new();
         let path = folder.0.join("published");
-        let mut source = Glb::new();
+        let mut source = Glb::new(1023.);
         source
             .add(
                 "Cube",
@@ -1383,7 +1445,7 @@ mod tests {
             .unwrap();
         // An ellipsoid's outward normal is its implicit-surface gradient.
         // Inspect emitted GLB data rather than reusing the transform expression.
-        let mut glb = Glb::new();
+        let mut glb = Glb::new(1023.);
         glb.add(
             "Ellipsoid",
             vegetation::mesh(1),
@@ -1425,6 +1487,7 @@ mod tests {
             yaw_degrees: 45.,
             radius_metres: 1.,
             definition: Some("human.guide".into()),
+            npc: None,
         }];
         let (after, after_profile, report) = geometry(&zone, false).unwrap();
         assert_eq!(after, visual);
@@ -1820,6 +1883,7 @@ mod tests {
                 yaw_degrees: 0.,
                 radius_metres: 1.,
                 definition: Some(npc.into()),
+                npc: None,
             });
         }
         let output = root.0.join("contacts");
@@ -1892,6 +1956,7 @@ mod tests {
             yaw_degrees: 0.,
             radius_metres: 1.,
             definition: Some("theia.dev.guide".into()),
+            npc: None,
         });
         let before = zone.clone();
         let output = root.0.join("bound");
@@ -1965,6 +2030,7 @@ mod tests {
                 .unwrap(),
                 target_alive: 3,
                 respawn_seconds: 30,
+                rank: theia_zone::spawn_groups::Rank::Standard,
                 roam_radius_metres: 0.,
                 patrol_path: None,
                 seed: 42,

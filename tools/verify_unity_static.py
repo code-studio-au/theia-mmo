@@ -141,10 +141,16 @@ def verify_material(sources, conversion, doc, binary):
         return verify_glass(fields,doc,material)
     normal_map = conversion.get('material_plan',{}).get('profile') == 'unity-standard-normal-v1'
     standard = normal_map or conversion.get('material_plan',{}).get('profile') == 'unity-standard-opaque-v1'
+    scenery = conversion.get('material_plan',{}).get('profile') == 'unity-scenery-albedo-v1'
     if standard:standard_source(fields,normal_map=normal_map)
-    if standard and (fields['m_Shader'].get('fileID') != 46 or fields['m_Shader'].get('guid') != '0000000000000000f000000000000000'):
+    if (standard or scenery) and (fields['m_Shader'].get('fileID') != 46 or fields['m_Shader'].get('guid') != '0000000000000000f000000000000000'):
         raise ValueError('Source shader does not match Standard adaptation')
-    base_key = '_MainTex' if standard else '_BaseMap'
+    if scenery and (floats.get('_Mode') != 0 or fields.get('m_CustomRenderQueue', -1) not in (-1, 2000)
+                    or fields.get('disabledShaderPasses') or colors.get('_Color') != dict(r=1, g=1, b=1, a=1)
+                    or textures['_MainTex']['m_Scale'] != dict(x=1, y=1)
+                    or textures['_MainTex']['m_Offset'] != dict(x=0, y=0)):
+        raise ValueError('Scenery source is outside its opaque atlas profile')
+    base_key = '_MainTex' if standard or scenery else '_BaseMap'
     if list(pbr.get('baseColorFactor',[1,1,1,1])) != [1,1,1,1]:
         raise ValueError('Unexpected exported base colour factor')
     expected_metallic = floats['_Metallic'] if standard else 0.
@@ -153,7 +159,7 @@ def verify_material(sources, conversion, doc, binary):
                             (pbr.get('roughnessFactor',1.),expected_roughness)]:
         if not math.isfinite(actual) or abs(actual-expected)>2e-7:
             raise ValueError('Exported surface scalars differ from source adaptation')
-    if standard and (material.get('doubleSided',False) or material.get('alphaMode','OPAQUE') != 'OPAQUE'):
+    if (standard or scenery) and (material.get('doubleSided',False) or material.get('alphaMode','OPAQUE') != 'OPAQUE'):
         raise ValueError('Exported culling/alpha differs from opaque source')
     if any(k in material for k in (('occlusionTexture','extensions') if normal_map else ('normalTexture','occlusionTexture','extensions'))) or 'metallicRoughnessTexture' in pbr:
         raise ValueError('Unexpected exported material feature')
@@ -204,7 +210,7 @@ def verify_material(sources, conversion, doc, binary):
             raise ValueError('Unexpected exported texture coordinates')
         texture = doc['textures'][slot['index']]
         image_id = texture['source'];used.add(image_id)
-        if standard:
+        if standard or scenery:
             sampler = doc['samplers'][texture['sampler']]
             if [sampler.get(k,default) for k,default in [('magFilter',9729),('minFilter',9987),('wrapS',10497),('wrapT',10497)]] != [9729,9985,10497,10497]:
                 raise ValueError('Exported sampler differs from source bilinear repeat')

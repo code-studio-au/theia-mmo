@@ -4,6 +4,279 @@ Dated implementation and verification evidence. Historical next steps and permis
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+28 November 2026 — P3-11/P5-17 Covenant playtest recovery
+
+The client accepts same-life health increases bounded by the authored
+regeneration rate, elapsed server ticks and increases in maximum health from
+leveling. It still requires a new life generation for respawn. The prior
+client rejected Covenant's first passive health gain after a wolf hit and
+disconnected, clearing the networked actors from view. The combined Covenant
+export now uses the Millhaven entry artwork.
+
+The regression round-trips authoritative damage, regeneration and level gains
+through the combat-membership frame at 20, 30 and 60 Hz. Core and network tests
+passed (631 tests), along with denied-warning Clippy for the client and network.
+The replacement client restored the existing Fieldscout checkpoint and entered
+Millhaven fullscreen at 3440 × 1440 on Linux X11 with Vulkan on an AMD Radeon RX
+7900 XTX (RADV, Mesa 26.3.1). A capture confirmed the Millhaven loading layout.
+
+28 November 2026 — P3-07/P3-11/P3-13/P3-15/P5-17 Covenant settlements
+
+Millhaven and Stoneford now export together against the seven-zone terrain.
+Millhaven has six field clusters, farmhouses, wells, a granary and distributed
+village contacts. Stoneford has a stone bridge, freight yard, mill, canvas
+market and a separate work track to Greyfall Quarry. The export includes 304
+scenery placements, 15 modular NPCs, 11 quest areas, six new quests and 39
+checked creature slots. Greybox structures cover the large service buildings
+and the quarry work sites.
+
+Neutral wolf groups near the settlements retaliate after an attack. Higher
+level groups away from town acquire targets in range. Each group has checked
+local navigation and a respawn home. Covenant player levels come from
+committed progression. The world starts players at 110 HP, adds 22 HP per level and uses passive
+health regeneration of 1 HP/s alongside 5 mana/s.
+
+Authenticated Linux X11 clients entered Millhaven in revision 7 and restored
+a private test checkpoint into Stoneford in revision 9 on Vulkan llvmpipe.
+The server registered all 15 contacts. Revision 9 passed 5,698
+standing capsule samples along the 2.79 km freight road and bridge. The market
+court, eastern and southern farm lanes, and Greyfall track also passed. The
+authored authority fixture checked passive neutral wolves, hostile acquisition
+and committed player health scaling. The full quest chain and a native
+end-to-end walk from Millhaven to Stoneford remain unqualified.
+See [Covenant settlement authoring](../content/zones/covenant/README.md).
+
+28 November 2026 — P2-04/P5-17 developer speed in local account playtests
+
+Local authored population playtests can opt into the existing Developer
+running-speed control. The launcher creates a session-local control file at
+1×. The authenticated server consumes owner requests between ticks and sends
+the applied 1×/2×/4×/8×/16× value to Classic prediction. The server requires
+loopback game and account endpoints. The walkthrough position reset remains
+specific to saved and generated terrain.
+
+The signed-in Millhaven test selected all five speeds in the Developer menu
+and returned to 1×. Equal-duration running inputs travelled 5.13 m at 1×
+and 12.13 m at 2×. This check ran on Linux X11 with Vulkan llvmpipe in an
+isolated display. The launcher tests, movement prediction test and workspace
+denied-warning Clippy passed. Evidence in
+`build/terrain-materials/developer-speed-native-61gib_e6/qualification.json`.
+
+28 November 2026 — P3-13/P3-15/P5-17 Stoneford rocky approach
+
+Stoneford revision 4 adds a curved dirt track, exposed rock paint, and eight
+solid rock placements. The 79-model scenery library includes twelve new
+Kingdom rock, chunk and cliff variants with source mesh collision. The export
+retained the original terrain heights and checked all seven creature spawns.
+Spawn positions are seeded against the new world export, so homes can change
+when its geometry changes. Each individual respawns at its current export's
+original home. On Linux Radeon Vulkan, the player ran down a fox to 2.6 m,
+then defeated it with one cast. A separate forward movement probe stopped at
+the west cliff and retreated over 2 m under the normal character controller.
+The ridge groups start within hunting range. Wolves continue moving toward
+fleeing prey during their bite windup, and the latest authored lifecycle test
+passes in both zones.
+See [Stoneford authoring](../content/zones/stoneford/README.md).
+
+28 November 2026 — P3-07/P5-17 attackable wildlife
+
+Millhaven revision 7 places five rabbits and Stoneford revision 4 places five
+foxes with two wolves. Homes and roaming routes are seeded and validated against
+the existing terrain, collision and navigation. Rabbit and fox health is 1 and
+2 respectively. They idle 12–24 seconds between excursions and flee visible
+danger within 8 m. Their running speeds are 3.3 m/s and 3.7 m/s. Wolves use
+their existing pursuit, line-of-sight and timed bite against nearby prey. A
+defeated animal receives a fresh identity at its original home after its group's
+respawn delay. Wildlife kills carry no wolf quest or loot credit.
+
+The gameplay authority fixture passed a wolf hunt, exact-home respawn and a
+typed player melee hit in both zone exports. Linux RX 7900 XTX Vulkan game
+playtests caught and defeated both species with one cast. The native Stoneford
+editor changed a fox group to rabbits, undid and redid the edit, then saved and
+reopened the draft with count, roam radius and delay preserved. The opt-in
+targeting protocol is TG03, which carries an appearance kind per target.
+Evidence in `build/terrain-materials/wildlife-running-bite.log`,
+`build/terrain-materials/native-wildlife.log` and
+`build/terrain-materials/native-stoneford-final.log`.
+
+28 November 2026 — P2-10/P3-13/P3-15/P5-04/P5-17 biome surfaces
+
+Imported heightfields can bake grass, dirt, rock, sand and snow from slope,
+elevation, biome and season. F7 previews the result and saves manual paint,
+including the dirt route from Millhaven spawn past Elowen. The same cartography
+used by the game supplies named-region boundaries and an adjustable terrain
+blend band. The ground and collision formats remain the existing heightfield.
+Native Radeon Vulkan previews covered alpine winter, desert summer and a
+Meadow-to-Desert transition in the editor and connected client. The editor
+saved and reopened a changed biome, season and regional blend. The terrain-only
+worlds entered gameplay with the usual streamed-ground readiness checks.
+Evidence in `build/terrain-materials/vulkan-z5ihwyne/qualification.json`.
+Millhaven revision 5 adds 18 flower and shrub placements along the painted
+path. Vulkan playtest changed to Far view distance and crossed the Z 3584 m
+tile edge. The region bake matched both sides of every tile seam across all
+3,648 Covenant tiles. Its source heights and authored collision geometry
+matched the earlier export. Linux X11, AMD Radeon RX 7900 XTX / RADV NAVI31,
+Mesa 26.3.1. Evidence in `build/terrain-materials/vulkan-fwdlerqn/qualification.json`.
+
+The enhanced editor catalogue loads 67 models from four local Synty packs,
+including the 11 existing village assets and three grass tuft variants. Native
+asset browsing added and saved a flower in both the Meadow and Millhaven sets,
+then filtered to the Millhaven set. Standalone Bevy previews played the local
+Polyperfect fox Walk and rabbit FBX preview take. See
+[editor controls](editor/ZONE_EDITOR.md) and [asset preparation](assets/SYNTY_ASSET_REVIEW.md).
+
+Millhaven revision 6 adds nearby grass using the final painted terrain weights.
+The editor saved its F7 Grass cover setting. The connected Linux Vulkan
+client spawned 325, 1,298 and 2,913 grass instances at the same spawn on Low,
+Medium and High, with zero on Off. Cancel restored the previous setting and
+OK persisted the chosen quality. The 127 authored scene meshes stayed loaded
+throughout. The exported terrain, collision and weight tiles matched revision
+5. Evidence in `build/terrain-materials/grass-native-1nfs2blb/qualification.json`.
+
+In two stationary 1280 × 800 Millhaven runs per setting, mean frame time was
+1.967–1.968 ms with grass Off and 2.003–2.029 ms with High. Stoneford's sparse
+cover measured 1.871 ms in both settings. The Radeon Vulkan runs used 81
+resident terrain tiles, Nearby view distance, uncapped FPS and no VSync.
+Evidence in `build/terrain-materials/vegetation-profile-na796sj8/report.json`.
+
+Matched summer and winter game captures used the same meshes and spawn points
+in both layouts. The seasonal bake changed weight data on 2,965 of 3,648
+Covenant tiles and preserved the heightfield manifest. The low Stoneford trail
+remained below its Alpine snow line. Evidence and comparison image in
+`build/terrain-materials/season-native-uiw7ps3l/`.
+
+The Stoneford study uses the same Covenant heightfield with a summer Alpine
+region override. Eight pine, rock and fern placements loaded in both the editor
+and the connected game. The checked export retained the original terrain.
+Evidence in `build/terrain-materials/stoneford-native-9lkji0lc/qualification.json`.
+See the [Stoneford draft](../content/zones/stoneford/README.md).
+
+28 November 2026 — P3-07/P3-09/P3-11 Ranger wolf deaths and threat
+
+Elowen can kill an escort wolf using the same authoritative death, target
+retirement and respawn path as player hits. Her kills advance the escort
+objective. Ordinary XP and loot still use the player kill-credit path.
+Elowen's threat accumulates from damage on individual wolves, so untouched
+wolves use normal player targeting. Follow tests exercise both pack sizes,
+per-wolf threat, fresh respawn entities and quest readiness after pack defeat.
+See [escort gameplay](gameplay/NPC_DIALOGUE_FOUNDATION.md).
+
+28 November 2026 — P3-15/P5-17 checked escort spawn export report
+
+`population-export.json` now lists the authored NPC, saved assist settings
+and exact checked wolf spawn feet in global metres. The report reads the
+prepared population used for admission. Both Millhaven configurations exported
+again with two wolves at 15 m and three at 14 m. Each report lists the expected
+number of distinct positions within the configured radius and retains the
+previous population identity. Five targeted exporter tests, workspace
+denied-warning Clippy, and the release client/server/editor/nav-bake build
+passed. Evidence in `build/npc-authoring/escort-report-qualification.json`.
+
+28 November 2026 — modular NPCs, Ranger combat and target portrait
+
+P2-09/P3-07/P3-11/P3-12/P5-17. Five authored village contacts use distinct
+modular looks, shared rig assets and locomotion. A selected NPC marker displays
+its model and exposes six role presets, individual parts and escort combat
+settings in Properties. Changes use existing zone undo/save and export.
+Elowen's accepted follow quest waits for the participant, then uses sword
+strikes and cooldown-based spells to draw and weaken a checked wolf pack.
+The invulnerable ranger has no mana cost and leaves final blows to players.
+Quest readiness waits for pack defeat and return to the meeting point.
+
+P2-11/P2-14. Tab and Shift+Tab use a default 30 m search radius. A known
+pending wolf selection supplies its portrait during the server round trip.
+Enclosed faces moved to Headwear and elbow and hip thumbnails were rebaked
+from the outward sides of the worn parts.
+
+Native Linux X11 play at 1280 × 700 verified model readiness for all five
+contacts, the eye-centred portrait on the first playable frame, both Tab
+directions before entering range, two nearby wolf portraits during cycling,
+Elowen's wait, movement, sword and cast actions, and completion at the tree.
+AMD RX 7900 XTX / RADV NAVI31 / Vulkan / Mesa 26.3.1 with zero GPU diagnostics.
+Evidence in `build/npc-authoring/native-game-7anpmfkh/qualification.json`.
+Native editor mouse and keyboard at 3440 × 1440 verified a preset change,
+saved 15 m/two-wolf settings and a separate editor reopen. The Vulkan layer
+reported one known swap-chain resize diagnostic on each maximize.
+Evidence in `build/npc-authoring/editor-native/qualification.json`.
+Both two- and three-wolf Millhaven packages passed collision and navigation
+preflight. The client suite passed 373 tests, the editor suite 279, core 74,
+zone 85 and dialogue wire 5. The network suite passed 554 tests on rerun after
+one intermittent encrypted rejoin test failure in the initial parallel run.
+Release client, server, editor and nav-bake builds
+and workspace denied-warning Clippy passed. See [NPC and escort behavior](gameplay/NPC_DIALOGUE_FOUNDATION.md).
+
+28 November 2026 — P2-14/P3-03 sharper option images:
+All catalogue option images are rendered at 224 px with sixteen samples, up
+from 128 px and eight samples. The 24 body/skin sheets retain the full framing
+and selected palette. The creation UI holds the displayed sheet and any pending
+replacement, and releases them when leaving creation. Verified all sheet hashes,
+positions, colours and masks. Native 1920 × 1080 checks switched bodies and skin
+tones, reopened creation and captured sharper face, hair, features, gear and
+coverings. Linux X11, Radeon RX 7900 XTX, RADV NAVI31, Mesa 26.3.1, Vulkan.
+Zero GPU diagnostics. Client suite, release build and strict Clippy passed.
+Evidence under `build/modular-hero-v2/sharp-options/`.
+
+28 November 2026 — P2-14/P3-03 larger head option previews:
+Hair, Face, Features and Head Covering use two tiles per row. The closer camera
+fits the complete posed head and its visible gear, with clearance for brims and
+plumes. All twelve skin atlases were rebaked and passed colour verification.
+Native clicks applied the selected options. Tiles measured 152 px at 1280 × 700
+and 190 px at 1920 × 1080. All 56 covering images across the two bodies have at
+least nine pixels of clearance above the gear in the baked tile. Linux X11,
+Vulkan, Radeon RX 7900 XTX / RADV NAVI31, Mesa 26.3.1 kisak, zero GPU diagnostics.
+Release build, workspace denied-warning Clippy, formatting and the widget tree
+test pass. Screenshots and checks are in `build/modular-hero-v2/head-details/`.
+
+28 November 2026 — P2-14/P3-03 character preview jitter:
+The native 1920 × 1080 creation preview alternated between two positions at
+default zoom. The anchor fed the previous rounded layout size back into its
+position, so positioning the fractional viewport changed its next rounded size.
+The preview now snaps both position and size to the physical pixel grid from the
+same window and zoom inputs. Across 240 visible frames before and after, median
+adjacent-frame RGB difference at the right edge fell from 6.005 to 0.173 out of
+255. The two-frame difference stayed near 0.34 as idle animation continued.
+Native viewport bounds held steady at default zoom, zoom in/out, reset and after
+resizing from 1920 × 1080 to 2160 × 1280 and back. Linux X11, AMD Radeon RX 7900
+XTX / RADV NAVI31 / Vulkan / Mesa 26.3.1 kisak. Evidence under
+`build/modular-hero-v2/jitter/`. Release client build, 372 client tests (five
+existing ignores), denied-warning workspace Clippy and formatting checks pass.
+
+28 November 2026 — P2-08/P2-09/P2-14/P3-02/P3-03 full character customisation:
+All 720 owned modular meshes are mapped into 29 validated appearance fields.
+Body choices now occupy the right panel; contextual skin, hair and seven clothing
+dye channels occupy the left. Wheel/drag scrolling, larger coloured thumbnails,
+remove/reset icons, twelve light-to-dark skin swatches and themed RGB sliders are
+implemented. Thumbnail skin uses the selected palette before tone mapping.
+Appearance schema 3, protocol 16 and migrations 16/17 preserve legacy looks and
+persist/replicate all parts and dyes. The fixed 0.40 m portrait follows the posed
+eye anchor, crops headwear and must finish capture/GPU upload before gameplay.
+Unchanged preview hierarchy, transform and UI state no longer update each frame;
+the idle animation seam is continuous, but this is not a guarantee against every
+driver/frame-pacing jitter. See [character customisation](client/CHARACTER_CUSTOMISATION.md).
+
+Final client tests: 372 pass, five existing ignores. Workspace denied-warning
+all-target Clippy, formatting, whitespace and release client build pass. Core
+(73), persistence (7), identity codec (7) and Python appearance (5) checks pass;
+real PostgreSQL legacy upgrades/restart, two encrypted peers under impaired UDP,
+standalone launcher validation and source/export coverage also pass. Geometry
+validation covers 720 meshes, 65 joints and 22 clips at 88 sample times per mesh.
+Colour validation covers seven masks and twelve skin atlases, preserving non-skin
+thumbnail pixels. Evidence is local under `build/modular-hero-v2/`.
+
+`native-entry-final/qualification.json` passes actual mouse/wheel/slider input,
+all seven dye channels, custom RGB, resets, texture reuse, skin thumbnails,
+two-character save/selection and same-window world entry. The first observed
+Playing state already has the GPU-ready snapshot in the HUD. The frozen portrait
+matches HUD pixels (mean RGB error 3.00/2.55/2.28 out of 255), with one capture
+and no retained camera. Reviewed dye/face/HUD screenshots; zero GPU diagnostics.
+`native-dyes-v1/qualification.json` separately covers eight characters and full
+process/database restart. `native-final-v2/fresh/` covers final layout at three
+allocations; its later entry exposed the renderer-registration ordering bug,
+which is corrected and verified by `native-entry-final`. Linux X11, AMD Radeon
+RX 7900 XTX / RADV NAVI31 / Vulkan / Mesa 26.3.1 kisak. No native Windows claim.
+Changes remain local; deployment requires matching client/server/launcher and
+regenerated private assets. Licensed payloads remain ignored, not published.
+
 27 November 2026 — documentation review and categorisation:
 Added a subject-based documentation index and moved 202 existing documents into
 subject/archive folders. The archive contains 53 historical records after

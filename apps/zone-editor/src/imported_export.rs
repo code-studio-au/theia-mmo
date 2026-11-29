@@ -8,6 +8,7 @@ use theia_network::{authored_world::ImportedGround, procedural, saved_terrain};
 pub(super) struct Prepared {
     pub zone: Zone,
     pub ground: procedural::Geometry,
+    pub regional: bool,
     source: saved_terrain::Store,
 }
 impl Prepared {
@@ -16,7 +17,8 @@ impl Prepared {
             .imported_terrain
             .as_ref()
             .ok_or("Missing imported terrain")?;
-        if imported.stamp_count() != 0 {
+        if imported.has_sculpt_edits() || (imported.style.is_none() && imported.stamp_count() != 0)
+        {
             return Err(
                 "Bake the edited terrain journal before publishing a populated imported world"
                     .into(),
@@ -34,9 +36,11 @@ impl Prepared {
         let mut local = zone.clone();
         local.imported_terrain = None;
         local.origin = owner.origin(128).ok_or("Invalid village origin")?.metres();
-        // This slice publishes one bounded settlement; don't silently omit
-        // outlying authored content or turn a regional document into one mesh.
-        local.validate()?;
+        let regional = local.validate().is_err();
+        if regional {
+            local = zone.clone();
+            local.validate()?;
+        }
         let mut ground = procedural::Geometry {
             positions: vec![],
             triangles: vec![],
@@ -62,6 +66,7 @@ impl Prepared {
         Ok(Self {
             zone: local,
             ground,
+            regional,
             source,
         })
     }
@@ -180,6 +185,45 @@ mod tests {
             original
         );
         assert!(crate::export::publish(&zone, &output, "theia.test.imported-village", 2).is_err());
+
+        let mut editor = Editor::new(original).unwrap();
+        let style = theia_zone::terrain_surface::Style::default();
+        editor
+            .execute(Command::Apply {
+                expected_revision: 0,
+                edits: vec![
+                    Edit::SetTerrainStyle { style },
+                    Edit::PaintTerrain {
+                        paint: theia_zone::painting::Paint {
+                            centre: [1536., 1472.],
+                            radius_metres: 10.,
+                            surface: theia_zone::painting::Surface::Dirt,
+                            blend: 1.,
+                        },
+                    },
+                ],
+            })
+            .unwrap();
+        let painted = root.join("painted");
+        crate::export::publish(editor.zone(), &painted, "theia.test.imported-village", 1).unwrap();
+        let styled = theia_network::authored_world::Store::open(&painted).unwrap();
+        assert_eq!(styled.identity(), store.identity());
+        let masks = theia_zone::terrain_surface::Store::open(styled.imported().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(masks.style(), style);
+        let left = masks.tile(ChunkId { x: 11, z: 11 }).unwrap();
+        let right = masks.tile(ChunkId { x: 12, z: 11 }).unwrap();
+        for z in 0..65 {
+            let a = (z * 65 + 64) * 4;
+            let b = z * 65 * 4;
+            assert_eq!(&left[a..a + 4], &right[b..b + 4]);
+        }
+        assert_eq!(&right[32 * 65 * 4..32 * 65 * 4 + 4], &[0, 255, 0, 0]);
+        assert_eq!(
+            Zone::load(&painted.join("authoring.zone.json")).unwrap(),
+            *editor.zone()
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }

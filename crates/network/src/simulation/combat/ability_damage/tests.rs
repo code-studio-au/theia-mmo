@@ -78,6 +78,7 @@ fn state() -> white_melee::DefenderState {
 }
 fn draws(base: u32, landing: u16, critical: Option<u16>) -> Draws {
     Draws {
+        attack_level: 0,
         base,
         landing: Roll::new(landing).unwrap(),
         critical: critical.map(|r| Roll::new(r).unwrap()),

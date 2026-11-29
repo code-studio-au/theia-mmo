@@ -7,7 +7,7 @@ use theia_core::{
     time::TickRate,
 };
 
-pub const MAX_ACTORS: usize = 16;
+pub const MAX_ACTORS: usize = crate::targeting::MAX_HOSTILES;
 pub const TAG: &[u8; 4] = b"NP01";
 pub const HEADER_BYTES: usize = 54;
 pub const MAX_FRAME_BYTES: usize = HEADER_BYTES + MAX_ACTORS * 33;

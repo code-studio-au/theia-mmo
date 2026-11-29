@@ -41,6 +41,7 @@ pub(super) struct Requests {
     pub preview_library_particle: bool,
     pub exit: bool,
     pub add_scenery: Option<(u64, u64, usize)>,
+    pub toggle_scenery_set: Option<(u64, u64, usize)>,
 }
 #[derive(Component, Clone, Copy, Debug)]
 pub(super) enum Control {
@@ -53,6 +54,9 @@ pub(super) enum Control {
     AssetCategory(usize),
     AssetSelect(usize),
     AssetPlace,
+    AssetSetRegion,
+    AssetSetOnly,
+    AssetSetToggle,
     Exit,
     Mode(EditorMode),
     Command(Action),
@@ -667,10 +671,31 @@ impl Control {
             Self::AccountPopulationPlaytest => !session.network_active,
             Self::Command(Action::Play) => !session.network_active,
             Self::Command(Action::BindSpawnCreature) => spawn_groups::can_bind_creature(session),
+            Self::Command(Action::BindSpawnWildlife(kind)) => {
+                spawn_groups::can_bind_wildlife(session, kind)
+            }
+            Self::Command(Action::CycleSpawnRank) => spawn_groups::can_rank(session),
             Self::Command(action @ (Action::SpawnPatrolChoice(_) | Action::ViewSpawnPatrol)) => {
                 spawn_groups::patrol_available(session, action)
             }
             Self::AssetPlace => session.ui.assets_open && session.assets.selected.is_some(),
+            Self::AssetSetRegion => {
+                session.ui.assets_open
+                    && session
+                        .editor
+                        .zone()
+                        .imported_terrain
+                        .as_ref()
+                        .is_some_and(|terrain| terrain.regions().is_some())
+            }
+            Self::AssetSetOnly => {
+                session.ui.assets_open && session.editor.zone().imported_terrain.is_some()
+            }
+            Self::AssetSetToggle => {
+                session.ui.assets_open
+                    && session.assets.selected.is_some()
+                    && session.editor.zone().imported_terrain.is_some()
+            }
             Self::Command(Action::CreateStarterBasin | Action::CreateStarterValley) => {
                 theia_zone::starter_basin::available(session.editor.zone())
             }
@@ -952,6 +977,14 @@ pub(super) fn execute(
         Control::AssetBrowser => session.ui.assets_open = !session.ui.assets_open,
         Control::AssetCategory(index) => session.assets.category = index,
         Control::AssetSelect(index) => session.assets.selected = Some(index),
+        Control::AssetSetRegion => session.assets.region_set = !session.assets.region_set,
+        Control::AssetSetOnly => session.assets.set_only = !session.assets.set_only,
+        Control::AssetSetToggle => {
+            requests.toggle_scenery_set = session
+                .assets
+                .selected
+                .map(|index| (session.document_id, session.editor.revision(), index));
+        }
         Control::AssetPlace => {
             requests.add_scenery = session
                 .assets
@@ -1235,6 +1268,8 @@ pub(super) fn sync(
             Control::AssetBrowser => session.ui.assets_open,
             Control::AssetCategory(index) => session.assets.category == index,
             Control::AssetSelect(index) => session.assets.selected == Some(index),
+            Control::AssetSetRegion => session.assets.region_set,
+            Control::AssetSetOnly => session.assets.set_only,
             Control::WholePath => session.path_selected.is_some() && session.path_point.is_none(),
             Control::Command(Action::Play) => session.play.is_some(),
             _ => false,

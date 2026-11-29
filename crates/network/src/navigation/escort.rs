@@ -66,6 +66,7 @@ mod tests {
             yaw_degrees: 0.,
             radius_metres: 1.,
             definition: None,
+            npc: None,
         };
         assert_eq!(
             destination(home, &policy, std::slice::from_ref(&marker))

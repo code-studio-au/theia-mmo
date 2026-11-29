@@ -1,3 +1,30 @@
+# Modular contacts and Elowen's wolf encounter
+
+Authored contacts use the shared character rig, modular parts, materials and
+locomotion clips when modular player art is installed. Village guide Alden,
+steward Bram, weapons merchant Mara, Ranger Elowen and villager Rowan have
+distinct role looks. The editor can save a different preset or exact parts per
+NPC marker. See [NPC properties](../editor/ZONE_EDITOR.md#modular-npc-properties).
+
+Elowen leads players to the existing authored ancient tree and waits for them
+along the route. The population export prepares two or three wolf spawn points
+and walkable approaches near the tree. At the meeting point she engages the
+assigned wolves when a participating player is nearby and switches between
+sword swings and spells according to her saved settings. Elowen is invulnerable
+and the spell cooldown uses no mana. She builds threat separately on each wolf
+in proportion to the damage dealt. Untouched wolves use ordinary player aggro.
+Elowen's hits can defeat a wolf through the standard death and respawn path.
+Her kills count for the escort. Player finishing blows use ordinary kill and
+loot credit. The follow objective becomes ready when
+the wolves are defeated, Elowen has returned to the meeting point and a living
+participant is in follow range. The quest keeps its existing ID and turn-in.
+
+New encounters require a fresh population export with an aggressive wolf
+definition, a checked follow destination and matching client and server builds.
+Older packages keep their existing escort behavior. The ranger's cast uses the
+sword stance and a left-hand effect. Movement and sword strikes use the rig's
+existing animation clips.
+
 15 November 2026 — editor travel inspection:
 Validated NPC quest cards now include escort marker/name/coordinates, run speed,
 wait range and Ready/conversation semantics. Collection cards resolve item names,

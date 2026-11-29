@@ -2,6 +2,7 @@
 //! Plans and collision patches are prepared at startup; fixed ticks use only
 //! bounded memory and the ordinary world controller.
 use super::World;
+mod fight;
 use crate::{Result, chunks::Coverage, dialogue::Guide, kinematic, navigation, procedural};
 use std::{collections::BTreeMap, sync::Arc};
 use theia_core::{
@@ -19,6 +20,7 @@ pub(super) struct Plan {
     policy: Follow,
     route: Vec<GlobalPosition>,
     patches: BTreeMap<ChunkId, (Arc<procedural::Patch>, Coverage)>,
+    pack: Option<super::population::EscortPack>,
 }
 #[derive(Clone, Copy)]
 pub(super) struct Journey {
@@ -26,6 +28,7 @@ pub(super) struct Journey {
     waypoint: usize,
     body: kinematic::Motion,
     status: Status,
+    fight: fight::Fight,
 }
 #[derive(Default)]
 pub(super) struct Authority {
@@ -51,6 +54,35 @@ impl Authority {
         self.plans
             .get(npc)
             .is_some_and(|p| &p.quest == quest && &p.policy == policy)
+    }
+    pub(super) fn cue(
+        &self,
+        actor: u64,
+        npc: &ContentId,
+        tick: u64,
+    ) -> Option<crate::dialogue::ContactCue> {
+        self.actors.get(&actor)?.get(npc)?.fight.cue(tick)
+    }
+
+    pub(super) fn wolf_target(
+        &self,
+        wolf: theia_core::identity::EntityKey,
+    ) -> Option<(Guide, u32)> {
+        self.actors
+            .values()
+            .flat_map(|journeys| journeys.iter())
+            .filter_map(|(npc, journey)| {
+                let score = journey.fight.threat(wolf)?;
+                let key = self.plans.get(npc)?.guide.key;
+                Some((
+                    Guide {
+                        key,
+                        position: journey.position,
+                    },
+                    score,
+                ))
+            })
+            .max_by_key(|(guide, score)| (*score, std::cmp::Reverse(guide.key.entity.value())))
     }
 }
 fn distance(a: GlobalPosition, b: GlobalPosition) -> f64 {
@@ -107,7 +139,30 @@ impl World {
                     policy,
                     markers,
                 )?;
+                let pack = self.escort_pack(npc).cloned();
                 let mut patches = BTreeMap::new();
+                if let Some(pack) = &pack {
+                    // Preload collision around the meeting point. The fixed
+                    // tick never fetches an unprepared scene while fighting.
+                    let [x, y, z] = route.last().ok_or("Missing escort meeting point")?.metres();
+                    let span = f64::from(pack.assist.range_metres);
+                    for dx in [-span, 0., span] {
+                        for dz in [-span, 0., span] {
+                            if let Some(id) =
+                                GlobalPosition::new([x + dx, y, z + dz]).and_then(procedural::owner)
+                                && let std::collections::btree_map::Entry::Vacant(entry) =
+                                    patches.entry(id)
+                            {
+                                let patch = Arc::new(store.patch(id)?);
+                                let coverage = Coverage::procedural_cells(
+                                    patch.frame,
+                                    patch.ids.iter().copied(),
+                                )?;
+                                entry.insert((patch, coverage));
+                            }
+                        }
+                    }
+                }
                 // Include all sampled cells, including long simplified segments.
                 for pair in route.windows(2) {
                     let steps = (distance(pair[0], pair[1]) / 0.2).ceil().max(1.) as usize;
@@ -144,6 +199,7 @@ impl World {
                         policy: policy.clone(),
                         route,
                         patches,
+                        pack,
                     },
                 );
             }
@@ -188,6 +244,7 @@ impl World {
                 },
                 body: kinematic::Motion::default(),
                 status,
+                fight: Default::default(),
             });
             journey.status = status;
         }
@@ -203,6 +260,7 @@ impl World {
                 let plan = &self.follow.plans[npc];
                 (j.status == Status::Active
                     && j.waypoint == plan.route.len()
+                    && (plan.pack.is_none() || j.fight.finished())
                     && self.player_alive(actor)
                     && self.global_position(actor).is_some_and(|p| {
                         distance(p, j.position) <= f64::from(plan.policy.max_distance_metres)
@@ -258,6 +316,9 @@ impl World {
                     .filter_map(|&a| self.global_position(a))
                     .collect();
                 advance(plan, &mut journey, &players, self.rate);
+                if journey.waypoint == plan.route.len() {
+                    fight::advance(self, plan, &mut journey, &players);
+                }
                 for actor in actors {
                     *authority
                         .actors
@@ -295,6 +356,16 @@ fn advance(
         return;
     }
     let target = plan.route[journey.waypoint];
+    step_toward(plan, journey, target, rate, within_range);
+}
+
+fn step_toward(
+    plan: &Plan,
+    journey: &mut Journey,
+    target: GlobalPosition,
+    rate: theia_core::time::TickRate,
+    allowed: impl Fn(GlobalPosition) -> bool,
+) {
     let a = journey.position.metres();
     let b = target.metres();
     let dx = b[0] - a[0];
@@ -321,7 +392,7 @@ fn advance(
     let mut body = journey.body;
     if let Ok(position) =
         super::creatures::motion::step(patch, coverage, &mut body, journey.position, intent, rate)
-        && within_range(position)
+        && allowed(position)
     {
         journey.position = position;
         journey.body = body;
@@ -415,6 +486,7 @@ pub(crate) mod tests {
                     procedural::owner(guide.position).unwrap(),
                     (patch, coverage),
                 )]),
+                pack: None,
             },
         );
         world.enable_quest_journal(profile.clone(), xp).unwrap();

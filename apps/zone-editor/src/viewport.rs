@@ -529,7 +529,11 @@ pub(super) fn capture(
             ),
         });
     }
-    let capture_frame = if let Some(source) = &session.editor.zone().imported_terrain {
+    let capture_frame = if capture.view == Some(cli::CaptureView::Spawn)
+        && session.editor.zone().imported_terrain.is_some()
+    {
+        100
+    } else if let Some(source) = &session.editor.zone().imported_terrain {
         240.max(source.tile_count().div_ceil(8) as u32 + 90)
     } else if matches!(
         capture.view,
@@ -694,6 +698,7 @@ pub(super) fn report(
         crate::export_dialog::Report,
         crate::asset_preview::Report,
         crate::quest_inspector::Report,
+        crate::npc_panel::Report,
         crate::spawn_groups::Report,
         Query<
             (
@@ -728,6 +733,7 @@ pub(super) fn report(
         export_dialog,
         asset_preview,
         quests,
+        npc_panel,
         spawn_groups,
         asset_search,
         account_picker,
@@ -898,6 +904,7 @@ pub(super) fn report(
             "centre":(t.affine().translation*factor).to_array(),"size":(node.size()*factor).to_array()}))
     }).collect::<Vec<_>>());
     value["npc_quests"] = quests.snapshot(&session, scale.0);
+    value["npc_panel"] = npc_panel.snapshot(&session, scale.0);
     value["spawn_group_preview"] = spawn_groups.snapshot();
     value["spawn_group_fields"] = serde_json::json!(controls.iter().filter_map(|((_,_,_,_,entity,_,_,_,_,_,field,text),_,_,_,node,t,..)| {
         let field = field?;

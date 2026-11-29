@@ -9,6 +9,7 @@ use crate::{
 };
 use std::{
     net::{SocketAddr, UdpSocket},
+    path::PathBuf,
     sync::Arc,
     time::Duration,
 };
@@ -92,12 +93,14 @@ pub async fn run_with_progression(
             quest_journal: None,
             quest_lifecycle: None,
             vendor: None,
+            developer_speed_file: None,
         },
     )
     .await
 }
 #[derive(Default)]
 pub struct GameplayProfiles {
+    pub developer_speed_file: Option<PathBuf>,
     pub quest_journal: Option<theia_persistence::QuestJournalCatalog>,
     pub quest_lifecycle: Option<theia_persistence::QuestLifecycleCatalog>,
     pub vendor: Option<theia_persistence::VendorCatalog>,
@@ -107,7 +110,7 @@ pub struct GameplayProfiles {
     pub quest: Option<theia_persistence::QuestCatalog>,
 }
 pub async fn run_with_profiles(
-    world: World,
+    mut world: World,
     socket: UdpSocket,
     advertised: Vec<SocketAddr>,
     store: Store,
@@ -123,7 +126,19 @@ pub async fn run_with_profiles(
         quest,
         quest_lifecycle,
         vendor,
+        developer_speed_file,
     } = profiles;
+    if let Some(path) = &developer_speed_file {
+        if config.hosted()
+            || !config.listen.ip().is_loopback()
+            || !socket.local_addr()?.ip().is_loopback()
+            || advertised.iter().any(|address| !address.ip().is_loopback())
+            || !path.is_absolute()
+        {
+            return Err("Developer speed requires local account and game endpoints and an absolute control path".into());
+        }
+        world.enable_development_speed()?;
+    }
     let vendor = match (world.vendor_profile(), vendor) {
         (None, None) => None,
         (Some(wire), Some(profile)) if wire.hash() == profile.hash() => {
@@ -220,13 +235,26 @@ pub async fn run_with_profiles(
     let (stop, shutdown) = watch::channel(false);
     let (finished, done) = watch::channel(false);
     let game = async {
-        let result = renet_runtime::run_server_with_admissions(
+        let (control, requests) = renet_runtime::world_control();
+        let watcher = developer_speed_file.map(|path| {
+            tokio::spawn(theia_network::development::watch(
+                path,
+                control,
+                shutdown.clone(),
+            ))
+        });
+        let result = renet_runtime::run_server_with_admissions_and_world_control(
             transport,
             shutdown.clone(),
             world,
             gate.clone(),
+            requests,
         )
         .await;
+        if let Some(watcher) = watcher {
+            watcher.abort();
+            let _ = watcher.await;
+        }
         finished.send_replace(true);
         stop.send_replace(true);
         if let Ok(stats) = &result {

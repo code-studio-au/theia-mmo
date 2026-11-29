@@ -6,18 +6,20 @@ fn complete() -> Checks {
         characters: true,
         renderer: true,
         authority: true,
+        portrait: true,
     }
 }
 #[test]
 fn entry_requires_every_actual_dependency_and_never_reopens_over_play() {
-    for missing in 0..5 {
+    for missing in 0..6 {
         let mut checks = complete();
         match missing {
             0 => checks.connection = false,
             1 => checks.world = false,
             2 => checks.characters = false,
             3 => checks.renderer = false,
-            _ => checks.authority = false,
+            4 => checks.authority = false,
+            _ => checks.portrait = false,
         }
         let mut state = State::default();
         state.advance(checks, None, false);
@@ -441,20 +443,21 @@ fn progress_counts_verified_stages_and_reserves_completion_for_stability() {
     checks.connection = false;
     state.advance(checks, None, false);
     assert_eq!(state.progress_percent(), 0);
-    for missing in 1..6 {
+    for missing in 1..7 {
         checks = complete();
         match missing {
             1 => checks.world = false,
             2 => checks.characters = false,
             3 => checks.authority = false,
             4 => checks.renderer = false,
+            5 => checks.portrait = false,
             _ => (),
         }
         state.advance(checks, None, false);
-        assert_eq!(state.progress_percent(), missing * 100 / 6);
+        assert_eq!(state.progress_percent(), missing * 100 / 7);
     }
     state.advance(complete(), None, false);
-    assert_eq!(state.progress_percent(), 83);
+    assert_eq!(state.progress_percent(), 85);
     state.advance(complete(), None, false);
     assert_eq!(state.progress_percent(), 100);
     assert_eq!(

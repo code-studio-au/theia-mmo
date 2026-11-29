@@ -1768,7 +1768,10 @@ mod tests {
     fn membership_manifest_checks_policy_limits_version_and_byte_budget() {
         for (field, value) in [
             ("ruleset", json!("classic_verified")),
-            ("maximum_opponents", json!(33)),
+            (
+                "maximum_opponents",
+                json!(theia_core::combat_membership::MAX_OPPONENTS + 1),
+            ),
             ("hostility_grace_ms", json!(0)),
             ("unknown", json!(true)),
         ] {

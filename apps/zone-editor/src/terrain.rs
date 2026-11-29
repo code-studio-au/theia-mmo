@@ -94,13 +94,13 @@ pub(super) fn paint_actions() -> [(Action, &'static str); 12] {
         (Action::Brush(Tool::Paint(Surface::Dirt)), "Paint dirt"),
         (Action::Brush(Tool::Paint(Surface::Rock)), "Paint rock"),
         (Action::Brush(Tool::Paint(Surface::Sand)), "Paint sand"),
-        (Action::Radius(1), "Larger brush (+4 m)"),
-        (Action::Radius(-1), "Smaller brush (-4 m)"),
-        (Action::Undo, "Undo [Ctrl Z]"),
-        (Action::Redo, "Redo [Ctrl Y]"),
-        (Action::Save, "Save zone [Ctrl S]"),
-        (Action::Load, "Reload zone [Ctrl Shift O]"),
-        (Action::Play, "Enter / leave playtest [F5]"),
+        (Action::TerrainBiome, "Enable biome materials"),
+        (Action::TerrainSeason, "Enable seasonal materials"),
+        (Action::TerrainRegionsOpen, "Import region map"),
+        (Action::TerrainRegion, "Choose region"),
+        (Action::TerrainRegionBiome, "Assign region biome"),
+        (Action::TerrainRegionBlend, "Border blend distance"),
+        (Action::TerrainRegionsClear, "Remove region map"),
     ]
 }
 pub(super) fn actions() -> [(Action, &'static str); 12] {
@@ -429,7 +429,9 @@ pub(super) fn palette(
     mut help: Query<&mut Text, (With<Help>, Without<PaletteLabel>)>,
 ) {
     for mut text in &mut help {
-        **text = if session.editor.zone().imported_terrain.is_some() && session.terrain_mode {
+        **text = if session.editor.zone().imported_terrain.is_some() && session.terrain_paint {
+            "Paint grass, dirt, rock or sand\nDrag on the ground to paint\n[ / ] adjusts paint blend\nBiome and season set the base terrain\nImport overview.json for regional biomes\nCtrl S saves  |  Ctrl Z undoes".into()
+        } else if session.editor.zone().imported_terrain.is_some() && session.terrain_mode {
             "Imported terrain editing\nClick / drag: sculpt or paint\nRelease: one undo entry | Esc: cancel\nFlatten area: centre level + blended edge\nI: sample manual flatten height\nCtrl S: save | Ctrl Z / Y: undo / redo\nShift + WASD: fast navigation\nWheel zoom | F: frame terrain".into()
         } else if session.terrain_paint {
             "F7: terrain colour paint\nF: frame terrain\n[ / ]: halve/double paint blend\nBlend: 5 to 100%\nClick/drag: paint stroke\nRelease: one undo entry\nUp to 128 stamps per stroke\nEsc cancels preview\nP: spawn at ground cursor\nGrass / dirt / rock / sand\nPaint changes colour weights\nGrid weights, locked grass edge\nF2 returns to sculpting".into()
@@ -488,9 +490,28 @@ Offline collision sandbox"
         object_actions()
     };
     for (slot, mut action, children, hovered, mut color, mut node) in &mut buttons {
-        *action = actions[slot.0].0;
-        node.display = if (session.editor.zone().imported_terrain.is_some()
+        let imported = session.editor.zone().imported_terrain.as_ref();
+        *action = if slot.0 == 0 && session.terrain_paint && imported.is_some() {
+            Action::TerrainCover
+        } else {
+            actions[slot.0].0
+        };
+        let regions = imported.and_then(|terrain| terrain.regions());
+        node.display = if (imported.is_some()
             && matches!(*action, Action::TerrainToggle | Action::TerrainResolution))
+            || (imported.is_none()
+                && matches!(
+                    *action,
+                    Action::TerrainBiome | Action::TerrainSeason | Action::TerrainRegionsOpen
+                ))
+            || (regions.is_none()
+                && matches!(
+                    *action,
+                    Action::TerrainRegion
+                        | Action::TerrainRegionBiome
+                        | Action::TerrainRegionBlend
+                        | Action::TerrainRegionsClear
+                ))
             || matches!(
                 *action,
                 Action::Undo
@@ -535,6 +556,37 @@ Offline collision sandbox"
                     )
                 } else {
                     match *action {
+                        Action::TerrainCover => {
+                            let state = imported
+                                .and_then(|t| t.style)
+                                .is_some_and(|style| style.grass_cover);
+                            format!("Grass cover  {}", if state { "On" } else { "Off" })
+                        }
+                        Action::TerrainRegion => regions.map_or_else(String::new, |r| {
+                            format!(
+                                "Region  {}",
+                                terrain_regions::selected(r, session.region_index).name
+                            )
+                        }),
+                        Action::TerrainRegionBiome => regions.map_or_else(String::new, |r| {
+                            let id = terrain_regions::selected(r, session.region_index).id;
+                            r.biomes.get(&id).map_or_else(
+                                || "Region biome  Default".into(),
+                                |biome| format!("Region biome  {biome:?}"),
+                            )
+                        }),
+                        Action::TerrainRegionBlend => regions.map_or_else(String::new, |r| {
+                            format!("Border blend  {} m", r.blend_metres)
+                        }),
+                        Action::TerrainBiome if imported.and_then(|t| t.style).is_some() => {
+                            format!("Biome  {:?}", imported.and_then(|t| t.style).unwrap().biome)
+                        }
+                        Action::TerrainSeason if imported.and_then(|t| t.style).is_some() => {
+                            format!(
+                                "Season  {:?}",
+                                imported.and_then(|t| t.style).unwrap().season
+                            )
+                        }
                         Action::Brush(Tool::Raise) => {
                             format!("Raise ({:.3} m / stamp)", session.brush_strength)
                         }

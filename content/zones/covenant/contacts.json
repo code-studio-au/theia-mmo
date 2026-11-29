@@ -1,0 +1,362 @@
+[
+  {
+    "marker": 1800,
+    "name": "Brenna Holt",
+    "npc": "theia.covenant.brenna",
+    "base_look": "theia.dev.weapon-merchant",
+    "xz": [
+      1317,
+      3626
+    ],
+    "yaw": 180,
+    "appearance": {
+      "dyes": [
+        [
+          85,
+          65,
+          42
+        ],
+        [
+          106,
+          117,
+          77
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "skin": 2,
+      "hair_colour": 1
+    },
+    "dialogue": "The farm road is open. Find Evin where the convoy stops before the stone bridge. Nera keeps the warehouse tally on the far bank.",
+    "choice": {
+      "id": "theia.covenant.brenna.freight",
+      "label": "I can take the freight road.",
+      "response": "Follow the signs at the roadside shop. The bridge is the last crossing before the warehouse."
+    }
+  },
+  {
+    "marker": 1801,
+    "name": "Evin Reed",
+    "npc": "theia.covenant.evin",
+    "base_look": "theia.dev.villager",
+    "xz": [
+      3421,
+      4676
+    ],
+    "yaw": 90,
+    "appearance": {
+      "dyes": [
+        [
+          103,
+          77,
+          39
+        ],
+        [
+          144,
+          111,
+          65
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "skin": 6,
+      "hair_colour": 2
+    },
+    "dialogue": "I have the arriving carts listed here. Bring the word to Nera in the freight yard when you cross.",
+    "choice": {
+      "id": "theia.covenant.evin.arrival",
+      "label": "Check the caravan arrivals.",
+      "response": "Two grain carts and one load for the quarry. Nera needs to know that the quarry load was sealed twice."
+    }
+  },
+  {
+    "marker": 1802,
+    "name": "Nera Holt",
+    "npc": "theia.covenant.nera",
+    "base_look": "theia.dev.weapon-merchant",
+    "xz": [
+      3484,
+      4682
+    ],
+    "yaw": 180,
+    "appearance": {
+      "dyes": [
+        [
+          45,
+          74,
+          83
+        ],
+        [
+          171,
+          121,
+          83
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "skin": 5,
+      "hair_colour": 3
+    },
+    "dialogue": "Keep the carts facing the bridge. I need the stock book, docket and tally compared before the next load goes out.",
+    "choice": {
+      "id": "theia.covenant.nera.tally",
+      "label": "Read the warehouse tally.",
+      "response": "The third load is signed out to Greyfall, but the tally shows it never passed the warehouse door."
+    }
+  },
+  {
+    "marker": 1803,
+    "name": "Perrin Vale",
+    "npc": "theia.covenant.perrin",
+    "base_look": "theia.dev.steward",
+    "xz": [
+      3472,
+      4654
+    ],
+    "yaw": 90,
+    "appearance": {
+      "dyes": [
+        [
+          74,
+          36,
+          73
+        ],
+        [
+          174,
+          135,
+          75
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "skin": 3,
+      "hair_colour": 1
+    },
+    "dialogue": "Keep the oldest page flat. The binding is about to go.",
+    "choice": {
+      "id": "theia.covenant.perrin.stock-book",
+      "label": "Compare the stock book.",
+      "response": "The book lists tools for the quarry. Someone added a second destination after the carts were already on the road."
+    }
+  },
+  {
+    "marker": 1804,
+    "name": "Sella Marr",
+    "npc": "theia.covenant.sella",
+    "base_look": "theia.dev.weapon-merchant",
+    "xz": [
+      3541,
+      4692
+    ],
+    "yaw": 180,
+    "appearance": {
+      "dyes": [
+        [
+          80,
+          56,
+          42
+        ],
+        [
+          108,
+          109,
+          112
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "skin": 10,
+      "hair_colour": 3
+    },
+    "dialogue": "Bring your harness here when the clasp loosens. Dust from the quarry wears the pins faster than rain."
+  },
+  {
+    "marker": 1805,
+    "name": "Oda Flint",
+    "npc": "theia.covenant.oda",
+    "base_look": "theia.dev.weapon-merchant",
+    "xz": [
+      3495,
+      4656
+    ],
+    "yaw": 90,
+    "appearance": {
+      "dyes": [
+        [
+          107,
+          58,
+          45
+        ],
+        [
+          163,
+          139,
+          81
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "skin": 0,
+      "hair_colour": 0
+    },
+    "dialogue": "Come in out of the river wind. There is stew on at sundown if the miller gets back with the flour."
+  },
+  {
+    "marker": 1806,
+    "name": "Joss Arden",
+    "npc": "theia.covenant.joss",
+    "base_look": "theia.dev.ranger",
+    "xz": [
+      3580,
+      4718
+    ],
+    "yaw": 180,
+    "appearance": {
+      "dyes": [
+        [
+          86,
+          78,
+          54
+        ],
+        [
+          131,
+          108,
+          60
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "skin": 4,
+      "hair_colour": 1
+    },
+    "dialogue": "The last shift missed the bell. The tally board and the men were due up from the pit before evening.",
+    "choice": {
+      "id": "theia.covenant.joss.quarry",
+      "label": "Ask about the overdue shift.",
+      "response": "Follow the cart ruts to the pit head. Wolves have come down from the spoil heaps."
+    }
+  },
+  {
+    "marker": 1807,
+    "name": "Torren Vale",
+    "npc": "theia.covenant.torren",
+    "base_look": "theia.dev.guide",
+    "xz": [
+      3545,
+      4692
+    ],
+    "yaw": 90,
+    "appearance": {
+      "dyes": [
+        [
+          47,
+          61,
+          72
+        ],
+        [
+          114,
+          82,
+          49
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "skin": 8,
+      "hair_colour": 2
+    },
+    "dialogue": "I keep tools and steel ready for the quarry crews. If you are heading out after dark, check the rivets on your scabbard."
+  },
+  {
+    "marker": 1808,
+    "name": "Greyfall Quarry Watch",
+    "npc": "theia.covenant.quarry-watch",
+    "base_look": "theia.dev.guide",
+    "xz": [
+      3601,
+      4725
+    ],
+    "yaw": 180,
+    "appearance": {
+      "dyes": [
+        [
+          77,
+          57,
+          43
+        ],
+        [
+          100,
+          98,
+          80
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "skin": 6,
+      "hair_colour": 0
+    },
+    "dialogue": "I can see the lower track from here. Two workers made it out. The shift tally is by the loading shed.",
+    "choice": {
+      "id": "theia.covenant.quarry-watch.survivors",
+      "label": "Check on the missing workers.",
+      "response": "The last two are sheltering behind the spoil bank. I will meet them as soon as the track is clear."
+    }
+  },
+  {
+    "marker": 1809,
+    "name": "Mara’s Stoneford Correspondent",
+    "npc": "theia.covenant.correspondent",
+    "base_look": "theia.dev.steward",
+    "xz": [
+      3511,
+      4659
+    ],
+    "yaw": 90,
+    "appearance": {
+      "dyes": [
+        [
+          53,
+          58,
+          92
+        ],
+        [
+          146,
+          98,
+          61
+        ],
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "skin": 3,
+      "hair_colour": 3
+    },
+    "dialogue": "The same load has three paper trails. Find the line that does not fit, then check with Joss up at Greyfall."
+  }
+]

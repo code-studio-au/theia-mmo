@@ -68,6 +68,35 @@ checks bit-identical shared edges before publishing any of its nine tiles.
 The offline verifier scans every tile and both axes of seams using bounded row
 memory; runtime does not scan the whole package at startup.
 
+### Optional surface layers for imported terrain
+
+An imported zone can export `heightfield/surface.manifest.json` alongside the
+height tiles. This schema 1 sidecar binds to the exact heightfield identity and
+records the biome, season and SHA-256 digest of each material weight tile in
+heightfield order. Each `tile_X_Z.surface` stores four bytes per height sample
+for grass, dirt, rock and sand. The remaining weight represents snow. Shared
+edges use the same source normals and paint on both tiles during the bake.
+
+The editor and client share a Bevy material with repeating surface textures
+and triplanar sampling for rock. The client loads its weight tiles with the
+existing visual worker. Gameplay collision and navigation use the original
+heightfield. Existing heightfields without a surface manifest keep their
+previous rendering.
+
+Zone schema 20 can save the named cartography mask and per-region biome
+overrides. The bake samples the same XZ projection as the map, preserving
+the published names and boundary orientation. It blends local material weights
+and texture palettes across an adjustable band in metres. Regional sidecar
+schema 2 appends a second RGBA layer to each tile. Its RGB channels hold the
+Meadow, Desert and Alpine shares. Alpha is reserved and zero. The season is
+chosen in the draft and baked into the exported world.
+
+Schema 3 adds the digest of the optional `heightfield/grass.glb` model. It
+preserves the existing weight tile layouts. The client validates the model
+with the surface sidecar, then shares one Bevy mesh and material among nearby
+tufts. Placement uses the same terrain triangles and grass weights as the
+editor preview. Visual grass has no collision and casts no shadows.
+
 World wire/Quinn ALPN is now **12**. The reliable welcome is **77 bytes**: the
 previous identity/origin fields plus one strict 0/1 terrain-stream frame-policy
 byte. Large-world validation is explicit rather than inferred from one hard-coded

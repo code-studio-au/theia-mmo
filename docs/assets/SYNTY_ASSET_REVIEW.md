@@ -309,3 +309,47 @@ Images: `build/starter-valley-village-{overview,closeup}-final.png`; logs:
 strict workspace/all-target Clippy pass. This remains a scenery blockout; the
 mountain boundary, cottage access and set dressing can be refined during gameplay
 iteration, and no native Windows/display interaction was performed.
+# Biome editor scenery
+
+The expanded local catalogue includes 79 placeable models from the Synty
+Farm, Fantasy Kingdom, Arid Desert and Enchanted Forest packs. It preserves
+the previous village model IDs and collision bindings. The additional assets
+include flowers, orchard trees, pines, ferns, rocks, farm props and three grass
+tufts. The exported automatic grass cover uses `synty.kingdom.grass-tuft-02`.
+Twelve Kingdom rock, chunk and cliff assets have checked static mesh collision.
+The smaller vegetation and path-rock placements are decorative. The Farm and
+Kingdom additions use verified atlas pixels on matte PBR materials. Source
+normal maps, metallic effects and shader animation are outside that adaptation.
+
+The editor wrapper prefers `build/biome-scenery-v3/catalog.json` when
+present. Rebuild the catalogue with the local Blender Python environment and
+the previously qualified forest batch and hut prototypes.
+
+```sh
+build/blender-tools/bin/python tools/prepare_biome_scenery.py \
+  "/path/to/Synty Models/Biomes" build/synty-forest-static-batch-v2 \
+  build/biome-scenery-v3 --work build/biome-scenery-source-v3 \
+  --prototype build/kingdom-hut01-v2 --prototype build/kingdom-hut02-v2
+```
+
+The recipe stores source paths and stable model IDs in
+`content/scenery/biomes.selection.json`. The Unity inputs, extracted data,
+GLBs and material images remain local.
+
+## Wildlife models
+
+The rabbit and fox use the separately owned Polyperfect Low Poly Animated
+Animals Unity package. Use the same Blender Python environment to stage the
+two GLBs next to the biome scenery catalogue.
+
+```sh
+build/blender-tools/bin/python tools/prepare_wildlife.py \
+  '/path/to/Low Poly Animated Animals v3.15.unitypackage' \
+  build/biome-scenery-v3/wildlife
+```
+
+The converter extracts the two FBX models, material definitions and referenced
+palettes. It verifies the exported skeletons, clip durations and exact palette
+pixels. The fox uses its named Idle, Walk and Run clips. The rabbit uses the
+FBX Preview take for movement and a held frame while idle. The client poses
+the body on its side for a death. The Unity package and converted GLBs stay local.

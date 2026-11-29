@@ -6,6 +6,8 @@ use crate::{
     procedural,
     terrain::{Terrain, sha256},
 };
+use avian3d::prelude::SimpleCollider;
+use bevy::prelude::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, sync::Arc};
 use theia_core::coordinates::{ChunkId, GlobalPosition, LocalFrame};
@@ -38,16 +40,36 @@ pub struct ImportedGround {
 pub struct Contact {
     pub npc: String,
     pub feet: [f64; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<theia_core::npc::Settings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaw_degrees: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escort_destination: Option<u64>,
 }
 impl Contact {
-    pub fn validate(&self, origin: GlobalPosition, terrain: &StaticScene) -> Result<()> {
+    fn validate_metadata(&self) -> Result<GlobalPosition> {
         if theia_core::content::ContentId::new(&self.npc).is_none() {
             return Err("Authored contact needs a valid NPC catalog ID".into());
+        }
+        let assist = self.settings.and_then(|s| s.assist);
+        if assist.is_some_and(|a| !a.valid())
+            || assist.is_some() != self.escort_destination.is_some()
+            || self.escort_destination == Some(0)
+            || self
+                .yaw_degrees
+                .is_some_and(|yaw| !yaw.is_finite() || yaw.abs() > 360000.)
+        {
+            return Err("Invalid authored NPC assistance or yaw".into());
         }
         let position = GlobalPosition::new(self.feet).ok_or("Invalid authored contact feet")?;
         if procedural::owner(position).is_none() {
             return Err("Authored contact leaves the supported world".into());
         }
+        Ok(position)
+    }
+    pub fn validate(&self, origin: GlobalPosition, terrain: &StaticScene) -> Result<()> {
+        let position = self.validate_metadata()?;
         let local = LocalFrame::new(origin)
             .to_local(position)
             .ok_or("Contact outside local frame")?;
@@ -170,16 +192,20 @@ impl Store {
                 Ok(Arc::new(store))
             })
             .transpose()?;
+        if terrain.regional && imported.is_none() {
+            return Err("Regional static content requires imported ground".into());
+        }
         let terrain = if imported.is_some() {
             terrain
         } else {
             terrain.into_world()
         };
-        if let Some(contact) = &anchor.contact {
-            contact.validate(origin, &terrain.physics)?;
-        }
-        for contact in &anchor.contacts {
-            contact.validate(origin, &terrain.physics)?;
+        for contact in anchor.contact.iter().chain(&anchor.contacts) {
+            if imported.is_some() {
+                contact.validate_metadata()?;
+            } else {
+                contact.validate(origin, &terrain.physics)?;
+            }
         }
         let result = Self {
             terrain,
@@ -226,6 +252,9 @@ impl Store {
         self.particles
             .as_ref()
             .map(|(catalog, root)| (catalog, root.as_path()))
+    }
+    pub fn contacts(&self) -> impl Iterator<Item = &Contact> {
+        self.contact.iter().chain(&self.contacts)
     }
     pub fn contact_placement(
         &self,
@@ -332,16 +361,20 @@ impl Store {
                 offset[i * 2] + bounds[1][i] >= -128. && offset[i * 2] + bounds[0][i] <= 256.
             }) {
                 let mut colliders = patch.scene.colliders.clone();
-                colliders.extend(
-                    self.terrain
-                        .object_colliders()
-                        .iter()
-                        .cloned()
-                        .map(|mut c| {
-                            c.center += bevy::prelude::Vec3::from_array(offset);
-                            c
-                        }),
-                );
+                colliders.extend(self.terrain.object_colliders().iter().filter_map(|object| {
+                    let centre = object.center + Vec3::from_array(offset);
+                    let bounds = object.shape.aabb(centre, Quat::IDENTITY, 0.);
+                    if bounds.max.x < -128.
+                        || bounds.min.x > 256.
+                        || bounds.max.z < -128.
+                        || bounds.min.z > 256.
+                    {
+                        return None;
+                    }
+                    let mut collider = object.clone();
+                    collider.center = centre;
+                    Some(collider)
+                }));
                 patch.scene = StaticScene::new(colliders);
             }
             return Ok(patch);
@@ -567,6 +600,9 @@ mod tests {
             .map(|(i, p)| Contact {
                 npc: p.npc().as_str().into(),
                 feet: [8192. + i as f64, 0.03, 8192.],
+                settings: None,
+                yaw_degrees: None,
+                escort_destination: None,
             })
             .collect();
         let publish = |a: &Anchor| {
@@ -642,6 +678,9 @@ mod tests {
         anchor.contact = Some(Contact {
             npc: profile.profile().npc().as_str().into(),
             feet: [8192., 0.03, 8192.],
+            settings: None,
+            yaw_degrees: None,
+            escort_destination: None,
         });
         let publish = |anchor: &Anchor| {
             std::fs::write(

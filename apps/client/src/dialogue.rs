@@ -16,6 +16,8 @@ use std::sync::Arc;
 use theia_network::dialogue::{Action, Profile, Rejection};
 #[derive(Resource)]
 pub(crate) struct Config(pub(crate) Arc<Profile>);
+#[derive(Resource)]
+struct Looks(Vec<theia_network::authored_world::Contact>);
 #[derive(Resource, Default, serde::Serialize)]
 pub(crate) struct Ui {
     pub open: bool,
@@ -87,8 +89,13 @@ fn activate(
 }
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct InputControls;
-pub(crate) fn install(app: &mut App, profile: Arc<Profile>) {
+pub(crate) fn install(
+    app: &mut App,
+    profile: Arc<Profile>,
+    looks: Vec<theia_network::authored_world::Contact>,
+) {
     app.insert_resource(Config(profile))
+        .insert_resource(Looks(looks))
         .init_resource::<Ui>()
         .init_resource::<Pending>()
         .add_observer(activate)
@@ -98,7 +105,13 @@ pub(crate) fn install(app: &mut App, profile: Arc<Profile>) {
         )
         .add_systems(
             Update,
-            (controls.in_set(InputControls), present, scroll)
+            (
+                controls.in_set(InputControls),
+                present,
+                crate::npc_model::sync,
+                show_models,
+                scroll,
+            )
                 .chain()
                 .after(crate::network::present),
         );
@@ -141,19 +154,36 @@ fn setup(
     mut commands: Commands,
     pawns: Res<PawnAssets>,
     config: Res<Config>,
+    looks: Res<Looks>,
     journal: Option<Res<crate::quest_journal::Definitions>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     skin: Option<Res<crate::fantasy_ui::Skin>>,
 ) {
     for contact in config.0.contacts() {
+        let id = contact.npc().as_str();
+        let authored = looks.0.iter().find(|c| c.npc == id);
+        let appearance = theia_core::npc::appearance(Some(id), authored.and_then(|c| c.settings));
+        let yaw = authored.and_then(|c| c.yaw_degrees).unwrap_or_default();
+        let mut model = crate::npc_model::Model::new(
+            appearance,
+            Transform::from_xyz(0., -theia_network::world::PAWN_Y, 0.),
+        );
+        model.armed = id == "theia.dev.ranger"
+            || authored
+                .and_then(|c| c.settings)
+                .and_then(|s| s.assist)
+                .is_some();
         commands.spawn((
             GuideVisual,
             ContactDefinition(contact.npc().clone()),
             ContactKey::default(),
             motion::Motion::default(),
+            model,
             Mesh3d(pawns.mesh.clone()),
             MeshMaterial3d(materials.add(Color::srgb(0.1, 0.65, 0.72))),
-            Transform::default(),
+            Transform::from_rotation(Quat::from_rotation_y(
+                yaw.to_radians() as f32 + std::f32::consts::PI,
+            )),
             Visibility::Hidden,
         ));
     }
@@ -259,6 +289,31 @@ fn setup(
                     .with_child(text("Close [Esc]", 16.));
             });
         });
+}
+
+type GuideFallback = (With<GuideVisual>, With<Mesh3d>);
+
+fn show_models(
+    mut commands: Commands,
+    ready: Query<(Entity, &crate::npc_model::Model), GuideFallback>,
+) {
+    for (entity, model) in &ready {
+        if model.ready {
+            commands
+                .entity(entity)
+                .remove::<(Mesh3d, MeshMaterial3d<StandardMaterial>)>();
+        }
+    }
+}
+
+pub(crate) fn model_evidence(world: &mut World) -> serde_json::Value {
+    let mut contacts = world.query::<(&ContactDefinition, &Visibility, &crate::npc_model::Model)>();
+    let data: Vec<_> = contacts.iter(world).map(|(definition, visibility, model)| {
+        serde_json::json!({"npc":definition.0.as_str(),"visible":*visibility!=Visibility::Hidden,"ready":model.ready,
+            "appearance":model.appearance,"armed":model.armed,"gait":format!("{:?}",model.gait),
+            "action":model.action.map(|cue|format!("{:?}",cue.action))})
+    }).collect();
+    serde_json::json!(data)
 }
 #[allow(clippy::too_many_arguments)]
 fn controls(
@@ -395,6 +450,7 @@ type Visual<'a> = (
     Option<&'a ContactDefinition>,
     Option<&'a mut ContactKey>,
     Option<&'a mut motion::Motion>,
+    Option<&'a mut crate::npc_model::Model>,
 );
 type VisualFilter = Or<(With<GuideVisual>, With<Panel>)>;
 type ButtonView<'a> = (
@@ -453,7 +509,9 @@ fn present(
                 .is_some_and(|report| report.chunks.contains(&[id.x, id.z]))
         })
     });
-    for (mut visibility, is_guide, is_panel, transform, definition, key, motion) in &mut visuals {
+    for (mut visibility, is_guide, is_panel, transform, definition, key, motion, model) in
+        &mut visuals
+    {
         if is_panel.is_some() {
             *visibility = if ui.open {
                 Visibility::Inherited
@@ -490,10 +548,43 @@ fn present(
                 .snapshot
                 .as_ref()
                 .map_or(1. / 30., |s| 1. / s.tick_hz as f32);
-            let position = motion
-                .and_then(|mut motion| motion.sample(contact, time.delta_secs(), tick_seconds));
+            let (position, velocity) = motion.map_or((None, Vec2::ZERO), |mut motion| {
+                let position = motion.sample(contact, time.delta_secs(), tick_seconds);
+                let velocity = motion.velocity(position, time.delta_secs());
+                (position, velocity)
+            });
             if let Some(local) = position.and_then(|position| frame.render.to_local(position)) {
-                transform.unwrap().translation = Vec3::from_array(local.metres());
+                let mut transform = transform.unwrap();
+                transform.translation = Vec3::from_array(local.metres());
+                if let Some(mut model) = model {
+                    let cue = contact.and_then(|guide| {
+                        state
+                            .guide
+                            .as_ref()?
+                            .contacts
+                            .iter()
+                            .find(|c| c.guide.key == guide.key)?
+                            .cue
+                    });
+                    model.action = cue;
+                    let speed = velocity.length();
+                    model.gait = if speed > 4. {
+                        crate::npc_model::Gait::Run
+                    } else if speed > 0.15 {
+                        crate::npc_model::Gait::Walk
+                    } else {
+                        crate::npc_model::Gait::Idle
+                    };
+                    if let Some(cue) = cue {
+                        let [x, z] = theia_core::facing::Facing::from_units(cue.facing).forward();
+                        transform.rotation = Quat::from_rotation_y(x.atan2(z) as f32);
+                    } else if speed > 0.15 {
+                        let facing = Quat::from_rotation_y(velocity.x.atan2(velocity.y));
+                        transform.rotation = transform
+                            .rotation
+                            .slerp(facing, (time.delta_secs() * 18.).min(1.));
+                    }
+                }
                 *visibility = Visibility::Inherited;
                 ui.visible_guide_frames += 1;
             } else {

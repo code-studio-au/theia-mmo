@@ -328,11 +328,25 @@ impl World {
             if self.population.is_none()
                 || combat.pve.is_some()
                 || combat.creatures.is_empty()
-                || combat.creatures.len() > crate::targeting::MAX_TARGETS
-                || combat.creatures.iter().any(|creature| {
-                    creature.maximum != combat.creatures[0].maximum
-                        || self.creature_definition(creature.key) != Some(binding.definition())
-                })
+                || combat.creatures.len() > crate::targeting::MAX_POPULATION
+                || combat
+                    .creatures
+                    .iter()
+                    .filter(|c| self.creature_kind(c.key).wildlife_id().is_none())
+                    .any(|creature| {
+                        creature.maximum
+                            != self.creature_kind(creature.key).maximum_health().unwrap_or(
+                                combat
+                                    .creatures
+                                    .iter()
+                                    .find(|c| {
+                                        self.creature_kind(c.key)
+                                            == crate::targeting::Kind::Creature
+                                    })
+                                    .map_or(super::DEVELOPMENT_HEALTH, |c| c.maximum),
+                            )
+                            || self.creature_definition(creature.key) != Some(binding.definition())
+                    })
             {
                 return Err(
                     "Physical damage requires a checked homogeneous passive population".into(),
@@ -354,7 +368,11 @@ impl World {
                     .as_ref()
                     .ok_or("Physical damage requires player vitals")?
                     .maximum_health(),
-                creature_maximum_health: combat.creatures[0].maximum,
+                creature_maximum_health: combat
+                    .creatures
+                    .iter()
+                    .find(|c| self.creature_kind(c.key) == crate::targeting::Kind::Creature)
+                    .map_or(super::DEVELOPMENT_HEALTH, |c| c.maximum),
             },
         )?;
         let mana = profile
@@ -364,7 +382,9 @@ impl World {
         let runtime = Runtime::new(profile)?;
         let combat = self.combat.as_mut().unwrap();
         for creature in &mut combat.creatures {
-            creature.mana = mana;
+            if self.targets[&creature.key.entity.value()].kind == crate::targeting::Kind::Creature {
+                creature.mana = mana;
+            }
         }
         combat.physical = Some(runtime);
         Ok(())
@@ -398,6 +418,7 @@ impl Authority {
             && self.physical.as_ref().is_some_and(|physical| {
                 world.creature_definition(target).is_some_and(|definition| {
                     definition.id() == physical.profile.creature_definition()
+                        || world.creature_kind(target).wildlife_id().is_some()
                 })
             })
     }

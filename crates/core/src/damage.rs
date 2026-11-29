@@ -96,7 +96,7 @@ impl Amount {
     pub fn fixed(value: u32) -> Result<Self, &'static str> {
         Self::checked(u64::from(value), 1)
     }
-    fn scale_bp(self, basis_points: u32) -> Result<Self, &'static str> {
+    pub fn scale_bp(self, basis_points: u32) -> Result<Self, &'static str> {
         Self::ratio(
             u128::from(self.numerator) * u128::from(basis_points),
             u128::from(self.denominator) * u128::from(BASIS_POINTS),

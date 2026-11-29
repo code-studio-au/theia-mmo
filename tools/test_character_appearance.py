@@ -39,5 +39,42 @@ class Appearance(unittest.TestCase):
                         select_character(account, root, lambda: False)
                     self.assertEqual(calls, [])
 
+
+class FullCatalogue(unittest.TestCase):
+    def test_all_parts_are_reachable_and_all_fields_validate(self):
+        from character_appearance import CATALOGUE_FIELDS, FULL_COUNTS, default_values, selected_parts
+        seen = set()
+        for body in range(2):
+            for field, definition in enumerate(CATALOGUE_FIELDS):
+                for value in range(len(definition['parts'][body])):
+                    values = default_values(body)
+                    values[field] = value
+                    appearance = dict(schema=2, **dict(zip(FIELDS, values[:7])), parts=values[7:])
+                    self.assertEqual(validate(appearance), appearance)
+                    seen.update(selected_parts(values))
+            for i,count in enumerate(FULL_COUNTS):
+                values=default_values(body); values[i]=count
+                with self.assertRaises(ValueError):
+                    validate(dict(schema=2, **dict(zip(FIELDS,values[:7])),parts=values[7:]))
+        self.assertEqual(len(seen),720)
+
+    def test_custom_dyes_are_bounded_and_preserve_legacy_schemas(self):
+        from character_appearance import default_values
+        values=default_values()
+        appearance=dict(schema=3, **dict(zip(FIELDS,values[:7])),parts=values[7:],dyes=[[0,255,123],None,[255,0,255],None,None,None,[0,0,0]])
+        self.assertEqual(validate(appearance),appearance)
+        for bad in (None, [], [None]*8, [[True,0,0]]+[None]*6, [[-1,0,0]]+[None]*6, [[256,0,0]]+[None]*6, [[1,2]]+[None]*6, [[1.5,0,0]]+[None]*6):
+            with self.assertRaises(ValueError):validate(dict(appearance,dyes=bad))
+        with self.assertRaises(ValueError):validate({k:v for k,v in appearance.items() if k!='dyes'})
+        with self.assertRaises(ValueError):validate(dict(appearance,schema=2))
+
+    def test_v2_requires_complete_bounded_parts_and_rejects_paths(self):
+        from character_appearance import default_values
+        values=default_values()
+        appearance=dict(schema=2, **dict(zip(FIELDS,values[:7])),parts=values[7:])
+        for parts in (None, [], values[7:]+[0], [255]*22, [True]*22):
+            with self.assertRaises(ValueError): validate(dict(appearance,parts=parts))
+        with self.assertRaises(ValueError): validate(dict(appearance,mesh='../mesh.glb'))
+
 if __name__ == '__main__':
     unittest.main()

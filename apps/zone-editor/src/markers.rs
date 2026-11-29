@@ -14,6 +14,10 @@ pub(super) struct Scene {
     cache: BTreeMap<u64, [Entity; 3]>,
     signature: Option<(u64, Option<u64>, bool)>,
 }
+
+pub(super) fn badge(world: &World, id: u64) -> Option<Entity> {
+    world.get_resource::<Scene>()?.cache.get(&id).map(|e| e[1])
+}
 pub(super) fn actions() -> [(Action, &'static str); 12] {
     [
         (Action::SelectMarker, "Select marker [Esc]"),
@@ -266,6 +270,7 @@ pub(super) fn pointer(
                 yaw_degrees: 0.,
                 radius_metres: if kind == MarkerKind::Npc { 1. } else { 4. },
                 definition: None,
+                npc: None,
             },
         }]);
         if session.editor.zone().markers.iter().any(|m| m.id == id) {

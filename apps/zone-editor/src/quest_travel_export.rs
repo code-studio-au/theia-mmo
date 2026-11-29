@@ -59,8 +59,19 @@ fn bindings(zone: &Zone, bytes: &[u8]) -> Result<Vec<Binding>, String> {
 }
 
 /// Cheap reference checks before any package directory or navigation is written.
+#[cfg(test)]
 pub(super) fn validate_bindings(zone: &Zone, bytes: &[u8]) -> Result<(), String> {
     bindings(zone, bytes).map(|_| ())
+}
+
+pub(super) fn destinations(
+    zone: &Zone,
+    bytes: &[u8],
+) -> Result<std::collections::BTreeMap<ContentId, u64>, String> {
+    Ok(bindings(zone, bytes)?
+        .into_iter()
+        .map(|b| (b.npc, b.policy.destination))
+        .collect())
 }
 
 #[derive(serde::Serialize)]
@@ -122,6 +133,7 @@ mod tests {
                     yaw_degrees: 0.,
                     radius_metres: 1.,
                     definition: Some("theia.dev.ranger".into()),
+                    npc: None,
                 },
                 Marker {
                     id: 1202,
@@ -131,6 +143,7 @@ mod tests {
                     yaw_degrees: 0.,
                     radius_metres: 1.,
                     definition: None,
+                    npc: None,
                 },
             ],
             ..Default::default()

@@ -19,6 +19,7 @@ pub(crate) struct Scene {
     store: Arc<Store>,
     asset: Option<Handle<Gltf>>,
     root: Option<Entity>,
+    empty_visual: bool,
     cpu_ready: bool,
     gpu_clear_frames: u32,
     waiting_since: Option<Instant>,
@@ -74,6 +75,7 @@ pub(crate) fn install(app: &mut App, store: Arc<Store>) {
         store,
         asset: None,
         root: None,
+        empty_visual: false,
         cpu_ready: false,
         gpu_clear_frames: 0,
         waiting_since: Some(Instant::now()),
@@ -126,6 +128,10 @@ fn prepare(world: &mut World, scene: &mut Scene) -> Result<(), String> {
         scene.cpu_ready = false;
         return Ok(());
     }
+    if scene.empty_visual {
+        scene.cpu_ready = true;
+        return Ok(());
+    }
     if scene.root.is_none() {
         let gltf = world
             .resource::<Assets<Gltf>>()
@@ -133,6 +139,13 @@ fn prepare(world: &mut World, scene: &mut Scene) -> Result<(), String> {
             .ok_or("Missing loaded GLB")?;
         if !gltf.skins.is_empty() || !gltf.animations.is_empty() {
             return Err("Authored world must be static".into());
+        }
+        if scene.has_streamed_ground() && gltf.meshes.is_empty() {
+            // Imported terrain may be exported before any scenery is placed.
+            // Its ground still needs the independent streamed-terrain readiness.
+            scene.empty_visual = true;
+            scene.cpu_ready = true;
+            return Ok(());
         }
         let handle = gltf
             .default_scene
@@ -270,6 +283,7 @@ fn observe(
         return;
     };
     let cpu_ready = scene.cpu_ready;
+    let empty_visual = scene.empty_visual;
     let entries: Vec<_> = main
         .query_filtered::<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>), With<AuthoredMesh>>(
         )
@@ -282,7 +296,8 @@ fn observe(
             )
         })
         .collect();
-    let assets_ready = !entries.is_empty()
+    let has_meshes_or_empty_visual = !entries.is_empty() || empty_visual;
+    let assets_ready = has_meshes_or_empty_visual
         && entries.iter().all(|(_, mesh, material)| {
             meshes.get(*mesh).is_some() && materials.get(material.untyped()).is_some()
         });
@@ -294,7 +309,7 @@ fn observe(
                 .filter_map(move |(entity, _, _)| view.get(entity))
         })
         .collect();
-    let pipelines_ready = !entries.is_empty()
+    let pipelines_ready = has_meshes_or_empty_visual
         && entries
             .iter()
             .all(|(entity, _, _)| specialized.values().any(|view| view.contains_key(entity)))

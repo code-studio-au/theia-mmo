@@ -18,7 +18,7 @@ from unity_draw_bindings import select_draw
 from unity_model_ids import identity, bound_candidates
 from unity_fbx_static import require_identity_geometry
 from unity_triplanar import material as triplanar_material,ROLES
-from unity_materials import standard_material, standard_sampler_glb, glass_material
+from unity_materials import standard_material, standard_sampler_glb, glass_material, scenery_albedo
 
 
 def only(rr, kind):
@@ -28,10 +28,12 @@ def only(rr, kind):
     return values[0]
 
 
-def preview(source, prefab, output, base_color_preview, standard=False, *, plan_path=None, instance=None, renderer=None, triplanar_shader_source=None, triplanar_texture_reference=None, glass=False, normal_map=False, sampler_reference=None):
+def preview(source, prefab, output, base_color_preview, standard=False, *, plan_path=None, instance=None, renderer=None, triplanar_shader_source=None, triplanar_texture_reference=None, glass=False, normal_map=False, sampler_reference=None, scenery=False):
     if glass and (not standard or plan_path is None or triplanar_shader_source is not None):raise ValueError('Glass requires an explicit canonical Standard adaptation')
     if triplanar_shader_source is not None and (not standard or plan_path is None):raise ValueError('Triplanar requires an explicit canonical Standard rendering adapter')
-    if base_color_preview == standard:
+    if scenery and (glass or normal_map or triplanar_shader_source):
+        raise ValueError('Scenery albedo uses a single matte material')
+    if sum((base_color_preview, standard, scenery)) != 1:
         raise ValueError('Select exactly one explicit material adaptation')
     if normal_map and (not standard or glass or triplanar_shader_source is not None):
         raise ValueError('Standard normal adaptation requires its own explicit material profile')
@@ -80,7 +82,10 @@ def preview(source, prefab, output, base_color_preview, standard=False, *, plan_
         raise ValueError('Preview currently requires one repeated material binding')
     material_name = sources.by_guid[mats[0]['guid']]
     material_fields = only(records(sources.checked(material_name)), 21);sources.metadata(material_name)
-    if standard:
+    if scenery:
+        material_plan = scenery_albedo(material_fields)
+        base_ref = material_plan['base_color']
+    elif standard:
         if triplanar_shader_source is not None:
             if scene_binding is None:raise ValueError('Triplanar needs a canonical source draw')
             shaders=Sources(triplanar_shader_source)
@@ -107,7 +112,7 @@ def preview(source, prefab, output, base_color_preview, standard=False, *, plan_
         if normal_map:
             from unity_standard_normal import sampler
             sampler(sources, name, normal_reference)
-        else:
+        elif not scenery:
             settings = meta['textureSettings']
             if settings['wrapU'] != 0 or settings['wrapV'] != 0 or settings['filterMode'] != 1 or (standard and (settings.get('aniso',1) != 1 or settings.get('mipBias',0) != 0)):
                 raise ValueError('Unexpected source texture sampler')
@@ -142,7 +147,7 @@ def preview(source, prefab, output, base_color_preview, standard=False, *, plan_
         if obj != mesh:bpy.data.objects.remove(obj,do_unlink=True)
     mesh.name = go['m_Name']
     material = bpy.data.materials.new(material_fields['m_Name']+'AdaptedPBR');material.use_nodes=True
-    if standard:material.use_backface_culling=True
+    if standard or scenery:material.use_backface_culling=True
     shader = next(n for n in material.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
     shader.inputs['Roughness'].default_value=material_plan['roughness']
     shader.inputs['Metallic'].default_value=material_plan['metallic']
@@ -176,7 +181,7 @@ def preview(source, prefab, output, base_color_preview, standard=False, *, plan_
         bpy.ops.export_scene.gltf(filepath=str(output/'preview.glb'),export_format='GLB',
             export_yup=True,export_animations=False,export_skins=False,export_lights=False,
             export_cameras=False,export_vertex_color='NONE',export_materials='EXPORT',export_tangents=normal_map or triplanar_shader_source is not None)
-        if standard and not glass:standard_sampler_glb(output/'preview.glb')
+        if (standard or scenery) and not glass:standard_sampler_glb(output/'preview.glb')
         normal_name = None
         if normal_map:
             from unity_standard_normal import bake_normal, pack_normal
@@ -227,7 +232,7 @@ def preview(source, prefab, output, base_color_preview, standard=False, *, plan_
                   'source_vertices':len(mesh.data.vertices),'source_triangles':len(mesh.data.loop_triangles),
                   'blender':bpy.app.version_string,
                   'legacy_axis_adaptation': ('explicit file-axis/unit conversion for importer v21; no additional Unity axis bake, independent geometry verification required' if legacy_axes else None),
-                  'material_approximation':({'scope':material_plan['scope']} if standard else {'roughness':.8,'metallic':0,'omitted':'normal, metallic/smoothness, emission, shader-specific effects'}),
+                  'material_approximation':({'scope':material_plan['scope']} if standard or scenery else {'roughness':.8,'metallic':0,'omitted':'normal, metallic/smoothness, emission, shader-specific effects'}),
                   'full_scene_export':False,'game_adoption':False}
         (output/'conversion.json').write_text(json.dumps(result,indent=2)+'\n')
         return result
@@ -242,6 +247,7 @@ if __name__=='__main__':
     adaptation=parser.add_mutually_exclusive_group(required=True)
     adaptation.add_argument('--base-color-preview',action='store_true')
     adaptation.add_argument('--standard-material',action='store_true')
+    adaptation.add_argument('--scenery-albedo',action='store_true')
     parser.add_argument('--standard-normal',action='store_true',help='Explicit active Standard normal-map adaptation')
     parser.add_argument('--texture-reference',type=Path,help='Actual Unity effective sampler collector project')
     parser.add_argument('--draw-plan',type=Path);parser.add_argument('--instance',type=int);parser.add_argument('--renderer',type=int)
@@ -250,4 +256,4 @@ if __name__=='__main__':
     parser.add_argument('--glass-blend',action='store_true',help='Explicit portable approximation of untextured source glass')
     args=parser.parse_args()
     if any(v is not None for v in [args.draw_plan,args.instance,args.renderer]) and any(v is None for v in [args.draw_plan,args.instance,args.renderer]):parser.error('Supply draw plan, instance and renderer together')
-    print(json.dumps(preview(args.source,args.prefab,args.output,args.base_color_preview,args.standard_material,plan_path=args.draw_plan,instance=args.instance,renderer=args.renderer,triplanar_shader_source=args.triplanar_shader_source,triplanar_texture_reference=args.triplanar_texture_reference,glass=args.glass_blend,normal_map=args.standard_normal,sampler_reference=args.texture_reference),indent=2))
+    print(json.dumps(preview(args.source,args.prefab,args.output,args.base_color_preview,args.standard_material,plan_path=args.draw_plan,instance=args.instance,renderer=args.renderer,triplanar_shader_source=args.triplanar_shader_source,triplanar_texture_reference=args.triplanar_texture_reference,glass=args.glass_blend,normal_map=args.standard_normal,sampler_reference=args.texture_reference,scenery=args.scenery_albedo),indent=2))

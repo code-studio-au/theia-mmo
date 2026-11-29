@@ -15,6 +15,7 @@ fn npc_reference_field_renders_aligned_inside_its_frame() {
             yaw_degrees: 0.,
             radius_metres: 1.,
             definition: Some("theia.dev.guide".into()),
+            npc: None,
         }],
         ..default()
     };

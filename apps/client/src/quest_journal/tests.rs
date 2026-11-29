@@ -397,10 +397,12 @@ fn overlapping_contacts_offer_only_their_own_acceptance_and_turn_in() {
         theia_network::dialogue::ContactPresence {
             npc: id("theia.dev.guide"),
             guide: a,
+            cue: None,
         },
         theia_network::dialogue::ContactPresence {
             npc: id("theia.dev.steward"),
             guide: b,
+            cue: None,
         },
     ];
     assert!(action(&profile, &state, quest, 1).is_some());

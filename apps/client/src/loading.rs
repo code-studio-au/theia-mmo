@@ -22,10 +22,16 @@ struct Checks {
     characters: bool,
     renderer: bool,
     authority: bool,
+    portrait: bool,
 }
 impl Checks {
     fn complete(self) -> bool {
-        self.connection && self.world && self.characters && self.renderer && self.authority
+        self.connection
+            && self.world
+            && self.characters
+            && self.renderer
+            && self.authority
+            && self.portrait
     }
     fn label(self) -> &'static str {
         if !self.connection {
@@ -36,6 +42,8 @@ impl Checks {
             "Preparing characters..."
         } else if !self.authority {
             "Synchronizing with the world..."
+        } else if !self.portrait {
+            "Preparing your portrait..."
         } else {
             "Preparing the view..."
         }
@@ -103,7 +111,7 @@ impl State {
     fn label(&self) -> &str {
         self.failure.unwrap_or_else(|| self.checks.label())
     }
-    /// Six equally weighted readiness milestones, not bytes or elapsed time.
+    /// Seven equally weighted readiness milestones, not bytes or elapsed time.
     /// Count the completed prefix so work finished out of order cannot make an
     /// unconnected client appear nearly ready. Retractions reduce the progress.
     fn progress_percent(&self) -> u32 {
@@ -113,9 +121,10 @@ impl State {
             self.checks.characters,
             self.checks.authority,
             self.checks.renderer,
+            self.checks.portrait,
             self.settled_frames >= 3 && self.phase != Phase::Failed,
         ];
-        (stages.into_iter().take_while(|ready| *ready).count() as u32 * 100) / 6
+        (stages.into_iter().take_while(|ready| *ready).count() as u32 * 100) / 7
     }
 }
 
@@ -265,6 +274,7 @@ pub(crate) fn observe(world: &mut World) {
             && (!world.contains_resource::<crate::dialogue::Config>() || remote.guide.is_some()),
         renderer: pipelines.ready() && window_visible,
         authority: authority_ready(&remote, network.prediction.is_some()),
+        portrait: crate::player_portrait::entry_ready(world),
     };
     let error = if remote.error.is_some() {
         Some("The connection to the world was lost.")

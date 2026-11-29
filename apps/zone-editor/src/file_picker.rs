@@ -12,6 +12,7 @@ pub(super) enum Mode {
     Open,
     Gameplay,
     Creature,
+    Regions,
     SaveAs,
 }
 impl Mode {
@@ -19,6 +20,7 @@ impl Mode {
         match self {
             Self::Gameplay => "Choose a gameplay manifest",
             Self::Creature => "Choose a creature definition",
+            Self::Regions => "Choose cartography overview.json",
             _ => "Choose a zone file",
         }
     }
@@ -316,7 +318,10 @@ pub(super) fn keyboard(
         || (ctrl && shift && keys.just_pressed(KeyCode::KeyS));
     let gameplay = std::mem::take(&mut requests.gameplay_open);
     let creature = std::mem::take(&mut requests.creature_open);
-    let mode = if creature {
+    let regions = std::mem::take(&mut session.regions_open_requested);
+    let mode = if regions {
+        Some(Mode::Regions)
+    } else if creature {
         Some(Mode::Creature)
     } else if gameplay {
         Some(Mode::Gameplay)
@@ -400,6 +405,7 @@ pub(super) fn keyboard(
         Mode::SaveAs => "Choose a new zone filename",
         Mode::Gameplay => "Choose a gameplay manifest; quest data is loaded read-only",
         Mode::Creature => "Choose a creature definition; assign it to a spawn group after loading",
+        Mode::Regions => "Choose a zone overview with a matching regions.png",
     }
     .into();
     session.file_dialog = Some(draft);
@@ -419,6 +425,17 @@ fn submit(draft: &mut Draft, session: &mut Session, view: &mut View) -> Result<b
         return Err("Save As needs a filename, not a directory".into());
     }
     match draft.mode {
+        Mode::Regions => {
+            let regions = terrain_regions::load(&path)?;
+            let revision = session.editor.revision();
+            session.edit(vec![Edit::SetTerrainRegions {
+                regions: Some(regions),
+            }]);
+            if session.editor.revision() == revision {
+                return Err(session.status.clone());
+            }
+            session.region_index = 0;
+        }
         Mode::Creature => {
             let context = crate::spawn_groups::Context::load(&path)?;
             session.status = format!("Loaded creature definition {}", context.path.display());
@@ -619,6 +636,8 @@ pub(super) fn finish(
                     "Load creature definition"
                 } else if draft.mode == Mode::Gameplay {
                     "Load gameplay"
+                } else if draft.mode == Mode::Regions {
+                    "Load region map"
                 } else if draft.mode == Mode::Open {
                     "Open zone"
                 } else {
@@ -637,6 +656,8 @@ pub(super) fn finish(
                 "Load creature definition"
             } else if draft.mode == Mode::Gameplay {
                 "Load gameplay"
+            } else if draft.mode == Mode::Regions {
+                "Load region map"
             } else if draft.mode == Mode::Open {
                 "Open zone"
             } else {

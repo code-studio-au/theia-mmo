@@ -78,6 +78,16 @@ fn spawn_group(parent: &mut ChildSpawnerCommands, group: Group) {
                     workspace::Control::Command(Action::BindSpawnCreature),
                     "Use loaded creature",
                 ));
+                for kind in [theia_network::targeting::Kind::Rabbit, theia_network::targeting::Kind::Fox] {
+                    group.spawn(workspace::button(
+                        workspace::Control::Command(Action::BindSpawnWildlife(kind)),
+                        kind.wildlife_name().unwrap(),
+                    ));
+                }
+                group.spawn(workspace::button(
+                    workspace::Control::Command(Action::CycleSpawnRank),
+                    "Change wolf rank",
+                ));
                 group.spawn((
                     PopulationStatus,
                     theme::label("", 11., theme::MUTED),

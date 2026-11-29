@@ -2,6 +2,7 @@
 pub mod ability_damage;
 pub mod autoattack;
 pub mod credit;
+pub(crate) mod level;
 pub mod membership;
 mod outcomes;
 pub mod physical;
@@ -376,6 +377,7 @@ struct Actor {
     gcd_until: u64,
     cooldowns: BTreeMap<ContentId, u64>,
     interrupted: bool,
+    committed_level: u8,
 }
 /// A trusted committed inventory observation. This has no client wire setter.
 #[derive(Default)]
@@ -450,11 +452,52 @@ pub(super) struct Authority {
     catalog: Catalog,
     digest: [u8; 32],
     respawn_ticks: u64,
+    wildlife_count: usize,
     creatures: Vec<Health>,
     actors: BTreeMap<u64, Actor>,
     events: Vec<Event>,
 }
 impl Authority {
+    fn escort_victim(&self, world: &World, wolf: EntityKey) -> Option<crate::dialogue::Guide> {
+        let (guide, score) = world.follow.wolf_target(wolf)?;
+        let wolf_position = self
+            .creatures
+            .iter()
+            .find(|e| e.key == wolf && e.current > 0)?
+            .position;
+        let nearby = |position: GlobalPosition| {
+            position
+                .metres()
+                .into_iter()
+                .zip(wolf_position.metres())
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f64>()
+                <= 24_f64.powi(2)
+        };
+        if !nearby(guide.position) {
+            return None;
+        }
+        let player_outbids = self
+            .population_threat
+            .iter()
+            .find(|t| t.npc == wolf)
+            .is_some_and(|runtime| {
+                runtime.table.entries().iter().any(|entry| {
+                    entry.damage_threat > u64::from(score)
+                        && self
+                            .actors
+                            .get(&entry.life.actor.entity.value())
+                            .and_then(|actor| actor.life.as_ref())
+                            .is_some_and(|life| {
+                                life.state.alive() && life.state.key() == entry.life
+                            })
+                        && world
+                            .global_position(entry.life.actor.entity.value())
+                            .is_some_and(nearby)
+                })
+            });
+        (!player_outbids).then_some(guide)
+    }
     fn resolve_damage(
         &mut self,
         world: &mut World,
@@ -539,20 +582,42 @@ impl Authority {
         amount: u32,
         event: impl FnOnce(u32, u32, GlobalPosition) -> Event,
     ) {
-        let Some(creature) = self
+        if let Some((applied, remaining)) = self.damage_creature(
+            world,
+            target,
+            amount,
+            |events, applied, remaining, position| {
+                events.push(event(applied, remaining, position));
+            },
+        ) {
+            self.note_retaliation_hit(world, actor, target, applied, remaining);
+        }
+    }
+    fn damage_creature(
+        &mut self,
+        world: &mut World,
+        target: EntityKey,
+        amount: u32,
+        report: impl FnOnce(&mut Vec<Event>, u32, u32, GlobalPosition),
+    ) -> Option<(u32, u32)> {
+        let creature = self
             .creatures
             .iter_mut()
-            .find(|c| c.key == target && c.current > 0)
-        else {
-            return;
-        };
+            .find(|c| c.key == target && c.current > 0)?;
         let applied = amount.min(creature.current);
         creature.current -= applied;
-        self.events
-            .push(event(applied, creature.current, creature.position));
         let remaining = creature.current;
-        if creature.current == 0 {
-            let at = world.tick.saturating_add(self.respawn_ticks);
+        report(&mut self.events, applied, remaining, creature.position);
+        if remaining == 0 {
+            let delay = world
+                .wildlife_respawn_ms(target)
+                .map_or(self.respawn_ticks, |ms| {
+                    world
+                        .rate
+                        .ticks_for(Duration::from_millis(u64::from(ms)))
+                        .unwrap()
+                });
+            let at = world.tick.saturating_add(delay);
             creature.respawn_at = Some(at);
             world.retire_target(target);
             self.events.push(Event::Died {
@@ -564,7 +629,7 @@ impl Authority {
                 statuses.remove_target(target);
             }
         }
-        self.note_retaliation_hit(world, actor, target, applied, remaining);
+        Some((applied, remaining))
     }
     fn create(
         world: &World,
@@ -619,6 +684,11 @@ impl Authority {
             resources,
             catalog,
             digest,
+            wildlife_count: world
+                .targets
+                .values()
+                .filter(|t| t.kind.wildlife_id().is_some())
+                .count(),
             respawn_ticks: world
                 .rate
                 .ticks_for(Duration::from_millis(u64::from(respawn_ms)))
@@ -626,13 +696,16 @@ impl Authority {
             creatures: world
                 .targets
                 .values()
-                .map(|t| Health {
-                    key: t.key,
-                    position: t.position,
-                    current: health,
-                    maximum: health,
-                    mana: None,
-                    respawn_at: None,
+                .map(|t| {
+                    let health = t.kind.maximum_health().unwrap_or(health);
+                    Health {
+                        key: t.key,
+                        position: t.position,
+                        current: health,
+                        maximum: health,
+                        mana: None,
+                        respawn_at: None,
+                    }
                 })
                 .collect(),
             actors: BTreeMap::new(),
@@ -646,6 +719,7 @@ impl Authority {
             .map(|p| Pool::new(p.maximum_mana(), p.maximum_mana()).unwrap());
         self.actors.entry(id).or_insert_with(|| Actor {
             mana,
+            committed_level: 1,
             ..Default::default()
         })
     }
@@ -1045,6 +1119,10 @@ impl Authority {
                 if let Some(mana) = &mut actor.mana {
                     mana.regenerate(world.rate, profile.mana_regeneration_per_second());
                 }
+                if let Some(life) = &mut actor.life {
+                    life.state
+                        .regenerate_health(world.rate, profile.health_regeneration_per_second());
+                }
             }
         }
         for creature in &mut self.creatures {
@@ -1053,6 +1131,7 @@ impl Authority {
                     continue;
                 };
                 let previous = creature.key;
+                let kind = world.creature_kind(previous);
                 if let Some(navigation) = &mut self.pursuit_navigation {
                     navigation.retire(previous);
                 }
@@ -1080,6 +1159,7 @@ impl Authority {
                     crate::targeting::Target {
                         key: creature.key,
                         position: creature.position,
+                        kind,
                     },
                 );
                 self.events.push(Event::Respawned {
@@ -1224,6 +1304,10 @@ impl Authority {
         // A later actor may kill a target after an earlier actor was already
         // visited. Publish one coherent completed-step state, with every cast
         // on that retired life cancelled in this same step.
+        self.retire_invalid_casts(world);
+        debug_assert!(self.events.len() <= self.step_event_budget());
+    }
+    fn retire_invalid_casts(&mut self, world: &World) {
         for id in self.actors.keys().copied().collect::<Vec<_>>() {
             let actor = self.actors.get_mut(&id).unwrap();
             let dead_cast = actor.cast.as_ref().is_some_and(|cast| {
@@ -1252,10 +1336,89 @@ impl Authority {
                 self.cancel(key, queued.request.sequence, Reason::Dead);
             }
         }
-        debug_assert!(self.events.len() <= self.step_event_budget());
+    }
+    fn npc_hit(&mut self, world: &mut World, target: EntityKey, damage: u32) -> Option<u32> {
+        let health = self
+            .creatures
+            .iter()
+            .find(|wolf| wolf.key == target)?
+            .current;
+        if damage >= health {
+            let cancellations: usize = self
+                .actors
+                .values()
+                .map(|a| {
+                    usize::from(a.cast.as_ref().is_some_and(|cast| cast.target == target))
+                        + usize::from(
+                            a.queued
+                                .as_ref()
+                                .is_some_and(|queued| queued.request.target == target),
+                        )
+                })
+                .sum();
+            if self.events.len() + 1 + cancellations > self.step_event_budget()
+                || world.tick.checked_add(self.respawn_ticks).is_none()
+            {
+                return None;
+            }
+        }
+        // An NPC hit has no player source for normal kill, XP or loot credit.
+        let (applied, remaining) = self.damage_creature(world, target, damage, |_, _, _, _| {})?;
+        if remaining == 0 {
+            self.invalidate_autoattack(target, world.tick);
+            self.retire_invalid_casts(world);
+        }
+        Some(applied)
+    }
+}
+
+impl World {
+    /// Applied only from the character-bound progression owner's committed observation.
+    pub(crate) fn observe_combat_level(&mut self, id: u64, level: u8) {
+        let Some(combat) = self.combat.as_mut().filter(|c| {
+            c.resources
+                .as_ref()
+                .is_some_and(theia_core::resources::Profile::level_scaling)
+        }) else {
+            return;
+        };
+        let actor = combat.actor(id);
+        actor.committed_level = level.clamp(1, theia_core::progression::MAX_LEVELS as u8);
+        if let Some(life) = &mut actor.life {
+            life.state.apply_level(actor.committed_level);
+        }
+    }
+}
+
+impl Authority {
+    fn attack_level(&self, id: u64) -> u8 {
+        if self
+            .resources
+            .as_ref()
+            .is_some_and(theia_core::resources::Profile::level_scaling)
+        {
+            self.actors.get(&id).map_or(1, |a| a.committed_level.max(1))
+        } else {
+            0
+        }
     }
 }
 impl World {
+    pub(super) fn escort_hit(&mut self, target: EntityKey, damage: u32) -> u32 {
+        if self
+            .targets
+            .get(&target.entity.value())
+            .is_none_or(|entry| entry.key != target)
+        {
+            return 0;
+        }
+        let Some(mut combat) = self.combat.take() else {
+            return 0;
+        };
+        let applied = combat.npc_hit(self, target, damage).unwrap_or(0);
+        self.combat = Some(combat);
+        applied
+    }
     /// Includes defeated actors until their fresh-ID respawn replaces this life.
     pub(super) fn has_combat_incarnation(&self, key: EntityKey) -> bool {
         self.combat_creature_position(key).is_some()
@@ -1398,15 +1561,14 @@ impl World {
         let authority = self.combat.as_ref()?;
         let profile = authority.resources.as_ref()?;
         let state = authority.actors.get(&actor);
+        let life = state.and_then(|a| a.life.as_ref());
         Vitals::new(
             if authority.lives.is_some() {
-                state
-                    .and_then(|a| a.life.as_ref())
-                    .map_or(0, |p| p.state.health())
+                life.map_or(0, |p| p.state.health())
             } else {
                 profile.maximum_health()
             },
-            profile.maximum_health(),
+            life.map_or(profile.maximum_health(), |p| p.state.maximum_health()),
             state
                 .and_then(|a| a.mana)
                 .map_or(profile.maximum_mana(), |m| m.current()),
@@ -1423,6 +1585,29 @@ impl World {
             .filter(|c| crate::targeting::relevant(focus, c.position))
             .cloned()
             .collect();
+        if targets.len() > crate::targeting::MAX_TARGETS {
+            let visible: std::collections::BTreeSet<_> = self
+                .targeting_snapshot(actor)?
+                .targets
+                .into_iter()
+                .map(|target| target.key.entity)
+                .collect();
+            let [x, _, z] = focus.metres();
+            let priority = |target: &Health| {
+                let [tx, _, tz] = target.position.metres();
+                (
+                    !visible.contains(&target.key.entity),
+                    (x - tx).powi(2) + (z - tz).powi(2),
+                    target.key.entity,
+                )
+            };
+            targets.sort_by(|a, b| {
+                let a = priority(a);
+                let b = priority(b);
+                a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
+            });
+            targets.truncate(crate::targeting::MAX_TARGETS);
+        }
         targets.sort_by_key(|c| c.key.entity);
         Some(Snapshot {
             vitals: self.combat_vitals(actor),

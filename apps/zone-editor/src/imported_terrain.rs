@@ -36,11 +36,18 @@ struct Resident {
     cells: usize,
     samples: Arc<[f32]>,
     weights: Option<Arc<[[u8; 4]]>>,
+    paint: Option<Arc<[[u8; 5]]>>,
+    mask: Option<Handle<Image>>,
+    grass: bool,
     neighbours: [Option<Arc<[f32]>>; 4],
 }
 #[derive(Resource, Default)]
 pub(super) struct Scene {
-    document: Option<(u64, [u8; 32])>,
+    document: Option<(u64, [u8; 32], Option<theia_zone::terrain_surface::Style>)>,
+    region_blend: Option<Arc<theia_zone::terrain_surface::regions::Blend>>,
+    palette: Option<Handle<Image>>,
+    pending: Vec<ChunkId>,
+    focus: Option<ChunkId>,
     tiles: Vec<Resident>,
 }
 #[derive(Resource)]
@@ -52,7 +59,16 @@ pub(super) fn max_view_distance(zone: &Zone) -> f32 {
         selection::MAX_VIEW_DISTANCE
     }
 }
-pub(super) fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
+pub(super) fn setup(
+    mut commands: Commands,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    library: Res<scenery_library::Library>,
+    mut cover: ResMut<ground_cover::Focus>,
+) {
+    cover.asset = library
+        .assets
+        .get(theia_zone::terrain_surface::GRASS_ASSET)
+        .map(|asset| format!("scenery://{}", asset.entry.file));
     commands.init_resource::<Scene>();
     commands.insert_resource(Material(materials.add(StandardMaterial {
         base_color: Color::WHITE,
@@ -89,7 +105,7 @@ fn neighbours(source: &Imported, id: ChunkId) -> [Option<Arc<[f32]>>; 4] {
         })
     })
 }
-fn same_samples(a: &Option<Arc<[f32]>>, b: &Option<Arc<[f32]>>) -> bool {
+fn same_arc<T: ?Sized>(a: &Option<Arc<T>>, b: &Option<Arc<T>>) -> bool {
     match (a, b) {
         (None, None) => true,
         (Some(a), Some(b)) => Arc::ptr_eq(a, b),
@@ -202,36 +218,86 @@ pub(super) fn mesh(zone: &Zone, source: &Imported, id: ChunkId, h: &[f32], cells
             }
         }
     }
+    if source.style.is_some() {
+        terrain_material::coordinates(&mut mesh, [offset[0], offset[2]], offset[1]);
+    }
     mesh
 }
 pub(super) fn sync(
     mut commands: Commands,
     session: Res<Session>,
     view: Res<View>,
-    mut scene: ResMut<Scene>,
+    (mut scene, mut cover): (ResMut<Scene>, ResMut<ground_cover::Focus>),
     material: Res<Material>,
     mut meshes: ResMut<Assets<Mesh>>,
+    (mut images, mut surfaces): (
+        ResMut<Assets<Image>>,
+        ResMut<Assets<terrain_material::Material>>,
+    ),
 ) {
     let zone = session
         .stroke
         .as_ref()
         .map_or(session.editor.zone(), |s| s.draft.zone());
-    let key = zone
+    let styled = zone
         .imported_terrain
         .as_ref()
-        .map(|t| (session.document_id, t.identity));
-    if scene.document != key {
+        .and_then(|terrain| terrain.style);
+    let grass = styled.is_some_and(|style| style.grass_cover);
+    let key = zone.imported_terrain.as_ref().map(|terrain| {
+        (
+            session.document_id,
+            terrain.identity,
+            styled.map(|mut style| {
+                style.grass_cover = false;
+                style
+            }),
+        )
+    });
+    let target = zone.global(view.target.to_array()).unwrap_or(zone.spawn);
+    cover.centre = (grass && view.distance < 128.).then_some([target[0], target[2]]);
+    let region_blend = zone
+        .imported_terrain
+        .as_ref()
+        .and_then(|terrain| terrain.region_blend().cloned());
+    let regional = region_blend.is_some();
+    if scene.document != key || !same_arc(&scene.region_blend, &region_blend) {
         for tile in scene.tiles.drain(..) {
             commands.entity(tile.entity).despawn();
             meshes.remove(tile.mesh.id());
         }
         scene.document = key;
+        scene.region_blend = region_blend;
+        scene.palette = key
+            .and_then(|(_, _, style)| style)
+            .map(|style| images.add(terrain_material::textures(style, regional)));
+        scene.pending = zone
+            .imported_terrain
+            .iter()
+            .flat_map(|source| source.tiles().map(|(id, _)| id))
+            .collect();
+        scene.focus = None;
     }
     let Some(source) = &zone.imported_terrain else {
         return;
     };
     // Bound mesh creation work; the complete overview appears progressively.
-    for (id, h) in source.tiles().skip(scene.tiles.len()).take(8) {
+    let focus = ChunkId {
+        x: (target[0] / 128.).floor() as i64,
+        z: (target[2] / 128.).floor() as i64,
+    };
+    if scene.focus != Some(focus) {
+        scene.pending.sort_unstable_by_key(|id| {
+            let distance = id.x.abs_diff(focus.x).max(id.z.abs_diff(focus.z));
+            std::cmp::Reverse((distance, id.z, id.x))
+        });
+        scene.focus = Some(focus);
+    }
+    for _ in 0..8 {
+        let Some(id) = scene.pending.pop() else {
+            break;
+        };
+        let h = source.tile_samples(id).expect("Hydrated terrain tile");
         let cells = detail(
             source,
             id,
@@ -239,22 +305,34 @@ pub(super) fn sync(
             &view,
             session.brush_point.filter(|_| session.terrain_mode),
         );
-        let mesh = meshes.add(mesh(zone, source, id, h, cells));
-        let entity = commands
-            .spawn((
-                Tile,
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.0.clone()),
-                Transform::default(),
-            ))
-            .id();
+        let mesh = meshes.add(mesh(zone, source, id, &h, cells));
+        let mut entity = commands.spawn((Tile, Mesh3d(mesh.clone()), Transform::default()));
+        let full_grass = grass && cells == source.cells;
+        let mask = if let Some(palette) = &scene.palette {
+            let pixels = source.surface_tile(id).expect("Hydrated surface tile");
+            if full_grass {
+                entity.insert(grass_field(zone, id, h.clone(), &pixels));
+            }
+            let mask = images.add(terrain_material::mask(pixels, regional));
+            entity.insert(MeshMaterial3d(
+                surfaces.add(terrain_material::material(mask.clone(), palette.clone())),
+            ));
+            Some(mask)
+        } else {
+            entity.insert(MeshMaterial3d(material.0.clone()));
+            None
+        };
+        let entity = entity.id();
         scene.tiles.push(Resident {
             id,
             entity,
             mesh,
             cells,
-            samples: source.tile_samples(id).unwrap(),
+            samples: h,
             weights: source.tile_weights(id),
+            paint: source.tile_surface_paint(id),
+            mask,
+            grass: full_grass,
             neighbours: neighbours(source, id),
         });
     }
@@ -273,18 +351,40 @@ pub(super) fn sync(
             .neighbours
             .iter()
             .zip(&adjacent)
-            .all(|(a, b)| same_samples(a, b));
+            .all(|(a, b)| same_arc(a, b));
         let weights = source.tile_weights(tile.id);
-        let same_weights = match (&tile.weights, &weights) {
-            (None, None) => true,
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            _ => false,
-        };
-        if tile.cells == cells
-            && Arc::ptr_eq(&tile.samples, &samples)
-            && same_weights
-            && same_neighbours
+        let paint = source.tile_surface_paint(tile.id);
+        let unchanged = Arc::ptr_eq(&tile.samples, &samples)
+            && same_arc(&tile.weights, &weights)
+            && same_arc(&tile.paint, &paint)
+            && same_neighbours;
+        let full_grass = grass && cells == source.cells;
+        if tile.cells == cells && unchanged && full_grass == tile.grass {
+            continue;
+        }
+        if let Some(mask) = &tile.mask
+            && (!unchanged || (full_grass && !tile.grass))
         {
+            let pixels = source.surface_tile(tile.id).expect("Hydrated surface tile");
+            if full_grass {
+                commands.entity(tile.entity).insert(grass_field(
+                    zone,
+                    tile.id,
+                    samples.clone(),
+                    &pixels,
+                ));
+            }
+            if !unchanged {
+                images
+                    .insert(mask.id(), terrain_material::mask(pixels, regional))
+                    .expect("Resident surface image");
+            }
+        }
+        if tile.grass && !full_grass {
+            commands.entity(tile.entity).remove::<ground_cover::Field>();
+        }
+        tile.grass = full_grass;
+        if tile.cells == cells && unchanged {
             continue;
         }
         let replacement = mesh(zone, source, tile.id, &samples, cells);
@@ -297,12 +397,19 @@ pub(super) fn sync(
         tile.cells = cells;
         tile.samples = samples;
         tile.weights = weights;
+        tile.paint = paint;
         tile.neighbours = adjacent;
         updated += 1;
         if updated == 2 {
             break;
         }
     }
+}
+fn grass_field(zone: &Zone, id: ChunkId, heights: Arc<[f32]>, mask: &[u8]) -> ground_cover::Field {
+    let offset = zone
+        .local([id.x as f64 * 128., 0., id.z as f64 * 128.])
+        .expect("Admitted tile");
+    ground_cover::Field::new(id, Vec3::from_array(offset), heights, mask)
 }
 impl Scene {
     pub(super) fn summary(&self) -> serde_json::Value {

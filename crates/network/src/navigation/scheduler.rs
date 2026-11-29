@@ -4,7 +4,7 @@
 use super::worker::{Reply, Request, SubmitError, Worker};
 use theia_core::identity::EntityKey;
 
-pub const MAX_REQUESTERS: usize = crate::targeting::MAX_TARGETS;
+pub const MAX_REQUESTERS: usize = crate::targeting::MAX_POPULATION;
 struct Slot {
     creature: EntityKey,
     revision: u64,

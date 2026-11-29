@@ -1,4 +1,4 @@
-//! Native front-end model uses the same curated parts and animation as gameplay.
+//! Native front-end model uses the same catalogue parts and animation as gameplay.
 use super::*;
 use bevy::{
     asset::LoadState,
@@ -15,6 +15,7 @@ pub(super) struct Preview {
     pub(super) ready: bool,
     pub(super) visible: bool,
     settled: u32,
+    initialized: bool,
     appearance: Option<Appearance>,
     pub(super) error: Option<String>,
 }
@@ -99,6 +100,7 @@ pub(super) fn setup(commands: &mut Commands, images: &mut Assets<Image>) -> Enti
         ready: false,
         visible: false,
         settled: 0,
+        initialized: false,
         appearance: None,
         error: None,
     });
@@ -109,7 +111,9 @@ pub(super) fn tick(world: &mut World) {
     let show = menu.preview_visible();
     let (appearance, yaw) = (menu.appearance, menu.yaw);
     world.resource_scope(|world, mut preview: Mut<Preview>| {
-        world.get_mut::<Camera>(preview.camera).unwrap().is_active = show;
+        if world.get::<Camera>(preview.camera).unwrap().is_active != show {
+            world.get_mut::<Camera>(preview.camera).unwrap().is_active = show;
+        }
         if !show {
             preview.hide();
             if let Some(root) = preview.root {
@@ -179,41 +183,53 @@ fn prepare(
         );
     }
     let root = preview.root.unwrap();
-    let mut entities = vec![root];
-    let mut index = 0;
-    while index < entities.len() {
-        if let Some(children) = world.get::<Children>(entities[index]) {
-            entities.extend(children.iter());
+    if !preview.initialized {
+        let mut entities = vec![root];
+        let mut index = 0;
+        while index < entities.len() {
+            if let Some(children) = world.get::<Children>(entities[index]) {
+                entities.extend(children.iter());
+            }
+            index += 1;
         }
-        index += 1;
-    }
-    let (graph, node) = preview.graph.as_ref().unwrap();
-    for entity in entities {
-        world
-            .entity_mut(entity)
-            .insert((RenderLayers::layer(LAYER), Pickable::IGNORE));
-        if world.get::<AnimationPlayer>(entity).is_some()
-            && world.get::<AnimationGraphHandle>(entity).is_none()
-        {
-            world
-                .get_mut::<AnimationPlayer>(entity)
-                .unwrap()
-                .start(*node)
-                .repeat();
+        let (graph, node) = preview.graph.as_ref().unwrap();
+        for entity in entities {
             world
                 .entity_mut(entity)
-                .insert(AnimationGraphHandle(graph.clone()));
+                .insert((RenderLayers::layer(LAYER), Pickable::IGNORE));
+            if world.get::<AnimationPlayer>(entity).is_some()
+                && world.get::<AnimationGraphHandle>(entity).is_none()
+            {
+                world
+                    .get_mut::<AnimationPlayer>(entity)
+                    .unwrap()
+                    .start(*node)
+                    .repeat();
+                world
+                    .entity_mut(entity)
+                    .insert(AnimationGraphHandle(graph.clone()));
+            }
         }
     }
     let ready = crate::modular_hero::apply(world, root, appearance, "players")?;
-    world.entity_mut(root).insert((
-        Transform::from_rotation(Quat::from_rotation_y(yaw)),
-        if ready || preview.visible {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        },
-    ));
+    preview.initialized |= ready;
+    let rotation = Quat::from_rotation_y(yaw);
+    if world
+        .get::<Transform>(root)
+        .is_none_or(|t| t.rotation != rotation)
+    {
+        world
+            .entity_mut(root)
+            .insert(Transform::from_rotation(rotation));
+    }
+    let visibility = if ready || preview.visible {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    if world.get::<Visibility>(root) != Some(&visibility) {
+        world.entity_mut(root).insert(visibility);
+    }
     Ok(ready)
 }
 
@@ -230,6 +246,7 @@ mod tests {
             ready: false,
             visible: false,
             settled: 0,
+            initialized: false,
             appearance: None,
             error: None,
         };

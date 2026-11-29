@@ -801,6 +801,7 @@ mod tests {
                     yaw_degrees: 0.,
                     radius_metres: 1.,
                     definition: Some("theia.dev.ranger".into()),
+                    npc: None,
                 },
                 Marker {
                     id: 1202,
@@ -810,6 +811,7 @@ mod tests {
                     yaw_degrees: 0.,
                     radius_metres: 1.,
                     definition: None,
+                    npc: None,
                 },
             ],
             ..Default::default()
@@ -925,6 +927,7 @@ mod tests {
                 yaw_degrees: 0.,
                 radius_metres: 1.,
                 definition: Some("theia.dev.villager".into()),
+                npc: None,
             }],
             ..default()
         };
@@ -1194,6 +1197,7 @@ mod tests {
                 yaw_degrees: 0.,
                 radius_metres: 1.,
                 definition: Some("theia.dev.guide".into()),
+                npc: None,
             }],
             ..default()
         };

@@ -220,6 +220,7 @@ async fn main() -> theia_network::Result<()> {
         config,
         shutdown,
         authenticated::GameplayProfiles {
+            developer_speed_file: None,
             quest_journal: None,
             quest_lifecycle,
             vendor,

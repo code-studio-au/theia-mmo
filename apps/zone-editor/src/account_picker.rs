@@ -507,15 +507,11 @@ fn update(
                 Label::Message => draft.message.clone(),
                 Label::Option(i) => {
                     let value = draft.appearance.values()[*i];
-                    let option = match *i {
-                        0 => ["Masculine", "Feminine"][usize::from(value)].to_owned(),
-                        3 if draft.appearance.values()[0] == 1 => "Unavailable".into(),
-                        2 | 3 if value == 0 => "None".into(),
-                        2 | 3 => format!("Style {value}"),
-                        5 => ["Brown", "Black", "Blond", "Auburn"][usize::from(value)].into(),
-                        6 => ["Traveller", "Adventurer"][usize::from(value)].into(),
-                        _ => format!("{}", value + 1),
-                    };
+                    let option = theia_core::appearance::option_label(
+                        draft.appearance.values()[0],
+                        *i,
+                        value,
+                    );
                     format!("{}: {}", LABELS[*i], option)
                 }
             };

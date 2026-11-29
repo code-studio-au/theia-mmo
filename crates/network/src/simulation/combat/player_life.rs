@@ -160,8 +160,8 @@ impl Combat {
             })
             .collect::<Result<Vec<_>>>()?;
         if encounters.is_empty()
-            || encounters.len() != self.creatures.len()
-            || encounters.len() > crate::targeting::MAX_TARGETS
+            || encounters.len() + self.wildlife_count != self.creatures.len()
+            || encounters.len() > crate::targeting::MAX_HOSTILES
             || encounters
                 .iter()
                 .any(|(npc, _, _)| !self.creatures.iter().any(|c| c.key == *npc))
@@ -441,27 +441,40 @@ impl Combat {
             && self.white_melee.as_ref().is_none_or(|p| {
                 p.error.is_none() && self.events.len() + 3 <= self.step_event_budget()
             });
-        let target = pve.policy.target().and_then(|key| {
-            self.actors
-                .get(&key.actor.entity.value())
-                .and_then(|a| a.life.as_ref())
-                .map(|p| retaliation::Target {
-                    key: p.state.key(),
-                    alive: p.state.alive(),
-                    reachable: physical_ready
-                        && pve.error.is_none()
-                        && pve
-                            .pursuit
-                            .as_ref()
-                            .is_none_or(|r| r.directive().can_attack)
-                        && self.reachable(
-                            world,
-                            pve.npc,
-                            key,
-                            pve.profile.retaliation().reach_metres(),
-                        ),
-                })
-        });
+        let target = pve
+            .policy
+            .target()
+            .filter(|_| self.escort_victim(world, pve.npc).is_none())
+            .and_then(|key| {
+                if world.creature_kind(key.actor).wildlife_id().is_some() {
+                    let reach = pve.profile.retaliation().reach_metres();
+                    let prey = self.prey_target(world, pve.npc, key.actor, reach, reach)?;
+                    return Some(retaliation::Target {
+                        key: prey.key,
+                        alive: prey.alive,
+                        reachable: physical_ready && pve.error.is_none() && prey.in_melee,
+                    });
+                }
+                self.actors
+                    .get(&key.actor.entity.value())
+                    .and_then(|a| a.life.as_ref())
+                    .map(|p| retaliation::Target {
+                        key: p.state.key(),
+                        alive: p.state.alive(),
+                        reachable: physical_ready
+                            && pve.error.is_none()
+                            && pve
+                                .pursuit
+                                .as_ref()
+                                .is_none_or(|r| r.directive().can_attack)
+                            && self.reachable(
+                                world,
+                                pve.npc,
+                                key,
+                                pve.profile.retaliation().reach_metres(),
+                            ),
+                    })
+            });
         match pve.policy.advance(world.tick, alive, target) {
             Ok(retaliation::Event::Windup { .. }) => {
                 pve.metrics.windups = pve.metrics.windups.saturating_add(1)
@@ -470,6 +483,13 @@ impl Combat {
                 pve.metrics.cancelled = pve.metrics.cancelled.saturating_add(1)
             }
             Ok(retaliation::Event::Strike { target, amount }) => {
+                if world.creature_kind(target.actor).wildlife_id().is_some() {
+                    if let Some(applied) = self.npc_hit(world, target.actor, amount) {
+                        pve.metrics.strikes = pve.metrics.strikes.saturating_add(1);
+                        pve.metrics.damage = pve.metrics.damage.saturating_add(u64::from(applied));
+                    }
+                    return;
+                }
                 match if self.white_melee.is_some() {
                     self.apply_white_retaliation(world, pve.npc, target)
                 } else {
@@ -587,7 +607,7 @@ impl World {
             || combat.resources_hash != Some(profile.stats_hash())
             || binding.definition().identity() != profile.creature_definition_identity()
             || combat.creatures.is_empty()
-            || combat.creatures.len() > crate::targeting::MAX_TARGETS
+            || combat.creatures.len() > crate::targeting::MAX_POPULATION
         {
             return Err(
                 "Population player life requires matching inactive type/stats and checked actors"
@@ -618,6 +638,12 @@ impl World {
         combat.retaliators = combat
             .creatures
             .iter()
+            .filter(|c| {
+                self.targets[&c.key.entity.value()]
+                    .kind
+                    .wildlife_id()
+                    .is_none()
+            })
             .map(|creature| Authority {
                 npc: creature.key,
                 policy: retaliation::State::new(profile.retaliation().clone(), self.rate),

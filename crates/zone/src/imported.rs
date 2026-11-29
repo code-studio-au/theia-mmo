@@ -13,6 +13,14 @@ pub struct Imported {
     pub identity: [u8; 32],
     pub bounds: [[f64; 2]; 2],
     pub cells: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<crate::terrain_surface::Style>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    regions: Option<crate::terrain_surface::regions::Regions>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dressing: Vec<crate::terrain_surface::dressing::Set>,
+    #[serde(skip)]
+    region_blend: Option<Arc<crate::terrain_surface::regions::Blend>>,
     #[serde(skip)]
     surface: Option<Arc<Surface>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -26,6 +34,9 @@ impl PartialEq for Imported {
             && self.identity == other.identity
             && self.bounds == other.bounds
             && self.cells == other.cells
+            && self.style == other.style
+            && self.regions == other.regions
+            && self.dressing == other.dressing
             && self.journal == other.journal
     }
 }
@@ -57,6 +68,10 @@ impl Imported {
             identity: store.identity(),
             bounds: store.bounds(),
             cells: store.cells(),
+            style: None,
+            regions: None,
+            dressing: vec![],
+            region_blend: None,
             surface: None,
             journal: vec![],
             edited: None,
@@ -68,6 +83,7 @@ impl Imported {
         self.validate_descriptor()?;
         let store = Store::open(Path::new(&self.package)).map_err(|e| e.to_string())?;
         self.load_from(&store)?;
+        self.refresh_regions()?;
         self.replay()
     }
 
@@ -78,7 +94,78 @@ impl Imported {
             .ok_or("Terrain path must be UTF-8")?
             .into();
         self.load_from(store)?;
+        self.refresh_regions()?;
         self.replay()
+    }
+
+    pub fn regions(&self) -> Option<&crate::terrain_surface::regions::Regions> {
+        self.regions.as_ref()
+    }
+
+    pub fn region_blend(&self) -> Option<&Arc<crate::terrain_surface::regions::Blend>> {
+        self.region_blend.as_ref()
+    }
+
+    pub fn dressing(&self) -> &[crate::terrain_surface::dressing::Set] {
+        &self.dressing
+    }
+
+    pub(crate) fn set_dressing(
+        &mut self,
+        set: crate::terrain_surface::dressing::Set,
+    ) -> Result<()> {
+        set.validate(self.regions.as_ref())?;
+        if let Some(i) = self.dressing.iter().position(|old| old.scope == set.scope) {
+            if set.models.is_empty() {
+                self.dressing.remove(i);
+            } else {
+                self.dressing[i] = set;
+            }
+        } else if !set.models.is_empty() {
+            self.dressing.push(set);
+        }
+        Ok(())
+    }
+
+    pub fn has_regional_surfaces(&self) -> bool {
+        self.region_blend.is_some()
+    }
+
+    pub(crate) fn set_style(&mut self, style: crate::terrain_surface::Style) -> Result<()> {
+        let changed = self
+            .style
+            .is_none_or(|previous| previous.biome != style.biome);
+        self.style = Some(style);
+        if changed {
+            self.refresh_regions()?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_regions(
+        &mut self,
+        regions: Option<crate::terrain_surface::regions::Regions>,
+    ) -> Result<()> {
+        self.style.get_or_insert_with(Default::default);
+        self.dressing
+            .retain(|set| set.validate(regions.as_ref()).is_ok());
+        self.regions = regions;
+        self.refresh_regions()
+    }
+
+    fn refresh_regions(&mut self) -> Result<()> {
+        self.region_blend = if let Some(regions) = &self.regions {
+            let style = self.style.ok_or("Region biomes require a terrain style")?;
+            let blend = regions.blend(self.identity, self.bounds, style.biome)?;
+            regions
+                .biomes
+                .values()
+                .any(|&biome| biome != style.biome)
+                .then(|| Arc::new(blend))
+        } else {
+            None
+        };
+        Ok(())
     }
     fn validate_descriptor(&self) -> Result<()> {
         require(
@@ -102,6 +189,16 @@ impl Imported {
     }
     fn load_from(&mut self, store: &Store) -> Result<()> {
         self.validate_descriptor()?;
+        require(self.dressing.len() <= 23, "Too many scenery sets")?;
+        for (i, set) in self.dressing.iter().enumerate() {
+            set.validate(self.regions.as_ref())?;
+            require(
+                self.dressing[..i]
+                    .iter()
+                    .all(|other| other.scope != set.scope),
+                "Duplicate scenery set",
+            )?;
+        }
         require(
             store.identity() == self.identity
                 && store.bounds() == self.bounds

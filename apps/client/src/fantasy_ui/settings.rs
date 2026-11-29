@@ -1,5 +1,6 @@
 //! Interface preferences and opt-in local developer controls.
 use super::{PreferredScale, button_color, graphics::ViewDistance};
+use crate::ground_cover::Quality;
 use bevy::{
     picking::{Pickable, hover::Hovered},
     prelude::*,
@@ -43,6 +44,7 @@ enum Control {
     Back,
     FrameCap(u16),
     ViewDistance(ViewDistance),
+    Vegetation(Quality),
     Developer,
     DeveloperSpeed(u8),
     DeveloperReset,
@@ -128,7 +130,7 @@ pub(crate) fn snapshot(world: &mut World) -> serde_json::Value {
     let buttons:Vec<_>=world.query::<(&Control,&ComputedNode,&bevy::ui::UiGlobalTransform)>().iter(world)
         .filter(|(action,node,_)|node.size().min_element()>0. && (open || matches!(action,Control::Toggle)))
         .map(|(action,node,transform)|{
-            let name=match action {Control::Toggle=>"toggle".to_owned(),Control::Close=>"close".to_owned(),Control::Scale(value)=>format!("scale-{value}"),Control::Exit=>"exit".to_owned(),Control::Abilities=>"abilities".to_owned(),Control::Debug=>"debug".to_owned(),Control::Graphics=>"graphics".to_owned(),Control::Developer=>"developer".to_owned(),Control::DeveloperReset=>"reset-position".to_owned(),Control::DeveloperSpeed(value)=>format!("speed-{value}"),Control::Back=>"back".to_owned(),Control::FrameCap(value)=>format!("fps-{value}"),Control::ViewDistance(value)=>format!("view-{}",value.label().to_lowercase())};
+            let name=match action {Control::Toggle=>"toggle".to_owned(),Control::Close=>"close".to_owned(),Control::Scale(value)=>format!("scale-{value}"),Control::Exit=>"exit".to_owned(),Control::Abilities=>"abilities".to_owned(),Control::Debug=>"debug".to_owned(),Control::Graphics=>"graphics".to_owned(),Control::Developer=>"developer".to_owned(),Control::DeveloperReset=>"reset-position".to_owned(),Control::DeveloperSpeed(value)=>format!("speed-{value}"),Control::Back=>"back".to_owned(),Control::FrameCap(value)=>format!("fps-{value}"),Control::ViewDistance(value)=>format!("view-{}",value.label().to_lowercase()),Control::Vegetation(value)=>format!("vegetation-{}",value.label().to_lowercase())};
             serde_json::json!({"action":name,"point":(transform.affine().translation*super::window_factor(node,scale)).to_array()})
         }).collect();
     serde_json::json!({"open":open,"graphics_open":world.resource::<Ui>().graphics_open,"developer_open":world.resource::<Ui>().developer_open,"developer_speed":world.get_resource::<super::developer::Speed>().map(|s|serde_json::json!({"requested":s.requested,"applied":s.applied,"reset_nonce":s.reset_nonce,"reset_status":s.reset_status,"stream":s.stream})),"view_distance":world.get_resource::<ViewDistance>(),"fps_cap":world.get_resource::<super::graphics::FrameCap>().map(|cap|cap.0),"vsync":world.get_resource::<super::graphics::Vsync>().is_none_or(|choice|choice.0),"present_mode":present_mode,"preferred":preferred,"displayed":scale,"buttons":buttons,"persistence":persistence,"debug_stats":world.get_resource::<super::debug::Enabled>().is_some_and(|v|v.0)})
@@ -249,6 +251,15 @@ fn setup(mut commands: Commands) {
                                                     )));
                                                 }
                                             }
+                                            super::kit::Value::Vegetation => {
+                                                for value in Quality::ALL {
+                                                    super::kit::dropdown_option(
+                                                        row,
+                                                        Control::Vegetation(value),
+                                                        value.label(),
+                                                    );
+                                                }
+                                            }
                                             _ => {}
                                         });
                                     });
@@ -365,7 +376,9 @@ fn developer_content(parent: &mut ChildSpawnerCommands) {
                         .with_child(control_label(&format!("{value}×")));
                     }
                 });
-            movement.spawn(control_label("Changes running speed for this local walkthrough. Walking and jumping stay unchanged. Resets to 1× for a new session."));
+            movement.spawn(control_label(
+                "Changes running speed in this local playtest. New sessions start at 1×.",
+            ));
         },
         |session| {
             kit::settings_section(session, "Position");
@@ -429,6 +442,7 @@ fn activate(
     debug: Option<ResMut<super::debug::Enabled>>,
     cap: Option<ResMut<super::graphics::FrameCap>>,
     view: Option<ResMut<ViewDistance>>,
+    vegetation: Option<ResMut<Quality>>,
     speed: Option<ResMut<super::developer::Speed>>,
     windows: Query<&Window>,
     (store, book): (
@@ -461,6 +475,14 @@ fn activate(
 
         Control::ViewDistance(value) if ui.open && ui.graphics_open => {
             if let Some(mut choice) = view {
+                *choice = value;
+            }
+            if let Some(mut store) = store {
+                store.retry_failed();
+            }
+        }
+        Control::Vegetation(value) if ui.open && ui.graphics_open => {
+            if let Some(mut choice) = vegetation {
                 *choice = value;
             }
             if let Some(mut store) = store {
@@ -532,6 +554,7 @@ fn present(
     cap: Option<Res<super::graphics::FrameCap>>,
     vsync: Option<Res<super::graphics::Vsync>>,
     view: Option<Res<ViewDistance>>,
+    vegetation: Option<Res<Quality>>,
     speed: Option<Res<super::developer::Speed>>,
     mut graphics_summary: Query<
         &mut Text,
@@ -577,6 +600,7 @@ fn present(
     let cap = cap.as_deref().copied().unwrap_or_default();
     let vsync = vsync.as_ref().is_none_or(|choice| choice.0);
     let view = view.as_deref().copied().unwrap_or_default();
+    let vegetation = vegetation.as_deref().copied().unwrap_or_default();
     let graphics_text = format!(
         "FPS cap: {} · VSync: {}\nView distance: {}",
         cap.label(),
@@ -624,6 +648,7 @@ fn present(
             || matches!(control, Control::Back if !ui.graphics_open && !ui.developer_open)
             || matches!(control, Control::FrameCap(v) if *v == cap.0)
             || matches!(control, Control::ViewDistance(v) if *v == view)
+            || matches!(control, Control::Vegetation(v) if *v == vegetation)
             || matches!(control, Control::DeveloperSpeed(v) if speed.as_ref().is_some_and(|s|s.applied==Some(*v)))
         {
             Color::srgb(0.38, 0.25, 0.08)

@@ -19,6 +19,9 @@ pub(super) enum Choice {
     Select(usize),
     Category(creation::Category),
     Appearance(usize, u8),
+    DyeChannel(usize),
+    DyePreset(usize),
+    DyeReset(bool),
     Randomize,
     Rotate,
     Zoom(bool),
@@ -125,13 +128,7 @@ pub(super) fn column() -> Node {
         ..default()
     }
 }
-pub(super) fn setup(
-    mut commands: Commands,
-    mut images: ResMut<Assets<Image>>,
-    server: Option<Res<AssetServer>>,
-    references: Option<Res<crate::reference_scene::Config>>,
-) {
-    let atlas = super::thumbnail_atlas(server.as_deref(), references.as_deref(), false);
+pub(super) fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let registration_art = registration::art(&mut images);
     let preview = preview::setup(&mut commands, &mut images);
     let camera = commands
@@ -331,7 +328,7 @@ Create your first adventurer to begin your story.",
             root.commands()
                 .entity(back)
                 .insert((Screen(Page::Characters), Placement::ReturnToLogin));
-            creation::setup(root, atlas);
+            creation::setup(root);
             // Shared live model, never shown for an empty account or on Login.
             root.spawn((
                 Screen(Page::Entering),
@@ -509,6 +506,7 @@ pub(super) fn rotate_keyboard(
 #[allow(clippy::type_complexity)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sync(
+    dye: Res<dyes::Editor>,
     menu: Res<Menu>,
     preview: Res<preview::Preview>,
     mut commands: Commands,
@@ -526,9 +524,21 @@ pub(super) fn sync(
         Option<&Placement>,
     )>,
     mut labels: Query<(&mut Text, Option<&Label>, Has<Message>, Has<SelectedName>)>,
-    mut buttons: Query<(Entity, &Choice, &mut BackgroundColor, Has<login::MenuLink>)>,
+    mut buttons: Query<(
+        Entity,
+        &Choice,
+        &mut BackgroundColor,
+        Has<login::MenuLink>,
+        Has<bevy::ui::InteractionDisabled>,
+        Has<crate::ui_theme::Selected>,
+    )>,
     mut cameras: Query<&mut Camera, With<FrontCamera>>,
+    mut entered: Local<bool>,
 ) {
+    if menu.page == Page::Entering && *entered {
+        return;
+    }
+    *entered = menu.page == Page::Entering;
     for mut visibility in &mut viewports {
         *visibility = if preview.visible && menu.preview_visible() {
             Visibility::Inherited
@@ -765,7 +775,7 @@ pub(super) fn sync(
             };
         }
     }
-    for (entity, choice, mut color, link) in &mut buttons {
+    for (entity, choice, mut color, link, was_disabled, was_selected) in &mut buttons {
         let always_available = matches!(
             choice,
             Choice::Exit
@@ -785,27 +795,33 @@ pub(super) fn sync(
                 || matches!(choice, Choice::Zoom(true)) && menu.zoom >= 1.3
                 || matches!(choice, Choice::Zoom(false)) && menu.zoom <= 0.75
                 || matches!(choice, Choice::New) && menu.characters.len() >= 8
-                || matches!(choice, Choice::Appearance(3, _)) && menu.appearance.values()[0] == 1);
-        if disabled {
-            commands
-                .entity(entity)
-                .insert(bevy::ui::InteractionDisabled);
-        } else {
-            commands
-                .entity(entity)
-                .remove::<bevy::ui::InteractionDisabled>();
+                || matches!(choice, Choice::Appearance(field, value) if *value >= theia_core::appearance::choice_count(menu.appearance.values()[0], *field)));
+        if disabled != was_disabled {
+            if disabled {
+                commands
+                    .entity(entity)
+                    .insert(bevy::ui::InteractionDisabled);
+            } else {
+                commands
+                    .entity(entity)
+                    .remove::<bevy::ui::InteractionDisabled>();
+            }
         }
         let selected = matches!(choice,Choice::Select(i) if Some(*i)==menu.selected)
             || matches!(choice, Choice::Category(c) if *c == menu.category)
+            || matches!(choice, Choice::DyeChannel(c) if *c == dye.0)
+            || matches!(choice, Choice::DyePreset(i) if dyes::PRESETS.get(*i).copied() == menu.appearance.dyes()[dye.0])
             || matches!(choice, Choice::Appearance(field, value) if menu.appearance.values().get(*field) == Some(value));
-        if selected {
-            commands.entity(entity).insert(crate::ui_theme::Selected);
-        } else {
-            commands
-                .entity(entity)
-                .remove::<crate::ui_theme::Selected>();
+        if selected != was_selected {
+            if selected {
+                commands.entity(entity).insert(crate::ui_theme::Selected);
+            } else {
+                commands
+                    .entity(entity)
+                    .remove::<crate::ui_theme::Selected>();
+            }
         }
-        color.0 = if link || matches!(choice, Choice::Rotate) {
+        let next_color = if link || matches!(choice, Choice::Rotate) {
             Color::NONE
         } else if disabled {
             Color::srgb(0.08, 0.08, 0.08)
@@ -814,6 +830,9 @@ pub(super) fn sync(
         } else {
             Color::srgba(0.025, 0.11, 0.15, 0.96)
         };
+        if color.0 != next_color {
+            color.0 = next_color;
+        }
     }
 }
 #[derive(Resource, Default)]
@@ -828,10 +847,16 @@ fn preview_continuity(world: &mut World, wanted: bool) -> serde_json::Value {
     let preview = world.resource::<preview::Preview>();
     let ready = preview.ready;
     let model_visible = preview.model_visible(world);
-    let viewport_visible = world
-        .query_filtered::<&Visibility, With<ViewportNode>>()
-        .iter(world)
-        .any(|v| *v != Visibility::Hidden);
+    let viewport = world
+        .query_filtered::<(&Visibility, &ComputedNode, &UiGlobalTransform), With<ViewportNode>>()
+        .single(world)
+        .ok();
+    let viewport_visible = viewport.is_some_and(|(v, _, _)| *v != Visibility::Hidden);
+    let viewport_pixels = viewport.map(|(_, node, transform)| {
+        let size = node.size();
+        let top_left = transform.affine().translation - size * 0.5;
+        [top_left.x, top_left.y, size.x, size.y]
+    });
     let page = world.resource::<Menu>().page;
     let premature = !ready
         && world
@@ -860,7 +885,7 @@ fn preview_continuity(world: &mut World, wanted: bool) -> serde_json::Value {
     }
     serde_json::json!({"frames":evidence.frames,"gaps":evidence.gaps,"pending":evidence.pending,
         "premature_actions":evidence.premature_actions,"model_visible":model_visible,
-        "viewport_visible":viewport_visible})
+        "viewport_visible":viewport_visible,"viewport_pixels":viewport_pixels})
 }
 pub(super) fn evidence(world: &mut World) {
     if std::env::var_os("THEIA_WORLD_INPUT_OS_QUALIFY").is_none() {
@@ -935,7 +960,10 @@ pub(super) fn evidence(world: &mut World) {
     let ready = world.resource::<preview::Preview>().ready;
     let registration = registration::evidence(world);
     let continuity = preview_continuity(world, preview_visible);
-    let value = serde_json::json!({"preview_continuity":continuity,"registration":registration,"page":page,"appearance":appearance,"message":message,"invalid_name":invalid_name,"preview_yaw":preview_yaw,"preview_zoom":preview_zoom,"preview_ready":ready,"preview_visible":preview_visible,"character_count":character_count,"disabled":disabled,"widgets":geometry,"theme":crate::ui_theme::snapshot(world)});
+    let options = creation::evidence(world);
+    let dye_controls = dyes::evidence(world);
+    let heroes = crate::modular_hero::qualification(world);
+    let value = serde_json::json!({"options":options,"dye_controls":dye_controls,"modular_heroes":heroes,"preview_continuity":continuity,"registration":registration,"page":page,"appearance":appearance,"message":message,"invalid_name":invalid_name,"preview_yaw":preview_yaw,"preview_zoom":preview_zoom,"preview_ready":ready,"preview_visible":preview_visible,"character_count":character_count,"disabled":disabled,"widgets":geometry,"theme":crate::ui_theme::snapshot(world)});
     let temporary = path.with_extension("tmp");
     if std::fs::write(&temporary, serde_json::to_vec(&value).unwrap()).is_ok() {
         let _ = std::fs::rename(temporary, path);
@@ -992,35 +1020,45 @@ pub(super) fn anchor(world: &mut World) {
     let Some(feet) = camera.world_to_ndc(transform, Vec3::ZERO) else {
         return;
     };
-    let size = world
-        .query_filtered::<&ComputedNode, With<ViewportNode>>()
-        .single(world)
-        .map(|n| n.size() * n.inverse_scale_factor())
-        .unwrap_or(Vec2::ZERO);
-    if size.min_element() <= 1. {
-        return;
-    }
     let scale = world.resource::<UiScale>().0;
     let window = world
         .query::<&Window>()
         .single(world)
-        .map(|w| Vec2::new(w.width(), w.height()) / scale);
-    let Ok(window) = window else {
+        .map(|w| (w.physical_size().as_vec2(), w.scale_factor() * scale));
+    let Ok((window_pixels, pixels_per_unit)) = window else {
         return;
     };
-    let stage = creation::stage(window, world.resource::<Menu>().page);
-    let position = stage.truncate() - size * Vec2::new((feet.x + 1.) * 0.5, (1. - feet.y) * 0.5);
-    let zoom = world.resource::<Menu>().zoom;
-    let art = window;
+    let menu = world.resource::<Menu>();
+    let stage = creation::stage(window_pixels / pixels_per_unit, menu.page);
+    // A fractional size can round differently when moved. Feeding the rounded
+    // layout size back into the anchor then moves the node again, alternating
+    // its position and render target size. Snap both from the same inputs.
+    let size_pixels = (window_pixels * Vec2::new(0.34, 0.82) * menu.zoom)
+        .round()
+        .max(Vec2::ONE);
+    let feet_fraction = Vec2::new((feet.x + 1.) * 0.5, (1. - feet.y) * 0.5);
+    let position = (stage.truncate() * pixels_per_unit - size_pixels * feet_fraction).round()
+        / pixels_per_unit;
+    let size = size_pixels / pixels_per_unit;
     for (screen, mut node) in world
         .query_filtered::<(&Screen, &mut Node), Without<Placement>>()
         .iter_mut(world)
     {
         if screen.0 == Page::Entering {
-            node.left = px(position.x);
-            node.top = px(position.y);
-            node.height = px(art.y * 0.82 * zoom);
-            node.width = px(art.x * 0.34 * zoom);
+            if node.left != px(position.x) {
+                node.left = px(position.x);
+            }
+            if node.top != px(position.y) {
+                node.top = px(position.y);
+            }
+            let height = px(size.y);
+            if node.height != height {
+                node.height = height;
+            }
+            let width = px(size.x);
+            if node.width != width {
+                node.width = width;
+            }
         }
     }
 }
@@ -1057,6 +1095,31 @@ mod tests {
             .init_resource::<bevy::picking::pointer::PointerMap>()
             .add_systems(Startup, setup);
         app.update();
+        let choices: Vec<_> = app
+            .world_mut()
+            .query::<&Choice>()
+            .iter(app.world())
+            .filter_map(|c| {
+                if let Choice::Appearance(field, value) = c {
+                    Some((*field, *value))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let unique: std::collections::BTreeSet<_> = choices.iter().copied().collect();
+        assert_eq!(
+            unique.len(),
+            choices.len(),
+            "Every appearance option has exactly one control"
+        );
+        assert_eq!(
+            choices.len(),
+            theia_core::appearance::CHOICE_COUNTS
+                .iter()
+                .map(|&n| usize::from(n))
+                .sum::<usize>()
+        );
         assert_eq!(
             app.world_mut()
                 .query::<&NameInput>()

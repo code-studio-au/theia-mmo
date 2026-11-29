@@ -4,10 +4,15 @@ use bevy::{input_focus::tab_navigation::TabIndex, text::EditableText, ui_widgets
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Category {
+    Body,
     Hair,
     Face,
     Features,
     Outfit,
+    Arms,
+    Legs,
+    Headwear,
+    Accessories,
 }
 #[derive(Component, Clone, Copy)]
 pub(super) enum Region {
@@ -20,24 +25,49 @@ pub(super) enum Region {
 #[derive(Component)]
 pub(super) struct PageContent(Category);
 #[derive(Component)]
-pub(super) struct Tile(usize);
+pub(super) struct ScrollTrack(Entity);
 #[derive(Component)]
-pub(super) struct Thumbnail(usize, u8);
+pub(super) struct ScrollArea;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Colours {
+    Skin,
+    Hair,
+    Dyes,
+}
+#[derive(Component)]
+pub(super) struct ColourContent(Colours);
+pub(super) fn dye_category(category: Category) -> bool {
+    matches!(
+        category,
+        Category::Outfit
+            | Category::Arms
+            | Category::Legs
+            | Category::Headwear
+            | Category::Accessories
+    )
+}
+fn colour_category(category: Category) -> Colours {
+    if dye_category(category) {
+        Colours::Dyes
+    } else if category == Category::Hair {
+        Colours::Hair
+    } else {
+        Colours::Skin
+    }
+}
+#[derive(Component)]
+pub(super) struct Tile(usize, u8);
+#[derive(Component)]
+pub(super) struct FieldHeading(usize, &'static str);
+#[derive(Component)]
+pub(super) struct Thumbnail;
 
 pub(super) fn select(current: Appearance, field: usize, value: u8) -> Appearance {
-    let mut values = current.values();
-    let Some(slot) = values.get_mut(field) else {
-        return current;
-    };
-    *slot = value;
-    if values[0] == 1 {
-        values[3] = 0;
-    }
-    Appearance::new(values).unwrap_or(current)
+    current.select(field, value)
 }
 pub(super) fn randomized(mut seed: u64) -> Appearance {
     // Cosmetic-only deterministic mixer. No gameplay or security randomness.
-    let mut values = [0; 7];
+    let mut values = Appearance::default().values();
     for (value, count) in values.iter_mut().zip(theia_core::appearance::CHOICE_COUNTS) {
         seed = seed.wrapping_add(0x9e3779b97f4a7c15);
         let mut mixed = seed;
@@ -45,13 +75,14 @@ pub(super) fn randomized(mut seed: u64) -> Appearance {
         mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d049bb133111eb);
         *value = ((mixed ^ (mixed >> 31)) % u64::from(count)) as u8;
     }
-    if values[0] == 1 {
-        values[3] = 0;
+    let body = values[0];
+    for (i, value) in values.iter_mut().enumerate().skip(1) {
+        *value %= theia_core::appearance::choice_count(body, i);
     }
     Appearance::new(values).expect("Bounded cosmetic choices")
 }
 fn label(parent: &mut ChildSpawnerCommands, caption: &str) {
-    parent.spawn(text(caption, 22.)).insert(TextColor(GOLD));
+    crate::ui_theme::heading(parent, caption);
 }
 fn panel(parent: &mut ChildSpawnerCommands, region: Region) -> Entity {
     parent
@@ -70,14 +101,11 @@ fn panel(parent: &mut ChildSpawnerCommands, region: Region) -> Entity {
         ))
         .id()
 }
-fn tiles(
-    parent: &mut ChildSpawnerCommands,
-    field: usize,
-    captions: &[&str],
-    atlas: Option<&Handle<Image>>,
-) {
+fn tiles(parent: &mut ChildSpawnerCommands, field: usize, first: u8, captions: &[&str]) {
+    let wide = matches!(field, 0 | 1 | 2 | 3 | 7 | 18 | 20);
     parent
         .spawn(Node {
+            flex_shrink: 0.,
             flex_wrap: FlexWrap::Wrap,
             column_gap: px(10),
             row_gap: px(10),
@@ -85,41 +113,58 @@ fn tiles(
         })
         .with_children(|row| {
             for (value, caption) in captions.iter().enumerate() {
-                let id = button(row, Choice::Appearance(field, value as u8), caption);
+                let value = first + value as u8;
+                let id = button(row, Choice::Appearance(field, value), "");
                 row.commands().entity(id).insert((
                     crate::ui_theme::Style::Slot,
-                    Tile(field),
+                    Tile(field, value),
                     AccessibleLabel::new(format!(
                         "{}: {caption}",
                         theia_core::appearance::LABELS[field]
                     )),
                     crate::ui_theme::slot::frame(Node {
-                        width: percent(if field == 0 { 46. } else { 30. }),
+                        width: percent(if wide { 46. } else { 30. }),
+                        flex_shrink: 0.,
                         height: px(if field == 0 { 62. } else { 100. }),
-                        padding: UiRect {
-                            left: px(8),
-                            right: px(8),
-                            top: px(8),
-                            bottom: px(20),
-                        },
+                        padding: UiRect::all(px(3)),
                         flex_direction: FlexDirection::ColumnReverse,
                         justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
                         ..default()
                     }),
                 ));
-                if let Some(atlas) = atlas {
+                let fallback = value == 0 && matches!(field, 2 | 3 | 7..=28);
+                if fallback {
+                    if (8..18).contains(&field) {
+                        row.commands().entity(id).with_child((
+                            crate::ui_theme::Icon(31),
+                            Pickable::IGNORE,
+                            Node {
+                                width: px(48),
+                                height: px(48),
+                                ..default()
+                            },
+                        ));
+                    } else {
+                        row.commands().entity(id).with_child(text("×", 42.));
+                    }
+                } else {
                     row.commands().entity(id).with_child((
-                        Thumbnail(field, value as u8),
+                        Thumbnail,
+                        Visibility::Hidden,
                         ImageNode {
-                            image: atlas.clone(),
-                            rect: Some(thumbnail_rect(0, field, value as u8)),
+                            rect: Some(thumbnail_rect(field, value)),
                             ..default()
                         },
                         Pickable::IGNORE,
                         Node {
-                            width: px(72),
-                            height: px(72),
+                            position_type: PositionType::Absolute,
+                            left: px(3),
+                            top: px(3),
+                            right: px(3),
+                            bottom: px(3),
+                            width: Val::Auto,
+                            height: Val::Auto,
                             min_height: px(0),
                             ..default()
                         },
@@ -127,6 +172,27 @@ fn tiles(
                 }
             }
         });
+}
+fn part_group(
+    parent: &mut ChildSpawnerCommands,
+    field: usize,
+    options: std::ops::Range<u8>,
+    heading: &'static str,
+) {
+    parent.spawn((
+        FieldHeading(field, heading),
+        text(heading, 22.),
+        Node {
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
+    let captions: Vec<_> = options
+        .clone()
+        .map(|v| theia_core::appearance::option_label(0, field, v))
+        .collect();
+    let captions: Vec<_> = captions.iter().map(String::as_str).collect();
+    tiles(parent, field, options.start, &captions);
 }
 fn swatches(parent: &mut ChildSpawnerCommands, field: usize, colours: &[[u8; 3]]) {
     parent
@@ -137,7 +203,15 @@ fn swatches(parent: &mut ChildSpawnerCommands, field: usize, colours: &[[u8; 3]]
             ..default()
         })
         .with_children(|row| {
-            for (value, colour) in colours.iter().enumerate() {
+            let mut order: Vec<_> = colours.iter().enumerate().collect();
+            if field == 4 {
+                order.sort_by_key(|(_, c)| {
+                    std::cmp::Reverse(
+                        2126 * u32::from(c[0]) + 7152 * u32::from(c[1]) + 722 * u32::from(c[2]),
+                    )
+                });
+            }
+            for (value, colour) in order {
                 let id = button(row, Choice::Appearance(field, value as u8), "");
                 row.commands()
                     .entity(id)
@@ -149,8 +223,8 @@ fn swatches(parent: &mut ChildSpawnerCommands, field: usize, colours: &[[u8; 3]]
                             value + 1
                         )),
                         crate::ui_theme::slot::frame(Node {
-                            width: px(46),
-                            height: px(46),
+                            width: px(if field == 4 { 38. } else { 46. }),
+                            height: px(if field == 4 { 38. } else { 46. }),
                             padding: UiRect::all(px(6)),
                             ..default()
                         }),
@@ -167,46 +241,62 @@ fn swatches(parent: &mut ChildSpawnerCommands, field: usize, colours: &[[u8; 3]]
             }
         });
 }
-fn unavailable(parent: &mut ChildSpawnerCommands, caption: &str) {
-    let id = crate::fantasy_ui::kit::disabled(parent, caption);
-    parent.commands().entity(id).insert(Node {
+fn scroll_node() -> Node {
+    Node {
         width: percent(100),
-        min_height: px(38),
-        padding: UiRect::axes(px(16), px(5)),
-        align_items: AlignItems::Center,
-        ..default()
-    });
+        flex_grow: 1.,
+        min_height: px(0),
+        padding: UiRect::right(px(18)),
+        overflow: Overflow::scroll_y(),
+        ..column()
+    }
 }
-fn navigation_unavailable(parent: &mut ChildSpawnerCommands, caption: &str, sprite: &'static str) {
-    let id = crate::fantasy_ui::kit::disabled(parent, caption);
+fn scrollbar(parent: &mut ChildSpawnerCommands, area: Entity) {
     parent
-        .commands()
-        .entity(id)
-        .insert(Node {
-            width: percent(100),
-            min_height: px(50),
-            padding: UiRect {
-                left: px(44),
-                right: px(8),
-                top: px(8),
-                bottom: px(8),
-            },
-            align_items: AlignItems::Center,
-            ..default()
-        })
-        .with_child((
-            crate::ui_theme::Sprite(sprite),
-            crate::ui_theme::Muted,
+        .spawn((
+            ScrollTrack(area),
+            bevy::ui_widgets::Scrollbar::new(
+                area,
+                bevy::ui_widgets::ControlOrientation::Vertical,
+                28.,
+            ),
             Node {
                 position_type: PositionType::Absolute,
-                left: px(10),
-                width: px(26),
-                height: px(26),
+                width: px(10),
+                right: px(8),
+                top: px(14),
+                bottom: px(14),
+                border_radius: BorderRadius::all(px(5)),
                 ..default()
             },
+            BackgroundColor(Color::srgb(0.025, 0.05, 0.07)),
+        ))
+        .observe(wheel)
+        .with_child((
+            bevy::ui_widgets::ScrollbarThumb {
+                border_radius: BorderRadius::all(px(5)),
+                ..default()
+            },
+            BackgroundColor(GOLD),
         ));
 }
-pub(super) fn setup(root: &mut ChildSpawnerCommands, atlas: Option<Handle<Image>>) {
+pub(super) fn colours(menu: Res<Menu>, mut panes: Query<(&ColourContent, &mut Node)>) {
+    if menu.page != Page::Create {
+        return;
+    }
+    let selected = colour_category(menu.category);
+    for (content, mut node) in &mut panes {
+        let display = if selected == content.0 {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+pub(super) fn setup(root: &mut ChildSpawnerCommands) {
     root.spawn((Screen(Page::Create), Placement::Creation, Node::default()))
         .with_children(|root| {
             root.spawn((
@@ -223,24 +313,30 @@ pub(super) fn setup(root: &mut ChildSpawnerCommands, atlas: Option<Handle<Image>
             .with_child(text("Character Customisation", 30.));
             let navigation = panel(root, Region::Navigation);
             root.commands().entity(navigation).with_children(|nav| {
-                navigation_unavailable(nav, "Race", "icon.party");
                 for (category, caption) in [
+                    (Category::Body, "Body"),
                     (Category::Hair, "Hair"),
                     (Category::Face, "Face"),
                     (Category::Features, "Features"),
                     (Category::Outfit, "Outfit"),
+                    (Category::Arms, "Arms"),
+                    (Category::Legs, "Legs"),
+                    (Category::Headwear, "Headwear"),
+                    (Category::Accessories, "Accessories"),
                 ] {
-                    let id = button(nav, Choice::Category(category), caption);
+                    let id = button(nav, Choice::Category(category), "");
+                    nav.commands().entity(id).with_child(text(caption, 15.));
                     nav.commands().entity(id).insert((
                         crate::ui_theme::Style::Tab,
                         Node {
                             width: percent(100),
-                            min_height: px(50),
+                            min_height: px(38),
+                            flex_shrink: 0.,
                             padding: UiRect {
-                                left: px(44),
+                                left: px(40),
                                 right: px(8),
-                                top: px(8),
-                                bottom: px(8),
+                                top: px(6),
+                                bottom: px(6),
                             },
                             align_items: AlignItems::Center,
                             ..default()
@@ -262,7 +358,7 @@ pub(super) fn setup(root: &mut ChildSpawnerCommands, atlas: Option<Handle<Image>
                                     .entity(icon)
                                     .insert(crate::ui_theme::Icon(34));
                             }
-                            Category::Face => {
+                            Category::Face | Category::Body => {
                                 item.commands()
                                     .entity(icon)
                                     .insert(crate::ui_theme::Icon(35));
@@ -272,7 +368,11 @@ pub(super) fn setup(root: &mut ChildSpawnerCommands, atlas: Option<Handle<Image>
                                     .entity(icon)
                                     .insert(crate::ui_theme::Sprite("icon.starburst"));
                             }
-                            Category::Outfit => {
+                            Category::Outfit
+                            | Category::Arms
+                            | Category::Legs
+                            | Category::Headwear
+                            | Category::Accessories => {
                                 item.commands()
                                     .entity(icon)
                                     .insert(crate::ui_theme::Sprite("icon.armour"));
@@ -280,88 +380,89 @@ pub(super) fn setup(root: &mut ChildSpawnerCommands, atlas: Option<Handle<Image>
                         }
                     });
                 }
-                navigation_unavailable(nav, "Markings", "icon.feather");
             });
             let body = panel(root, Region::Body);
             root.commands().entity(body).with_children(|body| {
-                crate::ui_theme::heading(body, "Appearance");
-                label(body, "Body");
-                tiles(body, 0, &["Masculine", "Feminine"], atlas.as_ref());
-                label(body, "Skin Tone");
-                swatches(
-                    body,
-                    4,
-                    &[
-                        [255, 204, 174],
-                        [209, 162, 117],
-                        [144, 104, 80],
-                        [113, 76, 57],
-                    ],
-                );
-                unavailable(body, "Body Type");
-                unavailable(body, "Height");
-                unavailable(body, "Build");
-            });
-            let options = panel(root, Region::Options);
-            root.commands().entity(options).with_children(|options| {
-                for category in [
-                    Category::Hair,
-                    Category::Face,
-                    Category::Features,
-                    Category::Outfit,
-                ] {
-                    options
+                for kind in [Colours::Skin, Colours::Hair, Colours::Dyes] {
+                    let area = body
                         .spawn((
-                            PageContent(category),
-                            Node {
-                                row_gap: px(18),
-                                ..column()
-                            },
+                            ColourContent(kind),
+                            ScrollArea,
+                            ScrollPosition::default(),
+                            bevy::picking::hover::Hovered::default(),
+                            scroll_node(),
                         ))
-                        .with_children(|body| match category {
-                            Category::Hair => {
-                                crate::ui_theme::heading(body, "Hair Style");
-                                tiles(
-                                    body,
-                                    2,
-                                    &["None", "Style 1", "Style 2", "Style 3", "Style 4"],
-                                    atlas.as_ref(),
-                                );
-                                label(body, "Hair Colour");
+                        .observe(wheel)
+                        .with_children(|colours| match kind {
+                            Colours::Skin => {
+                                label(colours, "Skin colour");
+                                swatches(colours, 4, theia_core::appearance::skin_colours());
+                            }
+                            Colours::Hair => {
+                                label(colours, "Hair colour");
                                 swatches(
-                                    body,
+                                    colours,
                                     5,
                                     &[[67, 54, 34], [40, 38, 36], [218, 179, 107], [165, 80, 42]],
                                 );
-                                unavailable(body, "Highlights");
-                                unavailable(body, "Hair Accessory");
                             }
-                            Category::Face => {
-                                crate::ui_theme::heading(body, "Face Shape");
-                                tiles(
+                            Colours::Dyes => dyes::setup(colours),
+                        })
+                        .id();
+                    scrollbar(body, area);
+                }
+            });
+            let options = panel(root, Region::Options);
+            root.commands().entity(options).with_children(|options| {
+                for (category, name) in [
+                    (Category::Body, "Body"),
+                    (Category::Hair, "Hair"),
+                    (Category::Face, "Face"),
+                    (Category::Features, "Features"),
+                    (Category::Outfit, "Outfit"),
+                    (Category::Arms, "Arms"),
+                    (Category::Legs, "Legs"),
+                    (Category::Headwear, "Headwear"),
+                    (Category::Accessories, "Accessories"),
+                ] {
+                    let area = options
+                        .spawn((
+                            PageContent(category),
+                            ScrollArea,
+                            ScrollPosition::default(),
+                            bevy::picking::hover::Hovered::default(),
+                            scroll_node(),
+                        ))
+                        .observe(wheel)
+                        .with_children(|body| {
+                            if category == Category::Body {
+                                label(body, "Body type");
+                                tiles(body, 0, 0, &["Male", "Female"]);
+                            }
+                            for (field, _) in theia_core::appearance::catalogue()
+                                .iter()
+                                .enumerate()
+                                .filter(|(i, f)| !matches!(*i, 0 | 4 | 5) && f.category == name)
+                            {
+                                use theia_core::appearance::{CHOICE_COUNTS, LABELS};
+                                let (end, heading) = if field == 1 {
+                                    (23, "Face")
+                                } else {
+                                    (CHOICE_COUNTS[field], LABELS[field])
+                                };
+                                part_group(body, field, 0..end, heading);
+                            }
+                            if category == Category::Headwear {
+                                part_group(
                                     body,
                                     1,
-                                    &["Face 1", "Face 2", "Face 3", "Face 4"],
-                                    atlas.as_ref(),
+                                    23..theia_core::appearance::CHOICE_COUNTS[1],
+                                    "Face coverings",
                                 );
-                                unavailable(body, "Eye Colour");
                             }
-                            Category::Features => {
-                                crate::ui_theme::heading(body, "Facial Hair");
-                                tiles(
-                                    body,
-                                    3,
-                                    &["None", "Style 1", "Style 2", "Style 3"],
-                                    atlas.as_ref(),
-                                );
-                                unavailable(body, "Scars");
-                            }
-                            Category::Outfit => {
-                                crate::ui_theme::heading(body, "Outfit");
-                                tiles(body, 6, &["Outfit 1", "Outfit 2"], atlas.as_ref());
-                                unavailable(body, "Accessories");
-                            }
-                        });
+                        })
+                        .id();
+                    scrollbar(options, area);
                 }
             });
             let footer = panel(root, Region::Footer);
@@ -420,8 +521,8 @@ pub(super) fn setup(root: &mut ChildSpawnerCommands, atlas: Option<Handle<Image>
 }
 fn widths(size: Vec2) -> (f32, f32, f32) {
     (
-        (size.x * 0.12).clamp(140., 190.),
-        (size.x * 0.18).clamp(220., 300.),
+        (size.x * 0.12).clamp(180., 190.),
+        (size.x * 0.20).clamp(260., 330.),
         (size.x * 0.29).clamp(300., 470.),
     )
 }
@@ -439,15 +540,15 @@ pub(super) fn stage(size: Vec2, page: Page) -> Vec3 {
         (right - left).max(100.),
     )
 }
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(super) fn sync(
+    server: Option<Res<AssetServer>>,
+    mut skin_atlas: Local<Option<([u8; 2], Handle<Image>)>>,
+    mut previous: Local<Option<(Vec2, u8, Category, Option<bevy::asset::AssetId<Image>>)>>,
     menu: Res<Menu>,
     windows: Query<&Window>,
     scale: Res<UiScale>,
-    mut thumbnails: Query<
-        (&Thumbnail, &mut ImageNode, &mut Node),
-        (Without<Region>, Without<PageContent>, Without<Tile>),
-    >,
+    mut thumbnails: Query<(&mut ImageNode, &mut Visibility), With<Thumbnail>>,
     mut regions: Query<
         (&Region, &mut Node),
         (Without<PageContent>, Without<Tile>, Without<Thumbnail>),
@@ -461,10 +562,51 @@ pub(super) fn sync(
         (Without<Region>, Without<PageContent>, Without<Thumbnail>),
     >,
 ) {
+    if menu.page != Page::Create {
+        if skin_atlas.take().is_some() {
+            for (mut image, mut visibility) in &mut thumbnails {
+                image.image = Handle::default();
+                *visibility = Visibility::Hidden;
+            }
+            *previous = None;
+        }
+        return;
+    }
     let size = windows
         .single()
         .map(|w| Vec2::new(w.width(), w.height()) / scale.0)
         .unwrap_or(Vec2::new(1600., 900.));
+    let [body, _, _, _, skin, ..] = menu.appearance.values();
+    if let Some(server) = server.as_ref()
+        && skin_atlas
+            .as_ref()
+            .is_none_or(|(current, _)| *current != [body, skin])
+    {
+        *skin_atlas = Some((
+            [body, skin],
+            server
+                .load_builder()
+                .with_settings(|settings: &mut bevy::image::ImageLoaderSettings| {
+                    settings.asset_usage = bevy::asset::RenderAssetUsages::RENDER_WORLD;
+                })
+                .load(format!(
+                    "players://appearance-options-body-{body}-skin-{skin}.png"
+                )),
+        ));
+    }
+    let ready_atlas = skin_atlas
+        .as_ref()
+        .filter(|(_, handle)| {
+            server
+                .as_ref()
+                .is_some_and(|s| s.is_loaded_with_dependencies(handle.id()))
+        })
+        .map(|(_, h)| h);
+    let layout = (size, body, menu.category, ready_atlas.map(|h| h.id()));
+    if previous.as_ref() == Some(&layout) {
+        return;
+    }
+    *previous = Some(layout);
     let (rail, body, options) = widths(size);
     let top = (size.y * 0.15).clamp(100., 170.);
     for (region, mut node) in &mut regions {
@@ -489,30 +631,23 @@ pub(super) fn sync(
             node.row_gap = px(if size.y < 800. { 10. } else { 14. });
         }
     }
-    for (thumbnail, mut image, mut node) in &mut thumbnails {
-        let extent = if thumbnail.0 == 0 {
-            68.
-        } else if size.y < 800. {
-            42.
-        } else {
-            76.
-        };
-        node.width = px(extent);
-        node.height = px(extent);
-        image.rect = Some(thumbnail_rect(
-            menu.appearance.values()[0],
-            thumbnail.0,
-            thumbnail.1,
-        ));
+    if let Some(atlas) = ready_atlas {
+        for (mut image, mut visibility) in &mut thumbnails {
+            if image.image != *atlas {
+                image.image = atlas.clone();
+                *visibility = Visibility::Inherited;
+            }
+        }
     }
     for (tile, mut node) in &mut tiles {
-        node.height = px(if tile.0 == 0 {
-            120.
-        } else if size.y < 800. {
-            94.
-        } else {
-            136.
-        });
+        node.display =
+            if tile.1 < theia_core::appearance::choice_count(menu.appearance.values()[0], tile.0) {
+                Display::Flex
+            } else {
+                Display::None
+            };
+        node.height = Val::Auto;
+        node.aspect_ratio = Some(1.);
     }
     for (content, mut node) in &mut pages {
         node.display = if menu.category == content.0 {
@@ -524,27 +659,153 @@ pub(super) fn sync(
     }
 }
 
-pub(super) fn thumbnail_rect(body: u8, field: usize, value: u8) -> Rect {
-    let index = if field == 0 {
-        usize::from(value) * 16
-    } else {
-        usize::from(body) * 16
-            + match field {
-                1 => 1,
-                2 => 5,
-                3 => 10,
-                6 => 14,
-                _ => 0,
-            }
-            + usize::from(value)
+fn thumbnail_rect(field: usize, value: u8) -> Rect {
+    let counts = theia_core::appearance::CHOICE_COUNTS;
+    let index = counts[..field]
+        .iter()
+        .map(|&n| usize::from(n))
+        .sum::<usize>()
+        + usize::from(value);
+    let min = Vec2::new(
+        (index % OPTION_ATLAS_COLUMNS) as f32,
+        (index / OPTION_ATLAS_COLUMNS) as f32,
+    ) * OPTION_TILE_SIZE as f32;
+    Rect::from_corners(min, min + Vec2::splat(OPTION_TILE_SIZE as f32))
+}
+
+pub(super) fn wheel(
+    mut event: On<bevy::picking::events::PointerScroll>,
+    menu: Res<Menu>,
+    windows: Query<&Window>,
+    bars: Query<&bevy::ui_widgets::Scrollbar>,
+    mut panes: Query<(&ComputedNode, &mut ScrollPosition), With<ScrollArea>>,
+) {
+    let target = bars
+        .get(event.entity)
+        .map_or(event.entity, |bar| bar.target);
+    let Ok((node, mut position)) = panes.get_mut(target) else {
+        return;
     };
-    Rect::from_corners(
-        Vec2::new((index % 8 * 256) as f32, (index / 8 * 256) as f32),
-        Vec2::new(
-            (index % 8 * 256 + 256) as f32,
-            (index / 8 * 256 + 256) as f32,
-        ),
-    )
+    event.propagate(false);
+    if menu.page != Page::Create
+        || node.size().min_element() <= 0.
+        || !windows.single().is_ok_and(|w| w.focused)
+        || !event.y.is_finite()
+    {
+        return;
+    }
+    let delta = -event.y
+        * if event.unit == bevy::input::mouse::MouseScrollUnit::Line {
+            48.
+        } else {
+            1.
+        };
+    let maximum = ((node.content_size().y - node.size().y) * node.inverse_scale_factor()).max(0.);
+    position.y = (position.y + delta).clamp(0., maximum);
+}
+pub(super) fn scroll(
+    menu: Res<Menu>,
+    panes: Query<(&ComputedNode, &ScrollPosition), With<ScrollArea>>,
+    mut tracks: Query<(&ScrollTrack, &mut Node)>,
+    mut headings: Query<(&FieldHeading, &mut Text)>,
+) {
+    if menu.page != Page::Create {
+        return;
+    }
+    for (track, mut node) in &mut tracks {
+        let overflow = panes.get(track.0).is_ok_and(|(n, _)| {
+            n.size().min_element() > 0. && n.content_size().y > n.size().y + 1.
+        });
+        let display = if overflow {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    for (FieldHeading(field, heading), mut label) in &mut headings {
+        let suffix = if menu.appearance.concealed(*field) {
+            " (covered)"
+        } else {
+            ""
+        };
+        let next = format!("{heading}{suffix}");
+        if label.0 != next {
+            **label = next;
+        }
+    }
+}
+
+/// Bounds for the owned native input harness; no account data.
+pub(super) fn evidence(world: &mut World) -> serde_json::Value {
+    let scale = world.resource::<UiScale>().0;
+    let bounds = |node: &ComputedNode, transform: &bevy::ui::UiGlobalTransform| {
+        let factor = crate::fantasy_ui::window_factor(node, scale);
+        let centre = transform.affine().translation * factor;
+        let size = node.size() * factor * transform.affine().matrix2.x_axis.length();
+        [
+            centre.x - size.x / 2.,
+            centre.y - size.y / 2.,
+            size.x,
+            size.y,
+        ]
+    };
+    let panes:Vec<_>=world.query_filtered::<(Entity,Option<&PageContent>,Option<&ColourContent>,&ComputedNode,&bevy::ui::UiGlobalTransform,&ScrollPosition),With<ScrollArea>>().iter(world)
+        .filter(|(_,_,_,node,_,_)|node.size().min_element()>0.)
+        .map(|(entity,page,colours,node,transform,position)| (entity,colours.is_some(),serde_json::json!({"category":page.map(|p|format!("{:?}",p.0)),"rect":bounds(node,transform),"scroll":position.y}))).collect();
+    let mut result = serde_json::Value::Null;
+    let mut colours = serde_json::Value::Null;
+    for (target, is_colour, mut pane) in panes {
+        let bar = world
+            .query::<(
+                &ScrollTrack,
+                &ComputedNode,
+                &bevy::ui::UiGlobalTransform,
+                &Children,
+            )>()
+            .iter(world)
+            .find_map(|(track, node, transform, children)| {
+                (track.0 == target && node.size().min_element() > 0.)
+                    .then(|| (bounds(node, transform), children.iter().collect::<Vec<_>>()))
+            });
+        if let Some((rect, children)) = bar {
+            pane["scrollbar"] = serde_json::json!(rect);
+            for child in children {
+                if let (Some(node), Some(transform)) = (
+                    world.get::<ComputedNode>(child),
+                    world.get::<bevy::ui::UiGlobalTransform>(child),
+                ) {
+                    pane["thumb"] = serde_json::json!(bounds(node, transform));
+                }
+            }
+        }
+        if is_colour {
+            colours = pane;
+        } else {
+            result = pane;
+        }
+    }
+    let atlas_id = world
+        .query::<(&Thumbnail, &ImageNode)>()
+        .iter(world)
+        .find_map(|(_, image)| {
+            world
+                .get_resource::<AssetServer>()?
+                .get_path(image.image.id())
+                .filter(|path| {
+                    path.path()
+                        .to_string_lossy()
+                        .starts_with("appearance-options-body-")
+                })
+        })
+        .map(|path| path.path().to_string_lossy().into_owned());
+    if !result.is_null() {
+        result["skin_atlas"] = serde_json::json!(atlas_id);
+        result["colours"] = colours;
+    }
+    result
 }
 
 #[cfg(test)]
@@ -557,7 +818,7 @@ mod tests {
         let feminine = select(beard, 0, 1);
         assert_eq!(feminine.values()[3], 0);
         assert_eq!(select(feminine, 3, 2), feminine);
-        assert_eq!(select(beard, 7, 1), beard);
+        assert_eq!(select(beard, 99, 1), beard);
         assert_eq!(select(beard, 2, 255), beard);
         for seed in 0..1024 {
             let appearance = randomized(seed);

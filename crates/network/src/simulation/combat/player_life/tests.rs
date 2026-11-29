@@ -17,6 +17,9 @@ const POLICY: &[u8] =
 const RESPAWN: &[u8] =
     include_bytes!("../../../../../../content/gameplay/development-player-respawn.json");
 fn profile(fast: bool) -> Arc<Profile> {
+    profile_with_stats(fast, STATS)
+}
+fn profile_with_stats(fast: bool, stats: &[u8]) -> Arc<Profile> {
     let mut policy: Value = serde_json::from_slice(POLICY).unwrap();
     let mut respawn: Value = serde_json::from_slice(RESPAWN).unwrap();
     if fast {
@@ -27,7 +30,7 @@ fn profile(fast: bool) -> Arc<Profile> {
     }
     Arc::new(
         Profile::from_json(
-            STATS,
+            stats,
             CREATURE,
             &serde_json::to_vec(&policy).unwrap(),
             &serde_json::to_vec(&respawn).unwrap(),
@@ -36,6 +39,9 @@ fn profile(fast: bool) -> Arc<Profile> {
     )
 }
 fn fixture(rate: TickRate, enable: bool) -> (World, EntityKey) {
+    fixture_with_stats(rate, enable, STATS)
+}
+fn fixture_with_stats(rate: TickRate, enable: bool, stats: &[u8]) -> (World, EntityKey) {
     let (mut world, npc) = creatures::tests::fixture(rate);
     world.enable_prediction().unwrap();
     let mut abilities: Value = serde_json::from_slice(include_bytes!(
@@ -60,10 +66,12 @@ fn fixture(rate: TickRate, enable: bool) -> (World, EntityKey) {
     long["cooldown_ms"] = json!(5000);
     abilities["abilities"].as_array_mut().unwrap().push(long);
     world
-        .enable_resource_combat(&serde_json::to_vec(&abilities).unwrap(), 100, 300, STATS)
+        .enable_resource_combat(&serde_json::to_vec(&abilities).unwrap(), 100, 300, stats)
         .unwrap();
     if enable {
-        world.enable_player_life(profile(true)).unwrap();
+        world
+            .enable_player_life(profile_with_stats(true, stats))
+            .unwrap();
     }
     (world, npc)
 }
@@ -1189,6 +1197,85 @@ fn real_completed_world_observations_round_trip_and_gate_each_death_and_respawn_
         saw_respawn |= value.key.generation.get() == 2;
     }
     assert!(saw_dead && saw_respawn);
+}
+
+#[test]
+fn membership_life_updates_accept_regeneration_and_level_gain_during_the_same_life() {
+    use crate::{combat_membership_wire, player_life_wire::ClientState};
+
+    let mut stats: Value = serde_json::from_slice(STATS).unwrap();
+    stats["health_regeneration_per_second"] = json!(1);
+    stats["health_per_level"] = json!(22);
+    let stats = serde_json::to_vec(&stats).unwrap();
+    for rate in [TickRate::Hz20, TickRate::Hz30, TickRate::Hz60] {
+        let (mut world, _) = fixture_with_stats(rate, true, &stats);
+        let actor = join(&mut world, [8006., 8000.]);
+        let life = world.player_life_profile().unwrap().clone();
+        let membership = Arc::new(
+            combat_membership_wire::Profile::from_json(include_bytes!(
+                "../../../../../../content/gameplay/development-combat-membership.json"
+            ))
+            .unwrap(),
+        );
+        let initial = world.player_life_snapshot(actor).unwrap();
+        let mut client = ClientState::with_membership(
+            life.clone(),
+            membership.clone(),
+            initial.key.actor,
+            rate,
+            world.identity(),
+        )
+        .unwrap();
+        let with_membership = |value: Observation| Observation {
+            combat: Some(Default::default()),
+            ..value
+        };
+        let encode = |value| {
+            combat_membership_wire::encode(&life, &membership, rate, &with_membership(value))
+                .unwrap()
+        };
+        client.apply(&encode(initial)).unwrap();
+
+        world.step();
+        let mut combat = world.combat.take().unwrap();
+        assert_eq!(
+            combat
+                .damage_player(&mut world, initial.key, 10)
+                .unwrap()
+                .unwrap()
+                .applied,
+            10
+        );
+        world.combat = Some(combat);
+        let damaged = world.player_life_snapshot(actor).unwrap();
+        client.apply(&encode(damaged)).unwrap();
+
+        for _ in 0..rate.hz() {
+            world.step();
+            let snapshot = world.player_life_snapshot(actor).unwrap();
+            client.apply(&encode(snapshot)).unwrap();
+        }
+        let regenerated = world.player_life_snapshot(actor).unwrap();
+        assert_eq!(regenerated.health, damaged.health + 1);
+        assert_eq!(regenerated.key, initial.key);
+
+        world.step();
+        world.observe_combat_level(actor, 2);
+        let leveled = world.player_life_snapshot(actor).unwrap();
+        assert_eq!(leveled.health, regenerated.health + 22);
+        assert_eq!(leveled.maximum_health, regenerated.maximum_health + 22);
+        assert_eq!(leveled.key, initial.key);
+        client.apply(&encode(leveled)).unwrap();
+        assert!(client.movement_allowed(&world.correction(actor).unwrap().state));
+
+        let excessive = Observation {
+            tick: leveled.tick + 1,
+            health: leveled.health + 2,
+            ..leveled
+        };
+        assert!(client.apply(&encode(excessive)).is_err());
+        assert_eq!(client.current(), Some(&with_membership(leveled)));
+    }
 }
 
 #[test]

@@ -7,6 +7,7 @@ use crate::{
 };
 use serde::Deserialize;
 pub const MAX_CANDIDATES: usize = 256;
+pub const DEFAULT_RANGE_METRES: f64 = 30.;
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
@@ -25,6 +26,19 @@ impl Settings {
     pub fn valid(self) -> bool {
         self.maximum_distance_metres
             .is_none_or(|r| r.is_finite() && (0. ..=4096.).contains(&r) && r > 0.)
+    }
+
+    pub fn in_range(self, from: GlobalPosition, to: GlobalPosition) -> bool {
+        let delta = from.metres().into_iter().zip(to.metres());
+        self.contains_squared_distance(delta.map(|(a, b)| (a - b).powi(2)).sum())
+    }
+
+    fn contains_squared_distance(self, squared: f64) -> bool {
+        squared
+            <= self
+                .maximum_distance_metres
+                .unwrap_or(DEFAULT_RANGE_METRES)
+                .powi(2)
     }
 }
 #[derive(Clone, Copy)]
@@ -68,10 +82,7 @@ pub fn cycle(
         let to = candidate.position.metres();
         let delta = std::array::from_fn::<_, 3, _>(|i| to[i] - from[i]);
         let distance = delta.iter().map(|v| v * v).sum::<f64>();
-        if settings
-            .maximum_distance_metres
-            .is_some_and(|r| distance > r * r)
-        {
+        if !settings.contains_squared_distance(distance) {
             continue;
         }
         let behind = settings.prefer_front && fx * delta[0] + fz * delta[2] < -1e-12;
@@ -216,6 +227,22 @@ mod tests {
                     ..s
                 }
                 .valid()
+            );
+        }
+    }
+    #[test]
+    fn both_directions_skip_enemies_beyond_the_default_range() {
+        let edge = c(2, 0., -30.);
+        let outside = c(3, 0., -30.01);
+        for direction in [Direction::Forward, Direction::Reverse] {
+            let s = Settings::default();
+            assert_eq!(
+                cycle(s, observer(), Some(edge.key), &[edge, outside], direction).unwrap(),
+                Some(edge.key)
+            );
+            assert_eq!(
+                cycle(s, observer(), None, &[outside], direction).unwrap(),
+                None
             );
         }
     }

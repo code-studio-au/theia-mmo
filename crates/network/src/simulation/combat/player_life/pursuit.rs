@@ -527,6 +527,47 @@ impl super::Combat {
             in_melee: visible && distance(position, creature.position) <= reach,
         })
     }
+
+    pub(super) fn prey_target(
+        &self,
+        world: &crate::simulation::World,
+        wolf: EntityKey,
+        prey: EntityKey,
+        sight: f64,
+        reach: f64,
+    ) -> Option<policy::Target> {
+        world.creature_kind(prey).wildlife_id()?;
+        let from = self
+            .creatures
+            .iter()
+            .find(|c| c.key == wolf && c.current > 0)?
+            .position;
+        let victim = self.creatures.iter().find(|c| c.key == prey)?;
+        let spacing = distance(from, victim.position);
+        if spacing > sight {
+            return None;
+        }
+        let patch = world.procedural.as_ref()?.patch(from)?;
+        let a = patch.frame.to_local(from)?;
+        let b = patch.frame.to_local(victim.position)?;
+        let visible = patch.covers(victim.position, None)
+            && patch.scene.line_clear(
+                bevy::math::Vec3::from_array(a.metres()),
+                bevy::math::Vec3::from_array(b.metres()),
+            );
+        Some(policy::Target {
+            // A wildlife respawn receives a fresh entity key, so generation one
+            // is sufficient for the shared pursuit and strike clocks.
+            key: theia_core::player_life::LifeKey {
+                actor: prey,
+                generation: std::num::NonZeroU64::MIN,
+            },
+            position: victim.position,
+            alive: victim.current > 0,
+            visible,
+            in_melee: visible && spacing <= reach,
+        })
+    }
     pub(in crate::simulation) fn advance_pursuit(
         &mut self,
         world: &crate::simulation::World,
@@ -544,6 +585,28 @@ impl super::Combat {
         let mut actors = std::mem::take(&mut self.retaliators);
         let mut result = Vec::with_capacity(actors.len());
         for pve in &mut actors {
+            if let Some(guide) = self.escort_victim(world, pve.npc)
+                && let Some(wolf) = self.creatures.iter().find(|actor| actor.key == pve.npc)
+            {
+                let [x, y, z] = wolf.position.metres();
+                let [gx, gy, gz] = guide.position.metres();
+                let biting = (x - gx).powi(2) + (y - gy).powi(2) + (z - gz).powi(2)
+                    <= pve.profile.retaliation().reach_metres().powi(2);
+                result.push((
+                    pve.npc,
+                    PursuitMotion {
+                        mode: if biting {
+                            policy::Mode::Attack
+                        } else {
+                            policy::Mode::Chase
+                        },
+                        goal: (!biting).then_some(guide.position),
+                        speed: 4.,
+                        look_at: Some(guide.position),
+                    },
+                ));
+                continue;
+            }
             let blocked = world
                 .population_motion
                 .iter()
@@ -586,6 +649,9 @@ impl super::Combat {
                     settings.leash_metres,
                     reach,
                 )
+                .or_else(|| {
+                    self.prey_target(world, pve.npc, key.actor, settings.leash_metres, reach)
+                })
             });
             let provoked = pve.policy.target().and_then(|key| {
                 self.pursuit_target(
@@ -597,16 +663,33 @@ impl super::Combat {
                 )
                 .filter(|t| t.key == key)
             });
-            let candidates = if directive.mode == policy::Mode::Patrol
+            let candidates = if !world.creature_kind(pve.npc).neutral()
+                && directive.mode == policy::Mode::Patrol
                 && runtime.scan_due(world.tick)?
             {
-                world
+                let mut candidates: Vec<_> = world
                     .players
                     .keys()
                     .filter_map(|id| {
                         self.pursuit_target(world, pve.npc, *id, settings.perception_metres, reach)
                     })
-                    .collect::<Vec<_>>()
+                    .collect();
+                if self.wildlife_count != 0
+                    && !candidates
+                        .iter()
+                        .any(|target| target.alive && target.visible)
+                {
+                    candidates.extend(self.creatures.iter().filter_map(|c| {
+                        self.prey_target(
+                            world,
+                            pve.npc,
+                            c.key,
+                            settings.perception_metres.min(8.),
+                            reach,
+                        )
+                    }));
+                }
+                candidates
             } else {
                 Vec::new()
             };
@@ -626,7 +709,7 @@ impl super::Combat {
                 },
             )
         })();
-        let motion = match result {
+        let mut motion = match result {
             Ok(motion) => motion,
             Err(error) => {
                 pve.error = Some(error.to_string());
@@ -652,6 +735,34 @@ impl super::Combat {
                 .saturating_add(u64::from(pve.policy.windup_until().is_some()));
             pve.policy =
                 theia_core::retaliation::State::new(pve.profile.retaliation().clone(), world.rate);
+        }
+        // A fleeing animal keeps moving during the bite windup. Stay with it
+        // inside melee reach while the ordinary attack clock runs.
+        if motion.mode == policy::Mode::Attack
+            && self.wildlife_count != 0
+            && let Some(target) = runtime.directive().target
+            && let Some(wolf) = self.creatures.iter().find(|c| c.key == pve.npc)
+            && let Some(prey) = self.prey_target(
+                world,
+                pve.npc,
+                target.actor,
+                pve.profile.retaliation().reach_metres(),
+                pve.profile.retaliation().reach_metres(),
+            )
+            && prey.alive
+            && prey.visible
+        {
+            let spacing = distance(wolf.position, prey.position);
+            if spacing > 1.1 {
+                let from = wolf.position.metres();
+                let to = prey.position.metres();
+                let fraction = (spacing - 1.1) / spacing;
+                motion.goal = GlobalPosition::new(std::array::from_fn(|axis| {
+                    from[axis] + (to[axis] - from[axis]) * fraction
+                }));
+                motion.mode = policy::Mode::Chase;
+                motion.speed = runtime.settings().chase_speed;
+            }
         }
         pve.pursuit = Some(runtime);
         Some(motion)

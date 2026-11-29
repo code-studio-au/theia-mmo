@@ -414,11 +414,11 @@ fn failed_death_and_provocation_deadlines_and_stale_lives_preserve_health_and_rn
     let runtime = a.white_melee.as_mut().unwrap();
     for seed in 0..=255 {
         runtime.random = outcomes::Random::seed_for_test([seed; 32]);
-        if runtime.creature(state, 1).unwrap().result.health_lost > 0 {
+        if runtime.creature(state, 1, 0).unwrap().result.health_lost > 0 {
             break;
         }
     }
-    assert!(runtime.creature(state, 1).unwrap().result.health_lost > 0);
+    assert!(runtime.creature(state, 1, 0).unwrap().result.health_lost > 0);
     w.tick = u64::MAX - 1;
     assert!(a.apply_white_retaliation(&mut w, npc, life).is_err());
     assert_eq!(a.actors[&id].life.as_ref().unwrap().state.health(), 1);
@@ -443,9 +443,9 @@ fn failed_previews_and_exhausted_npc_sequence_do_not_advance_owned_randomness() 
     let state = a.ordinary_creature_state(&w, npc, life.actor).unwrap();
     let item = ContentId::new("theia.dev.training-sword").unwrap();
     let runtime = a.white_melee.as_mut().unwrap();
-    let first = runtime.weapon(&item, state, 1000).unwrap();
-    assert!(runtime.weapon(&item, state, 1001).is_err());
-    let second = runtime.weapon(&item, state, 1000).unwrap();
+    let first = runtime.weapon(&item, state, 1000, 0).unwrap();
+    assert!(runtime.weapon(&item, state, 1001, 0).is_err());
+    let second = runtime.weapon(&item, state, 1000, 0).unwrap();
     assert_eq!(first.draws, second.draws);
     assert_eq!(runtime.random.base_draws(), 0);
     assert_eq!(runtime.random.draws(), 0);
@@ -564,9 +564,9 @@ fn reference_level_fixture_commits_conditional_glance_and_creature_crushing_draw
         for seed in 0..=255 {
             runtime.random = outcomes::Random::seed_for_test([seed; 32]);
             let preview = if incoming {
-                runtime.creature(state, 100).unwrap()
+                runtime.creature(state, 100, 0).unwrap()
             } else {
-                runtime.weapon(weapon.item(), state, 1000).unwrap()
+                runtime.weapon(weapon.item(), state, 1000, 0).unwrap()
             };
             if preview.result.outcome == desired {
                 found = true;

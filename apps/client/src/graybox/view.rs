@@ -151,7 +151,7 @@ mod tests {
     fn live_distance_changes_restore_camera_and_bound_each_ring() {
         let mut app = App::new();
         app.init_resource::<ViewDistance>()
-            .insert_resource(Graybox::new(procedural::Source::Procedural))
+            .insert_resource(Graybox::new(procedural::Source::Procedural, None))
             .add_systems(Update, configure_camera);
         let camera = app
             .world_mut()

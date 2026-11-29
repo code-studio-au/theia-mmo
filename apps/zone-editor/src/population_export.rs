@@ -73,9 +73,22 @@ fn validate_mode(
         }
         crate::network_test_export::validate_controllers(zone, true)?;
     }
-    let groups: Vec<_> = zone.spawn_groups.iter().filter(|g| g.enabled).collect();
-    if groups.len() != 1 {
-        return Err("Population export requires exactly one enabled spawn group".into());
+    let groups: Vec<_> = zone
+        .spawn_groups
+        .iter()
+        .filter(|g| g.enabled && theia_network::targeting::Kind::wildlife(&g.creature).is_none())
+        .collect();
+    let primary = groups
+        .first()
+        .ok_or("Population export needs an enabled hostile group")?;
+    if groups.len() > 1
+        && (zone.imported_terrain.is_none()
+            || profile.aggro().is_none()
+            || groups.iter().any(|g| {
+                g.creature != primary.creature || g.respawn_seconds != primary.respawn_seconds
+            }))
+    {
+        return Err("Separated hostile groups require imported terrain and the same pursuing definition and respawn delay".into());
     }
     if !gameplay
         && (!zone.quest_areas.is_empty()
@@ -92,7 +105,7 @@ fn validate_mode(
     if !network && !account && !zone.test_players.is_empty() {
         return Err("Population export requires network mode for test-player presets".into());
     }
-    let id = groups[0].id;
+    let id = primary.id;
     population::authoring::binding(zone, id, profile.clone()).map_err(|e| e.to_string())?;
     population::authoring::request(zone, id, spacing, zone.spawn).map_err(|e| e.to_string())?;
     Ok(id)
@@ -179,6 +192,20 @@ fn publish_mode(
         .appearance
         .map(crate::creature_asset::read)
         .transpose()?;
+    let wildlife = zone
+        .spawn_groups
+        .iter()
+        .filter(|g| g.enabled)
+        .filter_map(|g| theia_network::targeting::Kind::wildlife(&g.creature))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .map(|kind| {
+            Ok((
+                kind.wildlife_file().expect("wildlife model"),
+                scenery.wildlife(kind)?,
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let baker = settings
         .baker
         .canonicalize()
@@ -239,15 +266,49 @@ fn publish_mode(
         if let Some(bytes) = &appearance {
             fs::write(stage.join("creature.glb"), bytes).map_err(|e| e.to_string())?;
         }
+        if !wildlife.is_empty() {
+            fs::create_dir(stage.join("wildlife")).map_err(|e| e.to_string())?;
+            for (file, bytes) in &wildlife {
+                fs::write(stage.join("wildlife").join(file), bytes).map_err(|e| e.to_string())?;
+            }
+        }
         let store =
             Arc::new(authored_world::Store::open(&stage.join("world")).map_err(|e| e.to_string())?);
         let access = store.spawn(0).ok_or("Exported world has no player spawn")?;
         let centre = procedural::owner(access).ok_or("Player spawn outside navigation domain")?;
+        let regional = zone
+            .spawn_groups
+            .iter()
+            .filter(|g| {
+                g.enabled && theia_network::targeting::Kind::wildlife(&g.creature).is_none()
+            })
+            .count()
+            > 1;
+        let mut centres = std::collections::BTreeSet::from([centre]);
+        if regional {
+            for group in zone.spawn_groups.iter().filter(|g| g.enabled) {
+                let point =
+                    population::authoring::local_access(zone, group).map_err(|e| e.to_string())?;
+                let owner = theia_core::coordinates::GlobalPosition::new(point)
+                    .and_then(procedural::owner)
+                    .ok_or("Population group outside navigation domain")?;
+                if !centres
+                    .iter()
+                    .any(|id| id.x.abs_diff(owner.x) <= 1 && id.z.abs_diff(owner.z) <= 1)
+                {
+                    centres.insert(owner);
+                }
+            }
+        }
         let baked = Command::new(&baker)
             .arg("bake-authored-area")
             .arg(stage.join("world"))
             .arg(stage.join("navigation"))
-            .args([centre.x.to_string(), centre.z.to_string()])
+            .args(
+                centres
+                    .iter()
+                    .flat_map(|id| [id.x.to_string(), id.z.to_string()]),
+            )
             .output()
             .map_err(|e| format!("Navigation bake: {e}"))?;
         if !baked.status.success() {
@@ -256,7 +317,7 @@ fn publish_mode(
                 String::from_utf8_lossy(&baked.stderr)
             ));
         }
-        let mut config = serde_json::json!({"schema":if settings.access_path.is_some() {2} else {1},"zone":"zone.json","group":group,
+        let mut config = serde_json::json!({"schema":if regional {4} else if !wildlife.is_empty() {3} else if settings.access_path.is_some() {2} else {1},"zone":"zone.json","group":group,
             "creature":"creature.json","navigation":"navigation",
             "minimum_spacing_metres":settings.spacing,"access_from":access.metres()});
         if let Some(path_id) = settings.access_path {
@@ -321,15 +382,28 @@ fn publish_mode(
                 fs::write(stage.join(name), bytes).map_err(|e| e.to_string())?;
             }
         }
+        let escorts: Vec<_> = loaded
+            .escort_spawns()
+            .map(|(npc, settings, spawns)| {
+                serde_json::json!({
+                    "npc": npc.as_str(),
+                    "settings": settings,
+                    "wolf_spawn_feet": spawns.iter().map(|point| point.metres()).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        let wildlife_spawns: Vec<_> = loaded.wildlife_spawns().map(|(kind, feet)|
+            serde_json::json!({"kind":kind.wildlife_name(),"feet":feet.metres()})).collect();
         let report = serde_json::json!({"population_export":{"passed":true,"group":group,
             "appearance":appearance.as_ref().map(|bytes|serde_json::json!({"file":"creature.glb","sha256":theia_network::terrain::sha256(bytes)})),
             "player_life":live,"account_playtest":account,
             "count":loaded.count(),"clients":clients,"respawn_ms":loaded.respawn_ms(),"world":world_report,
             "patrol_path":zone.spawn_groups.iter().find(|g| g.id == group).and_then(|g| g.patrol_path),
             "idle_route_points":loaded.idle_route_points(),
+            "wildlife":wildlife_spawns,
             "population_identity":loaded.profile_identity(theia_network::targeting::profile_identity(store.identity())),
             "world_directory":output.join("world"),"configuration":output.join("population.json"),
-            "gameplay_manifest":gameplay_manifest,"access_path":settings.access_path,"quest_travel":quest_travel,"ground_items":ground_items,"test_travel":test_travel,
+            "gameplay_manifest":gameplay_manifest,"access_path":settings.access_path,"quest_travel":quest_travel,"ground_items":ground_items,"test_travel":test_travel,"escorts":escorts,
             "scope":"One checked population with configured creature behavior and matching static world/navigation; optional explicit quest/contact snapshot, no server launched; explicit group patrol/roaming is prepared, legacy singleton template patrol is not instantiated"}});
         fs::write(
             stage.join("population-export.json"),
@@ -363,6 +437,10 @@ fn publish_mode(
         }
         if appearance.is_some() {
             fs::rename(stage.join("creature.glb"), output.join("creature.glb"))
+                .map_err(|e| e.to_string())?;
+        }
+        if !wildlife.is_empty() {
+            fs::rename(stage.join("wildlife"), output.join("wildlife"))
                 .map_err(|e| e.to_string())?;
         }
         for name in [
@@ -406,6 +484,7 @@ mod tests {
                 model: None,
                 target_alive: 5,
                 respawn_seconds: 3,
+                rank: theia_zone::spawn_groups::Rank::Standard,
                 roam_radius_metres: 0.,
                 patrol_path: None,
                 seed: 42,
@@ -464,6 +543,7 @@ mod tests {
             yaw_degrees: 0.,
             radius_metres: 1.,
             definition: Some("theia.dev.guide".into()),
+            npc: None,
         });
         zone.quest_areas.push(theia_zone::quest_areas::QuestArea {
             id: 21,

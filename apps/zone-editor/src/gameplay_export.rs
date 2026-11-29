@@ -20,7 +20,7 @@ impl Draft {
         revision: u32,
     ) -> Result<Self, String> {
         let template = gameplay_bundle::snapshot(template).map_err(|e| e.to_string())?;
-        crate::quest_travel_export::validate_bindings(
+        let escort_destinations = crate::quest_travel_export::destinations(
             zone,
             template
                 .profile("quest")
@@ -70,12 +70,25 @@ impl Draft {
         for marker in contacts {
             let npc = marker.definition.as_ref().unwrap();
             let id = theia_core::content::ContentId::new(npc).ok_or("Invalid NPC catalog ID")?;
+            let escort_destination = escort_destinations.get(&id).copied();
             if profile.contact(&id).is_none() || !seen.insert(id) {
                 return Err(format!("Unknown or duplicate NPC contact: {npc}"));
+            }
+            let mut settings = theia_core::npc::settings(Some(npc), marker.npc);
+            if escort_destination.is_none() {
+                if marker.npc.and_then(|s| s.assist).is_some() {
+                    return Err(format!(
+                        "NPC wolf assistance requires a Follow quest for {npc}"
+                    ));
+                }
+                settings.assist = None;
             }
             placements.push(theia_network::authored_world::Contact {
                 npc: npc.clone(),
                 feet: marker.position,
+                settings: (settings != Default::default()).then_some(settings),
+                yaw_degrees: (marker.yaw_degrees != 0.).then_some(marker.yaw_degrees),
+                escort_destination: escort_destination.filter(|_| settings.assist.is_some()),
             });
         }
         placements.sort_by(|a, b| a.npc.cmp(&b.npc));

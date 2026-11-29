@@ -109,6 +109,26 @@ impl State {
     pub fn maximum_health(&self) -> u32 {
         self.health.maximum()
     }
+    pub fn apply_level(&mut self, level: u8) {
+        let maximum = self.profile.stats.health_at_level(level);
+        let old_maximum = self.health.maximum();
+        if maximum != old_maximum {
+            let current = if self.alive() {
+                self.health
+                    .current()
+                    .saturating_add(maximum.saturating_sub(old_maximum))
+                    .min(maximum)
+            } else {
+                0
+            };
+            self.health = Pool::new(current, maximum).expect("Bounded level health");
+        }
+    }
+    pub fn regenerate_health(&mut self, rate: TickRate, per_second: u32) {
+        if self.alive() {
+            self.health.regenerate(rate, per_second);
+        }
+    }
     pub fn alive(&self) -> bool {
         self.health.current() > 0
     }

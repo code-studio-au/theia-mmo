@@ -316,7 +316,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--package', type=Path, default=Path('build/modular-hero-v1/native-final-v2/fresh/package'))
-    parser.add_argument('--players', type=Path, default=Path('build/modular-hero-v1/art-v3'))
+    parser.add_argument('--players', type=Path, default=Path('build/modular-hero-v2/art'))
     parser.add_argument('--display', default=':0')
     parser.add_argument('--software-vulkan', action='store_true')
     parser.add_argument('--bubbles', action='store_true')

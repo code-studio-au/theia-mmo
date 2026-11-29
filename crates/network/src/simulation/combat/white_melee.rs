@@ -106,6 +106,7 @@ pub struct Draws {
     pub outcome: Roll,
     pub base: u32,
     pub glancing: Option<u8>,
+    pub attack_level: u8,
 }
 #[derive(Clone, Debug)]
 struct Outgoing {
@@ -293,6 +294,7 @@ impl Profile {
                 weapon.damage.range().maximum(),
                 self.physical.creature_maximum_health(),
                 Impact::Hit,
+                0,
             )?;
             if weapon.rates.nominal()[5] > 0 {
                 self.resolve_outgoing(
@@ -300,16 +302,18 @@ impl Profile {
                     weapon.damage.range().maximum(),
                     self.physical.creature_maximum_health(),
                     Impact::Critical,
+                    0,
                 )?;
             }
         }
         let roll = self.physical.creature_attack().1.maximum();
-        self.resolve_incoming(roll, self.physical.player_maximum_health(), Impact::Hit)?;
+        self.resolve_incoming(roll, self.physical.player_maximum_health(), Impact::Hit, 0)?;
         if self.incoming.nominal()[5] > 0 {
             self.resolve_incoming(
                 roll,
                 self.physical.player_maximum_health(),
                 Impact::Critical,
+                0,
             )?;
         }
         if self.incoming.nominal()[6] > 0 {
@@ -317,6 +321,7 @@ impl Profile {
                 roll,
                 self.physical.player_maximum_health(),
                 Impact::Crushing,
+                0,
             )?;
         }
         Ok(())
@@ -393,7 +398,7 @@ impl Profile {
             Some(weapon.glance),
             draws.glancing,
         )?;
-        self.resolve_outgoing(item, draws.base, health, impact)
+        self.resolve_outgoing(item, draws.base, health, impact, draws.attack_level)
     }
     pub fn evaluate_incoming(
         &self,
@@ -403,7 +408,7 @@ impl Profile {
     ) -> Result<Resolved> {
         let outcome = self.incoming_distribution(state)?.resolve(draws.outcome);
         let impact = selected_impact(outcome, self.player.block_value, None, draws.glancing)?;
-        self.resolve_incoming(draws.base, health, impact)
+        self.resolve_incoming(draws.base, health, impact, draws.attack_level)
     }
     fn resolve_outgoing(
         &self,
@@ -411,8 +416,9 @@ impl Profile {
         roll: u32,
         health: u32,
         impact: Impact,
+        level: u8,
     ) -> Result<Resolved> {
-        if !(1..=self.physical.creature_maximum_health()).contains(&health) {
+        if !super::level::valid_health(health, self.physical.creature_maximum_health(), level) {
             return Err("Ordinary creature health is unavailable".into());
         }
         let weapon = self.weapons.get(item).ok_or("Unknown ordinary weapon")?;
@@ -423,16 +429,30 @@ impl Profile {
             .creature(self.physical.creature_definition())
             .ok_or("Missing creature physical stats")?;
         Ok(impact::physical_reference_v1(
-            weapon.damage.starting_damage(roll, player.attack_power())?,
-            player.physical().level(),
+            super::level::scaled(
+                weapon.damage.starting_damage(roll, player.attack_power())?,
+                level,
+                1500,
+            )?,
+            if level == 0 {
+                player.physical().level()
+            } else {
+                level
+            },
             defender.armour(),
             player.physical().armour_penetration(),
             health,
             impact,
         )?)
     }
-    fn resolve_incoming(&self, roll: u32, health: u32, impact: Impact) -> Result<Resolved> {
-        if !(1..=self.physical.player_maximum_health()).contains(&health) {
+    fn resolve_incoming(
+        &self,
+        roll: u32,
+        health: u32,
+        impact: Impact,
+        level: u8,
+    ) -> Result<Resolved> {
+        if !super::level::valid_health(health, self.physical.player_maximum_health(), level) {
             return Err("Ordinary player health is unavailable".into());
         }
         let player = self.physical.stats().player().physical();
@@ -442,8 +462,12 @@ impl Profile {
             .creature(self.physical.creature_definition())
             .ok_or("Missing creature physical stats")?;
         Ok(impact::physical_reference_v1(
-            self.physical.creature_attack().1.starting_damage(roll)?,
-            attacker.level(),
+            super::level::scaled(
+                self.physical.creature_attack().1.starting_damage(roll)?,
+                level,
+                1100,
+            )?,
+            if level == 0 { attacker.level() } else { level },
             player.armour(),
             attacker.armour_penetration(),
             health,

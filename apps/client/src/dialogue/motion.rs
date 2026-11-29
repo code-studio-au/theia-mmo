@@ -1,6 +1,6 @@
 //! Presentation only: contact authority and interaction ranges remain untouched.
 use crate::network::RemotePawn;
-use bevy::prelude::Component;
+use bevy::prelude::{Component, Vec2};
 use theia_core::{coordinates::GlobalPosition, identity::EntityKey};
 use theia_network::dialogue::Guide;
 
@@ -8,6 +8,7 @@ use theia_network::dialogue::Guide;
 pub(super) struct Motion {
     track: Option<(EntityKey, RemotePawn)>,
     since_change: f32,
+    last_render: Option<GlobalPosition>,
 }
 impl Motion {
     pub(super) fn sample(
@@ -21,6 +22,7 @@ impl Motion {
             return None;
         };
         if self.track.as_ref().is_none_or(|(key, _)| *key != guide.key) {
+            self.last_render = None;
             self.track = Some((
                 guide.key,
                 RemotePawn::stationary(guide.key.entity.value(), guide.position),
@@ -44,6 +46,20 @@ impl Motion {
             self.since_change = 0.;
         }
         Some(track.global_sample())
+    }
+
+    pub(super) fn velocity(&mut self, position: Option<GlobalPosition>, seconds: f32) -> Vec2 {
+        let previous = std::mem::replace(&mut self.last_render, position);
+        let (Some(a), Some(b)) = (previous, position) else {
+            return Vec2::ZERO;
+        };
+        let a = a.metres();
+        let b = b.metres();
+        let delta = Vec2::new((b[0] - a[0]) as f32, (b[2] - a[2]) as f32);
+        if seconds <= 0. || delta.length() > 2. {
+            return Vec2::ZERO;
+        }
+        delta / seconds
     }
 }
 

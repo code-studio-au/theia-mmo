@@ -1,3 +1,70 @@
+# Biome terrain materials
+
+Open a zone with imported height tiles and press **F7**. **Enable biome
+materials** starts with a summer meadow. The **Biome** button cycles through
+Meadow, Desert and Alpine. The **Season** button cycles through Spring, Summer,
+Autumn and Winter, changing the surface palette and the snow coverage. The
+Grass, Dirt, Rock and Sand brushes override the automatic material blend.
+Use the dirt brush for paths. Changes support undo and redo, and **Save zone**
+keeps the choices and brush strokes for reopening and export.
+
+Turn on **Grass cover** in F7 and zoom in near the terrain to preview meadow
+tufts. Grass follows the final surface weights, including changes from paint.
+Save and export the draft with the biome scenery catalogue to carry the grass
+into the game. Players can set **Vegetation Quality** to Off, Low, Medium or
+High in Graphics. That setting controls automatic grass density. Hand-placed
+scenery uses the ordinary placement and view-distance controls.
+
+Export the saved draft to bake the visual layers into its playable world.
+Imported exports accept surface paint and require the original heights for
+collision and navigation. Painted roads provide the visible route in styled
+worlds. Road guides remain available for authoring.
+
+Use **Import region map** in F7 to open the same `overview.json` used for the
+game's map. Its folder must also contain `regions.png` and its heightfield
+identity and bounds must match the draft. **Region** selects a named area.
+**Region biome** cycles through the base biome and the three overrides.
+**Border blend** sets the transition width in metres. The exact area labels
+still follow the original mask. The season applies to all regions in the draft.
+
+In **Assets**, select a model and use **Add / remove selected** to edit the
+current scenery set. **Biome / region** switches between the base biome and
+the region selected in F7. **Show set only** filters the browser. The lists can
+include flowers, rocks, trees and other scenery. They save with the zone and
+support undo. Place selected models with the existing asset placement controls.
+Automatic scenery scatter is future authoring work.
+
+## Wildlife spawn groups
+
+Add or select an **NPC spawn zone**, then choose **Rabbit** or **Fox** under
+**Population reference**. The existing boundary, count, seed, roaming radius
+and respawn fields apply. Use a positive roaming radius. The population export
+prepares random positions and several grounded paths inside each group's
+boundary. Add these groups alongside one pursuing wolf group and keep total
+live spawns, including escort wolves, within the existing 16-actor limit.
+The scenery catalogue directory supplies the locally converted animal models.
+See [wildlife asset preparation](../assets/SYNTY_ASSET_REVIEW.md#wildlife-models).
+
+# Modular NPC properties
+
+Select a placed NPC marker to open **NPC appearance** in Properties. Choose
+one of the six role presets or use **Customize parts** to edit the body, head,
+hair, clothing and attachments. A selected NPC uses the modular rig in the
+viewport when the editor is launched with the modular `--player-assets`
+directory. Idle, Walk and Run preview the rig's existing clips. The marker's
+catalogue ID binds it to a runtime dialogue contact, and the exported contact
+uses the marker's appearance and facing.
+
+Use **Escort combat** on an NPC with an authored follow quest to enable wolf
+assistance, set a 6–24 m assist radius, choose two or three wolves, and choose
+sword only or sword and spells. Elowen defaults to a 14 m radius, three wolves
+and both attacks. The editor stores appearance and combat settings in the zone
+document through ordinary undoable edits. **Save** preserves them for reload
+and the next population export. The export validates wolf placement and
+approach routes against the same navigation and collision data as the escort.
+Open `population-export.json` in the exported package to see the resulting
+assist settings and the checked wolf spawn positions as global X, Y, Z metres.
+
 22 November 2026 — P5-17 viewport asset groups:
 In Objects mode (F1), left-drag empty viewport space to draw a selection
 rectangle. Shift-drag may start over an asset and adds to the selection;

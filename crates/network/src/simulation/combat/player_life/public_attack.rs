@@ -65,14 +65,46 @@ impl World {
             .as_ref()
             .is_some_and(|p| p.directive().can_attack);
         let target = pve.policy.target().filter(|key| {
-            self.entity_key(key.actor.entity.value()) == Some(key.actor)
-                && combat
-                    .actors
-                    .get(&key.actor.entity.value())
-                    .and_then(|a| a.life.as_ref())
-                    .is_some_and(|p| p.state.alive() && p.state.key() == *key)
+            self.targets
+                .get(&key.actor.entity.value())
+                .is_some_and(|target| {
+                    target.key == key.actor && target.kind.wildlife_id().is_some()
+                })
+                || (self.entity_key(key.actor.entity.value()) == Some(key.actor)
+                    && combat
+                        .actors
+                        .get(&key.actor.entity.value())
+                        .and_then(|a| a.life.as_ref())
+                        .is_some_and(|p| p.state.alive() && p.state.key() == *key))
         });
-        let windup = if alive && can_attack {
+        let escort = combat.escort_victim(self, pve.npc);
+        let windup = if let Some(guide) = escort {
+            let duration = profile
+                .windup_ticks(self.rate)
+                .ok_or("Escort wolf clock exhausted")?;
+            let cycle = duration + u64::from(self.rate.hz());
+            let phase = self.tick % cycle;
+            combat
+                .creatures
+                .iter()
+                .find(|wolf| wolf.key == pve.npc)
+                .and_then(|wolf| {
+                    let distance = wolf
+                        .position
+                        .metres()
+                        .into_iter()
+                        .zip(guide.position.metres())
+                        .map(|(a, b)| (a - b).powi(2))
+                        .sum::<f64>();
+                    (phase < duration
+                        && distance <= pve.profile.retaliation().reach_metres().powi(2))
+                    .then_some(Windup {
+                        target: guide.key,
+                        starts: self.tick - phase,
+                        completes: self.tick - phase + duration,
+                    })
+                })
+        } else if alive && can_attack {
             match target.zip(pve.policy.windup_until()) {
                 Some((target, completes)) => {
                     let duration = profile
@@ -147,7 +179,7 @@ impl World {
         let Some(profile) = &combat.public_population_attack else {
             return Ok(None);
         };
-        if combat.retaliators.len() != combat.creatures.len()
+        if combat.retaliators.len() + combat.wildlife_count != combat.creatures.len()
             || combat.retaliators.len() > crate::creature_attack_wire::population::MAX_ACTORS
         {
             return Err("Public population attack identities unavailable".into());

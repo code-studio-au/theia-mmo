@@ -57,7 +57,7 @@ pub async fn prepare_contacts(
         .collect::<Result<Vec<_>>>()?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        world.poll_terrain_keeping(&focuses)?;
+        world.poll_contact_terrain(&focuses)?;
         if focuses
             .iter()
             .all(|p| world.procedural().and_then(|r| r.patch(*p)).is_some())
@@ -79,6 +79,7 @@ pub async fn prepare_contacts(
         Ok(vec![theia_network::dialogue::ContactPresence {
             npc: placements[0].0.clone(),
             guide,
+            cue: None,
         }])
     }
 }

@@ -110,7 +110,10 @@ pub(super) fn put(bytes: &mut Vec<u8>, fact: &Fact, profile: &Profile) -> Result
     bytes.push(index(profile, &fact.attack)?);
     word(bytes, fact.actor_generation.map_or(0, NonZeroU64::get));
     word(bytes, fact.target_generation.map_or(0, NonZeroU64::get));
-    number(bytes, fact.draws.base);
+    number(
+        bytes,
+        crate::simulation::combat::level::pack(fact.draws.base, fact.draws.attack_level)?,
+    );
     bytes.extend(fact.draws.outcome.value().to_le_bytes());
     bytes.push(fact.draws.glancing.unwrap_or(0));
     bytes.push(state_bits(fact.defender));
@@ -131,7 +134,7 @@ pub(super) fn get(read: &mut Read<'_>, epoch: u64, profile: &Profile) -> Result<
     let attack = attack(profile, read.byte()?)?;
     let actor_generation = NonZeroU64::new(read.word()?);
     let target_generation = NonZeroU64::new(read.word()?);
-    let base = read.number()?;
+    let (base, attack_level) = crate::simulation::combat::level::unpack(read.number()?)?;
     let outcome = Roll::new(u16::from_le_bytes(read.take::<2>()?))
         .ok_or("Ordinary outcome roll exceeds domain")?;
     let glancing = match read.byte()? {
@@ -145,6 +148,7 @@ pub(super) fn get(read: &mut Read<'_>, epoch: u64, profile: &Profile) -> Result<
     let draws = Draws {
         outcome,
         base,
+        attack_level,
         glancing,
     };
     let (_, result) = expected(profile, &attack, defender, draws, health)?;

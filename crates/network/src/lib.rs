@@ -41,6 +41,7 @@ pub mod renet_runtime;
 pub mod renet_transport;
 pub mod reward_wire;
 pub mod saved_terrain;
+pub use theia_zone::terrain_surface;
 pub mod server;
 pub mod shared_images;
 pub mod simulation;

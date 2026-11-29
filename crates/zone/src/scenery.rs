@@ -7,7 +7,7 @@ use theia_core::content::ContentId;
 
 use super::{Result, Zone, label, require};
 
-pub const MAX_SCENERY_PLACEMENTS: usize = 256;
+pub const MAX_SCENERY_PLACEMENTS: usize = 320;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

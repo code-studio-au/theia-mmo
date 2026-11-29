@@ -79,6 +79,7 @@ impl Fixture {
             ..Default::default()
         };
         let draws = Draws {
+            attack_level: 0,
             base: if magic { 20 } else { 11 },
             landing: Roll::new(landing).unwrap(),
             critical: critical.map(|v| Roll::new(v).unwrap()),
@@ -117,6 +118,7 @@ impl Fixture {
             ..Default::default()
         };
         let draws = ordinary::Draws {
+            attack_level: 0,
             base: if incoming { 5 } else { 11 },
             outcome: Roll::new(9999).unwrap(),
             glancing: None,

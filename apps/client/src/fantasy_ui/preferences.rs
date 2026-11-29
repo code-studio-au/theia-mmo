@@ -1,5 +1,6 @@
 //! Explicit local preference file. Reads before App creation; writes on Bevy's I/O pool.
 use super::{PreferredScale, graphics::ViewDistance};
+use crate::ground_cover::Quality;
 use bevy::{
     prelude::*,
     tasks::{IoTaskPool, Task, futures::check_ready},
@@ -30,6 +31,8 @@ struct File {
     #[serde(default)]
     view_distance: ViewDistance,
     #[serde(default)]
+    vegetation_quality: Quality,
+    #[serde(default)]
     debug_stats: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     world_effects: Option<bool>,
@@ -48,6 +51,7 @@ pub(crate) struct Config {
     fps_cap: u16,
     vsync: bool,
     view_distance: ViewDistance,
+    vegetation_quality: Quality,
     debug_stats: bool,
     pub world_effects: Option<bool>,
     pub display: Option<super::display::Choice>,
@@ -97,6 +101,9 @@ impl Config {
             view_distance: saved
                 .as_ref()
                 .map_or_else(ViewDistance::default, |file| file.view_distance),
+            vegetation_quality: saved
+                .as_ref()
+                .map_or_else(Quality::default, |file| file.vegetation_quality),
             world_effects: saved.and_then(|file| file.world_effects),
             display,
         }))
@@ -110,11 +117,13 @@ impl Config {
         app.insert_resource(super::graphics::FrameCap(self.fps_cap));
         app.insert_resource(super::graphics::Vsync(self.vsync));
         app.insert_resource(self.view_distance);
+        app.insert_resource(self.vegetation_quality);
         app.insert_resource(Store {
             requested_debug: self.debug_stats,
             requested_fps: self.fps_cap,
             requested_vsync: self.vsync,
             requested_view: self.view_distance,
+            requested_vegetation: self.vegetation_quality,
             requested_display: self.display,
             path: self.path,
             requested: self.scale,
@@ -196,6 +205,7 @@ fn write_preferences(
             fps_cap,
             vsync,
             view_distance,
+            vegetation_quality: Quality::default(),
             debug_stats,
             world_effects,
         },
@@ -252,6 +262,7 @@ pub(super) struct Store {
     requested_fps: u16,
     requested_vsync: bool,
     requested_view: ViewDistance,
+    requested_vegetation: Quality,
     requested_display: Option<super::display::Choice>,
     path: PathBuf,
     requested: f32,
@@ -288,9 +299,11 @@ fn save(
     cap: Option<Res<super::graphics::FrameCap>>,
     vsync: Option<Res<super::graphics::Vsync>>,
     view: Option<Res<ViewDistance>>,
+    vegetation: Option<Res<Quality>>,
     display: Option<Res<super::display::State>>,
 ) {
     let view_distance = view.as_deref().copied().unwrap_or_default();
+    let vegetation_quality = vegetation.as_deref().copied().unwrap_or_default();
     let vsync = vsync.as_ref().is_none_or(|choice| choice.0);
     let debug_stats = debug.as_ref().is_some_and(|v| v.0);
     let fps_cap = cap.as_ref().map_or_else(default_fps_cap, |cap| cap.0);
@@ -320,7 +333,8 @@ fn save(
         || store.requested_debug != debug_stats
         || store.requested_fps != fps_cap
         || store.requested_vsync != vsync
-        || store.requested_view != view_distance;
+        || store.requested_view != view_distance
+        || store.requested_vegetation != vegetation_quality;
     let display_changed = store.retry_requested || store.requested_display != display;
     if store.pending.is_none() && (preferences_changed || display_changed) {
         store.retry_requested = false;
@@ -329,6 +343,7 @@ fn save(
         store.requested_fps = fps_cap;
         store.requested_vsync = vsync;
         store.requested_view = view_distance;
+        store.requested_vegetation = vegetation_quality;
         store.requested_display = display;
         store.requested_effects = store.world_effects;
         let path = store.path.clone();
@@ -340,6 +355,7 @@ fn save(
             fps_cap,
             vsync,
             view_distance,
+            vegetation_quality,
         };
         store.pending = Some(IoTaskPool::get().spawn(async move {
             if preferences_changed {
@@ -687,6 +703,7 @@ mod tests {
             fps_cap: default_fps_cap(),
             vsync: true,
             view_distance: ViewDistance::default(),
+            vegetation_quality: Quality::default(),
             path: path.clone(),
             scale: 1.,
             world_effects: None,
@@ -783,6 +800,7 @@ mod tests {
             fps_cap: default_fps_cap(),
             vsync: true,
             view_distance: ViewDistance::default(),
+            vegetation_quality: Quality::default(),
             path: path.clone(),
             scale: 1.,
             world_effects: None,
@@ -839,6 +857,7 @@ mod tests {
             fps_cap: default_fps_cap(),
             vsync: true,
             view_distance: ViewDistance::default(),
+            vegetation_quality: Quality::default(),
             path: path.clone(),
             scale: 1.,
             world_effects: None,

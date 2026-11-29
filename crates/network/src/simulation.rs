@@ -228,15 +228,10 @@ impl World {
             || self.tick != 0
             || !self.players.is_empty()
             || self.dev_tour
-            || self.procedural.as_ref().is_none_or(|r| {
-                !matches!(
-                    r.source,
-                    crate::procedural::Source::Saved(_) | crate::procedural::Source::Procedural
-                )
-            })
+            || self.procedural.is_none()
         {
             return Err(
-                "Developer speed requires an inactive local Classic terrain walkthrough".into(),
+                "Developer speed requires an inactive predicted Classic terrain world".into(),
             );
         }
         self.development_speed_enabled = true;
@@ -244,6 +239,15 @@ impl World {
     }
     pub fn development_speed_enabled(&self) -> bool {
         self.development_speed_enabled
+    }
+    fn development_reset_enabled(&self) -> bool {
+        self.development_speed_enabled
+            && self.procedural.as_ref().is_some_and(|r| {
+                matches!(
+                    r.source,
+                    crate::procedural::Source::Saved(_) | crate::procedural::Source::Procedural
+                )
+            })
     }
     /// Trusted owner operation; clients have no request message for this.
     pub fn set_development_speed(&mut self, speed: u8) -> bool {
@@ -259,7 +263,7 @@ impl World {
     /// Reset the single local walkthrough actor to its original admitted spawn.
     /// Destination collision is prepared by the existing teleport owner pump.
     pub fn reset_development_position(&mut self) -> bool {
-        if !self.development_speed_enabled || self.players.len() != 1 {
+        if !self.development_reset_enabled() || self.players.len() != 1 {
             return false;
         }
         let (&id, actor) = self.players.iter().next().unwrap();
@@ -274,7 +278,7 @@ impl World {
     }
 
     fn recover_development_fall(&mut self) {
-        if !self.development_speed_enabled || self.terrain_teleport.is_some() {
+        if !self.development_reset_enabled() || self.terrain_teleport.is_some() {
             return;
         }
         // Only enabled for saved/generated single-surface terrain walkthroughs.
@@ -325,8 +329,22 @@ impl World {
     /// Trusted owner-side preparation, outside the fixed step. Pending restored
     /// admissions retain bounded collision demand until their peer joins.
     pub fn poll_terrain_keeping(&mut self, additional: &[GlobalPosition]) -> crate::Result<()> {
-        if self.procedural.is_none() || additional.len() > MAX_PLAYERS {
-            return Err("Restored terrain demand exceeds supported backend/capacity".into());
+        self.poll_terrain_positions(additional, MAX_PLAYERS)
+    }
+    /// All catalogue contacts can be prepared together before player admission.
+    pub fn poll_contact_terrain(&mut self, contacts: &[GlobalPosition]) -> crate::Result<()> {
+        if self.tick != 0 {
+            return Err("Contact terrain preparation requires an inactive world".into());
+        }
+        self.poll_terrain_positions(contacts, theia_core::dialogue::catalog::MAX_CONTACTS)
+    }
+    fn poll_terrain_positions(
+        &mut self,
+        additional: &[GlobalPosition],
+        limit: usize,
+    ) -> crate::Result<()> {
+        if self.procedural.is_none() || additional.len() > limit {
+            return Err("Additional terrain demand exceeds supported backend/capacity".into());
         }
         let r = f64::from(crate::kinematic::FOOTPRINT_RADIUS);
         if additional.iter().any(|p| {
@@ -339,7 +357,7 @@ impl World {
                 })
             })
         }) {
-            return Err("Restored admission footprint outside finite terrain".into());
+            return Err("Additional terrain footprint outside finite terrain".into());
         }
         self.poll_terrain_inner(additional);
         if let Some(error) = self.procedural.as_ref().and_then(|r| r.error.as_ref()) {
@@ -1085,7 +1103,7 @@ impl World {
             || !self.players.is_empty()
             || self.combat.is_some()
             || self.population.is_some()
-            || self.targets.len() >= crate::targeting::MAX_TARGETS
+            || self.targets.len() >= crate::targeting::MAX_POPULATION
         {
             return Err("Targets require inactive world and available target budget".into());
         }
@@ -1102,8 +1120,14 @@ impl World {
         };
         self.next_id = next_id;
         self.targeting_enabled = true;
-        self.targets
-            .insert(next_id, crate::targeting::Target { key, position });
+        self.targets.insert(
+            next_id,
+            crate::targeting::Target {
+                key,
+                position,
+                kind: Default::default(),
+            },
+        );
         Ok(key)
     }
     pub fn targeting_enabled(&self) -> bool {
@@ -1196,6 +1220,33 @@ impl World {
     /// Server-owner view only. Network/client adoption is a separate profile.
     pub fn targeting_snapshot(&self, actor_id: u64) -> Option<crate::targeting::Snapshot> {
         let actor = self.players.get(&actor_id)?;
+        let mut targets: Vec<_> = self
+            .targets
+            .values()
+            .filter(|target| {
+                (self.classic && actor.selected_target == Some(target.key))
+                    || crate::targeting::relevant(actor.position, target.position)
+            })
+            .copied()
+            .collect();
+        if targets.len() > crate::targeting::MAX_TARGETS {
+            let [x, _, z] = actor.position.metres();
+            let priority = |target: &crate::targeting::Target| {
+                let [tx, _, tz] = target.position.metres();
+                (
+                    actor.selected_target != Some(target.key),
+                    (x - tx).powi(2) + (z - tz).powi(2),
+                    target.key.entity.value(),
+                )
+            };
+            targets.sort_by(|a, b| {
+                let a = priority(a);
+                let b = priority(b);
+                a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
+            });
+            targets.truncate(crate::targeting::MAX_TARGETS);
+            targets.sort_unstable_by_key(|target| target.key.entity.value());
+        }
         Some(crate::targeting::Snapshot {
             selected: actor
                 .selected_target
@@ -1203,15 +1254,7 @@ impl World {
             selected_member: actor
                 .selected_target
                 .filter(|key| self.is_member_target(actor_id, *key)),
-            targets: self
-                .targets
-                .values()
-                .filter(|target| {
-                    (self.classic && actor.selected_target == Some(target.key))
-                        || crate::targeting::relevant(actor.position, target.position)
-                })
-                .copied()
-                .collect(),
+            targets,
         })
     }
     pub fn leave(&mut self, id: u64) {
@@ -1278,10 +1321,10 @@ impl World {
         if let Some(before) = before {
             self.advance_combat(before);
         }
+        self.advance_follow();
         self.sync_patrol_life();
         self.advance_combat_membership();
         self.advance_creature_credit();
-        self.advance_follow();
         self.advance_dialogue();
         self.retire_invalid_selections();
         self.retire_invalid_marks();

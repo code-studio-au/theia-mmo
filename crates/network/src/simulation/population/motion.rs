@@ -3,12 +3,15 @@ use super::super::{
     World,
     creatures::{PursuitMotion, motion},
 };
-use crate::{Result, chunks::Coverage, kinematic, procedural::Patch, wire::Intent};
+use crate::{
+    Result, chunks::Coverage, kinematic, procedural::Patch, targeting::Kind, wire::Intent,
+};
 use std::sync::Arc;
 use theia_core::{coordinates::GlobalPosition, facing::Facing, identity::EntityKey, pursuit::Mode};
 
 pub(in crate::simulation) struct Actor {
     pub key: EntityKey,
+    pub kind: Kind,
     pub blocked: bool,
     pub facing: Facing,
     home: GlobalPosition,
@@ -21,6 +24,7 @@ pub(in crate::simulation) struct Actor {
     waypoint: usize,
     wander_after: u64,
     wander_cycle: u64,
+    flee_trail: Vec<GlobalPosition>,
 }
 impl Actor {
     pub fn new(
@@ -32,6 +36,7 @@ impl Actor {
         let coverage = Coverage::procedural_cells(patch.frame, patch.ids.iter().copied())?;
         Ok(Self {
             key,
+            kind: Kind::Creature,
             blocked: false,
             facing: Facing::default(),
             home: position,
@@ -44,7 +49,12 @@ impl Actor {
             waypoint: 0,
             wander_after: 0,
             wander_cycle: 0,
+            flee_trail: Vec::new(),
         })
+    }
+    pub fn with_kind(mut self, kind: Kind) -> Self {
+        self.kind = kind;
+        self
     }
     pub fn respawn(&mut self, key: EntityKey) -> GlobalPosition {
         self.key = key;
@@ -54,6 +64,10 @@ impl Actor {
         self.blocked = false;
         self.waypoint = 0;
         self.wander_after = 0;
+        self.flee_trail.clear();
+        if self.kind.wildlife_id().is_some() {
+            self.excursion = key.entity.value() as usize % self.roaming.len().max(1);
+        }
         self.home
     }
     pub(super) fn position(&self) -> GlobalPosition {
@@ -81,10 +95,15 @@ impl Actor {
         }
         self.blocked = false;
         if directive.mode == Mode::Patrol && !self.roaming.is_empty() {
+            let pause = if self.kind.wildlife_id().is_some() {
+                (12, 13)
+            } else {
+                (2, 5)
+            };
             if self.wander_after == 0 {
-                self.wander_after = world
-                    .tick
-                    .saturating_add(u64::from(world.rate.hz()) * (2 + self.key.entity.value() % 5));
+                self.wander_after = world.tick.saturating_add(
+                    u64::from(world.rate.hz()) * (pause.0 + self.key.entity.value() % pause.1),
+                );
             }
             if world.tick >= self.wander_after {
                 let route = &self.roaming[self.excursion];
@@ -94,7 +113,11 @@ impl Actor {
                     let p = self.position.metres();
                     if (p[0] - point[0]).hypot(p[2] - point[2]) > 0.1 {
                         directive.goal = GlobalPosition::new(point);
-                        directive.speed = 1.5;
+                        directive.speed = if self.kind.wildlife_id().is_some() {
+                            1.2
+                        } else {
+                            1.5
+                        };
                         break;
                     }
                     self.waypoint += 1;
@@ -111,7 +134,7 @@ impl Actor {
                     self.waypoint = 0;
                     self.wander_after = world
                         .tick
-                        .saturating_add(u64::from(world.rate.hz()) * (2 + random % 5));
+                        .saturating_add(u64::from(world.rate.hz()) * (pause.0 + random % pause.1));
                 }
             }
         }
@@ -187,6 +210,90 @@ impl Actor {
         }
         self.position = position;
     }
+
+    /// React against a bounded, authoritative snapshot. Once the threat leaves,
+    /// retrace the accepted controller path before resuming the checked patrol.
+    pub(super) fn wildlife_directive(&mut self, threats: &[GlobalPosition]) -> PursuitMotion {
+        let [x, y, z] = self.position.metres();
+        let planar_distance = |p: GlobalPosition| {
+            let [px, _, pz] = p.metres();
+            (px - x).hypot(pz - z)
+        };
+        let threat = threats
+            .iter()
+            .copied()
+            .filter(|&p| {
+                planar_distance(p) <= 8. && (p.metres()[1] - y).abs() < 3. && self.clear(p)
+            })
+            .min_by(|&a, &b| planar_distance(a).total_cmp(&planar_distance(b)));
+        if let Some(threat) = threat {
+            if self.flee_trail.len() < 64
+                && self
+                    .flee_trail
+                    .last()
+                    .is_none_or(|&p| planar_distance(p) >= 1.25)
+            {
+                self.flee_trail.push(self.position);
+            }
+            let [tx, _, tz] = threat.metres();
+            let [hx, _, hz] = self.home.metres();
+            let away = (z - tz).atan2(x - tx);
+            // Try wider turns after a blocked step to get around small obstacles.
+            let bearings = if self.blocked {
+                [1.05, -1.05, 1.9, -1.9, 0.]
+            } else {
+                [0., 0.6, -0.6, 1.9, -1.9]
+            };
+            let goal = bearings
+                .into_iter()
+                .filter_map(|offset| {
+                    let angle = away + offset;
+                    let next = [x + angle.cos() * 2., y, z + angle.sin() * 2.];
+                    if (next[0] - hx).hypot(next[2] - hz) > 26. {
+                        return None;
+                    }
+                    GlobalPosition::new(next).filter(|&p| self.clear(p))
+                })
+                .next();
+            return PursuitMotion {
+                mode: Mode::Return,
+                goal,
+                speed: if self.kind == Kind::Rabbit { 3.3 } else { 3.7 },
+                look_at: None,
+            };
+        }
+        while let Some(&point) = self.flee_trail.last() {
+            if planar_distance(point) <= 0.1 {
+                self.flee_trail.pop();
+                continue;
+            }
+            return PursuitMotion {
+                mode: Mode::Return,
+                goal: Some(point),
+                speed: 1.2,
+                look_at: None,
+            };
+        }
+        PursuitMotion {
+            mode: Mode::Patrol,
+            goal: None,
+            speed: 0.,
+            look_at: None,
+        }
+    }
+
+    fn clear(&self, to: GlobalPosition) -> bool {
+        let (Some(from), Some(to)) = (
+            self.patch.frame.to_local(self.position),
+            self.patch.frame.to_local(to),
+        ) else {
+            return false;
+        };
+        self.patch.scene.line_clear(
+            bevy::math::Vec3::from_array(from.metres()),
+            bevy::math::Vec3::from_array(to.metres()),
+        )
+    }
 }
 
 // Theia crowd-readability policy: 1.6 m preferred spacing, at most 1 m/s
@@ -242,6 +349,58 @@ fn separation(
 mod tests {
     use super::*;
     use theia_core::identity::{EntityId, WorldEpoch};
+    #[test]
+    fn wildlife_waits_then_roams_and_flees_below_player_running_speed() {
+        use theia_core::time::TickRate;
+        let rate = TickRate::Hz30;
+        let (mut world, key) = crate::simulation::creatures::tests::fixture(rate);
+        let home = world.targets[&key.entity.value()].position;
+        let [x, y, z] = home.metres();
+        let patch = world
+            .procedural
+            .as_ref()
+            .unwrap()
+            .patch(home)
+            .unwrap()
+            .clone();
+        let route = vec![
+            patch.try_spawn(x, z).unwrap(),
+            patch.try_spawn(x + 6., z).unwrap(),
+            patch.try_spawn(x, z).unwrap(),
+        ];
+        for kind in [Kind::Rabbit, Kind::Fox] {
+            let mut actor = Actor::new(key, home, patch.clone(), vec![route.clone()])
+                .unwrap()
+                .with_kind(kind);
+            world.tick = 1;
+            let idle = actor.wildlife_directive(&[]);
+            actor.advance(&mut world, idle, &[]);
+            let resume = actor.wander_after;
+            assert!(resume - world.tick >= 12 * u64::from(rate.hz()));
+            world.tick = resume - 1;
+            actor.advance(&mut world, idle, &[]);
+            assert!((actor.position.metres()[0] - x).abs() < 0.01);
+            world.tick = resume;
+            actor.advance(&mut world, idle, &[]);
+            assert!(actor.position.metres()[0] > x + 0.01);
+
+            let threat = GlobalPosition::new([x - 4., y, z]).unwrap();
+            let before = actor.position.metres()[0];
+            for _ in 0..rate.hz() {
+                world.tick += 1;
+                let fleeing = actor.wildlife_directive(&[threat]);
+                actor.advance(&mut world, fleeing, &[]);
+            }
+            assert!((3.1..4.1).contains(&(actor.position.metres()[0] - before)));
+            let next = EntityKey {
+                epoch: key.epoch,
+                entity: EntityId::new(99).unwrap(),
+            };
+            assert_eq!(actor.respawn(next), home);
+            assert!(actor.flee_trail.is_empty());
+            assert_eq!(actor.wander_after, 0);
+        }
+    }
     #[test]
     fn interrupted_roaming_resumes_from_captured_anchor_without_cutting_back_home() {
         use theia_core::{player_life::LifeKey, pursuit, time::TickRate};

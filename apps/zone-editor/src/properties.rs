@@ -1461,6 +1461,7 @@ mod tests {
                     yaw_degrees: 0.,
                     radius_metres: 1.,
                     definition: Some("npc.guide".into()),
+                    npc: None,
                 }),
                 Target::Marker(Marker {
                     id: 7,
@@ -1470,6 +1471,7 @@ mod tests {
                     yaw_degrees: 0.,
                     radius_metres: 1.,
                     definition: Some("quest.note".into()),
+                    npc: None,
                 }),
             ] {
                 let mut zone = Zone {
@@ -1768,6 +1770,7 @@ mod roaming_attributes {
             .unwrap(),
             target_alive: 5,
             respawn_seconds: 30,
+            rank: theia_zone::spawn_groups::Rank::Standard,
             roam_radius_metres: 4.,
             patrol_path: None,
             seed: 42,

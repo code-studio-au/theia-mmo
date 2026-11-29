@@ -1009,6 +1009,11 @@ fn sample_poses(world: &mut World) {
     }
 }
 
+/// Whether the active player package uses the bounded modular appearance catalogue.
+pub(crate) fn uses_modular(world: &World) -> bool {
+    world.get_resource::<Modular>().is_some_and(|m| m.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

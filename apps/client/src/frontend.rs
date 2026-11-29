@@ -1,5 +1,6 @@
 //! P3-01/P3-03: native title, owned roster and cosmetic creation in one window.
 mod creation;
+mod dyes;
 mod login;
 mod preview;
 mod registration;
@@ -13,34 +14,9 @@ use std::{
 use theia_core::appearance::Appearance;
 pub(crate) use ui::FrontCamera;
 
-pub(crate) fn face_thumbnail(appearance: Appearance) -> Rect {
-    let [body, face, ..] = appearance.values();
-    creation::thumbnail_rect(body, 1, face)
-}
+pub(crate) const OPTION_TILE_SIZE: usize = 224;
+pub(crate) const OPTION_ATLAS_COLUMNS: usize = 32;
 
-pub(crate) fn thumbnail_atlas(
-    server: Option<&AssetServer>,
-    references: Option<&crate::reference_scene::Config>,
-    portrait: bool,
-) -> Option<Handle<Image>> {
-    let references = references?;
-    let basename = if portrait
-        && references
-            .directory
-            .join("appearance-portraits.png")
-            .is_file()
-    {
-        "appearance-portraits.png"
-    } else {
-        "appearance-thumbnails.png"
-    };
-    let server = server?;
-    references
-        .directory
-        .join(basename)
-        .is_file()
-        .then(|| server.load(format!("players://{basename}")))
-}
 #[derive(Component)]
 pub(crate) struct PreviewCamera;
 pub(crate) type WorldCamera = (With<Camera3d>, Without<PreviewCamera>);
@@ -104,7 +80,7 @@ impl Menu {
         self.characters.clear();
         self.selected = None;
         self.appearance = Appearance::default();
-        self.category = creation::Category::Hair;
+        self.category = creation::Category::Body;
         self.yaw = 0.;
         self.zoom = 1.;
     }
@@ -160,7 +136,7 @@ pub(crate) fn install(app: &mut App, directory: PathBuf) {
         characters: vec![],
         selected: None,
         appearance: Appearance::default(),
-        category: creation::Category::Hair,
+        category: creation::Category::Body,
         yaw: 0.,
         zoom: 1.,
         message: "Welcome to Theia Online".into(),
@@ -171,6 +147,7 @@ pub(crate) fn install(app: &mut App, directory: PathBuf) {
         elapsed: 0.,
         action: None,
     })
+    .init_resource::<dyes::Editor>()
     .init_resource::<login::Login>()
     .init_resource::<registration::Form>()
     .add_systems(Startup, ui::setup)
@@ -187,7 +164,9 @@ pub(crate) fn install(app: &mut App, directory: PathBuf) {
             preview::tick,
             ui::anchor,
             ui::sync,
-            creation::sync,
+            (creation::sync, creation::colours).chain(),
+            creation::scroll,
+            dyes::sync,
             ui::name_validation,
             ui::rotate_keyboard,
             ui::focus,
@@ -264,6 +243,7 @@ fn tick(
         (With<login::Username>, Without<ui::NameInput>),
     >,
     mut login: ResMut<login::Login>,
+    mut dye: ResMut<dyes::Editor>,
     mut exit: MessageWriter<AppExit>,
 ) {
     menu.elapsed += time.delta_secs();
@@ -319,7 +299,7 @@ fn tick(
             menu.page = Page::Create;
             menu.message.clear();
             menu.appearance = Appearance::default();
-            menu.category = creation::Category::Hair;
+            menu.category = creation::Category::Body;
             menu.yaw = 0.;
             menu.zoom = 1.;
             if let Ok(mut name) = names.single_mut() {
@@ -366,6 +346,24 @@ fn tick(
         }
         Choice::Appearance(field, value) if menu.page == Page::Create => {
             menu.appearance = creation::select(menu.appearance, field, value);
+            Ok(())
+        }
+        Choice::DyeChannel(channel)
+            if menu.page == Page::Create && channel < theia_core::appearance::DYE_COUNT =>
+        {
+            dye.0 = channel;
+            Ok(())
+        }
+        Choice::DyePreset(index) if menu.page == Page::Create && index < dyes::PRESETS.len() => {
+            menu.appearance = menu.appearance.with_dye(dye.0, Some(dyes::PRESETS[index]));
+            Ok(())
+        }
+        Choice::DyeReset(all) if menu.page == Page::Create => {
+            for channel in 0..theia_core::appearance::DYE_COUNT {
+                if all || channel == dye.0 {
+                    menu.appearance = menu.appearance.with_dye(channel, None);
+                }
+            }
             Ok(())
         }
         Choice::Enter => {
@@ -471,7 +469,7 @@ mod tests {
             characters: vec![],
             selected: None,
             appearance: Appearance::default(),
-            category: creation::Category::Hair,
+            category: creation::Category::Body,
             yaw: 0.,
             zoom: 1.,
             message: String::new(),

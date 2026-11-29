@@ -339,7 +339,7 @@ fn os_trace(world: &mut World) {
                     .map(|target| {
                         serde_json::json!({
                             "entity":target.key.entity.value(),"epoch":target.key.epoch.value(),
-                            "position":target.position.metres(),
+                            "position":target.position.metres(),"species":target.kind.wildlife_name(),
                         })
                     })
                     .collect::<Vec<_>>()
@@ -383,6 +383,13 @@ fn os_trace(world: &mut World) {
                 .map_or(1., |scale| scale.0)
         );
         data["interface"] = crate::fantasy_ui::settings::snapshot(world);
+        if data["interface"]["graphics_open"] == true {
+            data["graphics_theme"] = crate::ui_theme::snapshot(world);
+        }
+        data["ground_cover"] = serde_json::json!({
+            "quality": world.get_resource::<crate::ground_cover::Quality>(),
+            "instances": world.get_resource::<crate::ground_cover::Scene>().map(|scene| scene.instances())
+        });
         data["party"] = crate::party::snapshot(world);
         data["ground_items"] = crate::inventory::ground::snapshot(world);
         data["ability_book"] = crate::combat::book::snapshot(world);
@@ -441,6 +448,8 @@ fn os_trace(world: &mut World) {
         data["nameplate_buttons"] = crate::nameplates::qualification(world);
         data["portrait_effects"] = crate::status_effects::qualification(world);
         data["modular_heroes"] = crate::modular_hero::qualification(world);
+        data["npc_models"] = crate::dialogue::model_evidence(world);
+        data["player_portrait"] = crate::player_portrait::evidence(world);
         data["player_locomotion"] = crate::reference_scene::locomotion::qualification(world);
         data["render_frame"] = serde_json::json!({
             "revision":world.resource::<crate::floating_origin::Frame>().revision,
@@ -449,7 +458,8 @@ fn os_trace(world: &mut World) {
         data["camera_distance"] =
             serde_json::json!(world.resource::<crate::camera::Orbit>().distance());
         data["minimap_streaming"] = serde_json::json!(world.get_resource::<crate::graybox::Graybox>().map(|g|
-            serde_json::json!({"loaded":g.loaded,"unloaded":g.unloaded,"patches":g.patches,"saved":g.saved_stats()})));
+            serde_json::json!({"loaded":g.loaded,"unloaded":g.unloaded,"patches":g.patches,"saved":g.saved_stats(),
+                "visual_readiness":g.terrain_readiness()})));
         data["public_avatar_life"]=serde_json::json!(state.public_avatar_life.as_ref().and_then(|p|p.current()).map(|v|serde_json::json!({"tick":v.tick,"actors":v.actors.iter().map(|a|serde_json::json!({"actor":a.key.actor.entity.value(),"generation":a.key.generation.get(),"dead":a.dead})).collect::<Vec<_>>()})));
         data["actor"] = serde_json::json!(state.id);
         data["snapshot_players"] =
@@ -468,6 +478,8 @@ fn os_trace(world: &mut World) {
         })));
         data["creature_animations"] =
             serde_json::json!(crate::creature_visual::diagnostics(world, &state));
+        data["wildlife"] =
+            serde_json::json!(crate::creature_visual::wildlife::qualification(world));
         std::fs::create_dir_all(&run.output).unwrap();
         std::fs::write(
             run.output.join("input-os.json"),

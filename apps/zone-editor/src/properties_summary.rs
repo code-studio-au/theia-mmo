@@ -193,6 +193,7 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands) {
                 field(row, super::inline::Input::Effect, 1);
             });
             super::area::spawn(root);
+            crate::npc_panel::spawn(root);
             crate::quest_inspector::spawn(root);
             for index in 0..7 {
                 if matches!(index, 0 | 2 | 3 | 4) {
@@ -328,6 +329,7 @@ pub(super) fn plugin(app: &mut App) {
     app.add_plugins((
         super::inline::plugin,
         super::area::plugin,
+        crate::npc_panel::plugin,
         crate::quest_inspector::plugin,
     ))
     .add_zone_systems(sync.after(crate::present));

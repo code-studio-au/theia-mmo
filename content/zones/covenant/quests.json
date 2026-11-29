@@ -1,0 +1,192 @@
+{
+  "quests": [
+    {
+      "id": "first-load",
+      "title": "The First Load",
+      "description": "Help Brenna get Millhaven’s grain shipment out. Check the granary and pass the roadside store where the carts gather.",
+      "giver": "brenna",
+      "turn_in": "brenna",
+      "experience": 65,
+      "stages": [
+        {
+          "area": [
+            "millhaven-granary",
+            "Check the village granary",
+            1275,
+            3670,
+            8
+          ]
+        },
+        {
+          "area": [
+            "millhaven-store",
+            "Check the roadside store and cart turnout",
+            1248,
+            3640,
+            7
+          ]
+        }
+      ]
+    },
+    {
+      "id": "farm-lanes",
+      "title": "Around the Farm Lanes",
+      "description": "Check the village well and pass the two new grain fields. Brenna wants to know which yards can take the next delivery.",
+      "giver": "brenna",
+      "turn_in": "brenna",
+      "prerequisite": "first-load",
+      "experience": 70,
+      "stages": [
+        {
+          "area": [
+            "millhaven-well",
+            "Check the village well",
+            1324,
+            3652,
+            5
+          ]
+        },
+        {
+          "area": [
+            "millhaven-eastfield",
+            "Visit the Eastfield grain yard",
+            1374,
+            3697,
+            8
+          ]
+        },
+        {
+          "area": [
+            "millhaven-longacre",
+            "Visit the Longacre threshing yard",
+            1413,
+            3676,
+            8
+          ]
+        }
+      ]
+    },
+    {
+      "id": "at-the-crossing",
+      "title": "At the River Crossing",
+      "description": "Take Millhaven’s freight road to Stoneford. Check the caravan arrivals before the bridge, then take the word to Brenna’s warehouse manager.",
+      "giver": "brenna",
+      "turn_in": "nera",
+      "prerequisite": "first-load",
+      "experience": 110,
+      "stages": [
+        {
+          "talk": [
+            [
+              "evin",
+              "Check the caravan arrivals with Evin"
+            ]
+          ]
+        },
+        {
+          "area": [
+            "stoneford-yard",
+            "Reach the freight yard across the stone bridge",
+            3485,
+            4678,
+            9
+          ]
+        }
+      ]
+    },
+    {
+      "id": "three-books",
+      "title": "Three Books",
+      "description": "Compare the merchant’s stock book, courier docket and warehouse tally. Find the consignment that cannot match all three.",
+      "giver": "correspondent",
+      "turn_in": "correspondent",
+      "prerequisite": "at-the-crossing",
+      "experience": 105,
+      "stages": [
+        {
+          "talk": [
+            [
+              "perrin",
+              "Compare Perrin’s stock book"
+            ],
+            [
+              "evin",
+              "Check the courier docket"
+            ],
+            [
+              "nera",
+              "Read the warehouse tally"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work-yard",
+      "title": "Room for the Next Load",
+      "description": "Nera needs space for the next load. Check the market well and the yard by the smithy before you follow Joss’s work track out of town.",
+      "giver": "nera",
+      "turn_in": "nera",
+      "prerequisite": "three-books",
+      "experience": 105,
+      "stages": [
+        {
+          "area": [
+            "stoneford-market-well",
+            "Check the market well and cart space",
+            3501,
+            4657,
+            5
+          ]
+        },
+        {
+          "area": [
+            "stoneford-smithy",
+            "Check the smithy’s freight apron",
+            3542,
+            4693,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "the-quarry-bell",
+      "title": "The Quarry Bell",
+      "description": "Investigate the missing Greyfall shift. Follow the work track past the town, clear the wolves from the pit head and check the shift tally.",
+      "giver": "joss",
+      "turn_in": "joss",
+      "prerequisite": "work-yard",
+      "experience": 125,
+      "stages": [
+        {
+          "area": [
+            "greyfall-pit",
+            "Reach Greyfall’s pit head",
+            3603,
+            4726,
+            9
+          ]
+        },
+        {
+          "talk": [
+            [
+              "quarry-watch",
+              "Ask the watch about the missing workers"
+            ]
+          ],
+          "kill": 2
+        },
+        {
+          "area": [
+            "greyfall-shift-tally",
+            "Check the shift tally at the loading shed",
+            3606,
+            4736,
+            4
+          ]
+        }
+      ]
+    }
+  ]
+}

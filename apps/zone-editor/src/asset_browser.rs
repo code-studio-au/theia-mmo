@@ -4,11 +4,14 @@ use crate::particle_workspace::ZoneAppExt;
 use bevy::input_focus::{InputFocus, tab_navigation::TabIndex};
 use bevy::text::EditableText;
 use bevy::ui_widgets::{SelectAllOnFocus, TextInput};
+use theia_zone::terrain_surface::dressing::{Scope, Set};
 
 #[derive(Default)]
 pub(super) struct State {
     pub category: usize,
     pub selected: Option<usize>,
+    pub region_set: bool,
+    pub set_only: bool,
     query: String,
 }
 #[derive(Component)]
@@ -21,6 +24,60 @@ struct Summary;
 struct CategoryLabel;
 #[derive(Component)]
 struct SelectionLabel;
+#[derive(Component)]
+struct SetLabel;
+
+fn scope(session: &Session) -> Option<(Scope, String)> {
+    let terrain = session.editor.zone().imported_terrain.as_ref()?;
+    if session.assets.region_set
+        && let Some(regions) = terrain.regions()
+    {
+        let region = terrain_regions::selected(regions, session.region_index);
+        Some((Scope::Region(region.id), region.name.clone()))
+    } else {
+        let biome = terrain.style.unwrap_or_default().biome;
+        Some((Scope::Biome(biome), format!("{biome:?}")))
+    }
+}
+
+fn models(session: &Session, scope: Scope) -> &[String] {
+    session
+        .editor
+        .zone()
+        .imported_terrain
+        .iter()
+        .flat_map(|terrain| terrain.dressing())
+        .find(|set| set.scope == scope)
+        .map_or(&[], |set| &set.models)
+}
+
+fn toggle_set_model(session: &mut Session, library: &scenery_library::Library, index: usize) {
+    let Some((scope, name)) = scope(session) else {
+        return;
+    };
+    let Some(asset) = library.assets.values().nth(index) else {
+        return;
+    };
+    let mut models = models(session, scope).to_vec();
+    let add = if let Some(i) = models.iter().position(|id| *id == asset.entry.id) {
+        models.remove(i);
+        false
+    } else {
+        models.push(asset.entry.id.clone());
+        true
+    };
+    let revision = session.editor.revision();
+    session.edit(vec![Edit::SetTerrainDressing {
+        set: Set { scope, models },
+    }]);
+    if session.editor.revision() != revision {
+        session.status = if add {
+            format!("Added {} to the {name} set", asset.entry.name)
+        } else {
+            format!("Removed {} from the {name} set", asset.entry.name)
+        };
+    }
+}
 
 fn categories(library: &scenery_library::Library) -> Vec<&str> {
     library
@@ -218,6 +275,32 @@ fn setup(
                 ));
                 footer.spawn(control(workspace::Control::AssetPlace, "Place at spawn"));
             });
+            root.spawn((
+                SetLabel,
+                theme::label("", 12., theme::MUTED),
+                Node {
+                    padding: UiRect::axes(px(10), px(6)),
+                    ..default()
+                },
+            ));
+            root.spawn(Node {
+                min_height: px(36),
+                padding: UiRect::axes(px(10), px(4)),
+                column_gap: px(8),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn(control(
+                    workspace::Control::AssetSetRegion,
+                    "Biome / region",
+                ));
+                row.spawn(control(workspace::Control::AssetSetOnly, "Show set only"));
+                row.spawn(control(
+                    workspace::Control::AssetSetToggle,
+                    "Add / remove selected",
+                ));
+            });
         });
 }
 
@@ -225,6 +308,7 @@ fn setup(
 fn sync(
     mut session: ResMut<Session>,
     library: Res<scenery_library::Library>,
+    mut requests: ResMut<workspace::Requests>,
     mut tiles: Query<(&Tile, &mut Node)>,
     mut labels: Query<
         (
@@ -232,12 +316,25 @@ fn sync(
             Has<Summary>,
             Has<CategoryLabel>,
             Has<SelectionLabel>,
+            Has<SetLabel>,
         ),
-        Or<(With<Summary>, With<CategoryLabel>, With<SelectionLabel>)>,
+        Or<(
+            With<Summary>,
+            With<CategoryLabel>,
+            With<SelectionLabel>,
+            With<SetLabel>,
+        )>,
     >,
     fields: Query<(Entity, &EditableText), With<Search>>,
     mut focus: ResMut<InputFocus>,
 ) {
+    if let Some((document, revision, index)) = requests.toggle_scenery_set.take()
+        && session.document_id == document
+        && session.editor.revision() == revision
+        && !workspace::busy(&session)
+    {
+        toggle_set_model(&mut session, &library, index);
+    }
     let visible = session.ui.assets_open && session.play.is_none();
     for (entity, text) in &fields {
         if visible {
@@ -253,13 +350,21 @@ fn sync(
         .category
         .checked_sub(1)
         .and_then(|i| categories.get(i).copied());
+    let scope = scope(&session);
+    let set_models = scope
+        .as_ref()
+        .map_or(&[][..], |(scope, _)| models(&session, *scope));
+    let included = |entry: &scenery_library::Entry| {
+        matches(entry, category, &session.assets.query)
+            && (!session.assets.set_only || scope.is_none() || set_models.contains(&entry.id))
+    };
     let mut count = 0;
     for (tile, mut node) in &mut tiles {
         let shown = library
             .assets
             .values()
             .nth(tile.0)
-            .is_some_and(|a| matches(&a.entry, category, &session.assets.query));
+            .is_some_and(|a| included(&a.entry));
         node.display = if shown {
             count += 1;
             Display::Flex
@@ -268,17 +373,24 @@ fn sync(
         };
     }
     // Filtering never leaves an invisible model armed for placement.
-    if session.assets.selected.is_some_and(|i| {
+    let hidden_selection = session.assets.selected.is_some_and(|i| {
         library
             .assets
             .values()
             .nth(i)
-            .is_none_or(|a| !matches(&a.entry, category, &session.assets.query))
-    }) {
+            .is_none_or(|a| !included(&a.entry))
+    });
+    let set_size = set_models.len();
+    if hidden_selection {
         session.assets.selected = None;
     }
-    for (mut text, summary, category_label, _) in &mut labels {
-        text.0 = if summary {
+    for (mut text, summary, category_label, _, set_label) in &mut labels {
+        text.0 = if set_label {
+            scope.as_ref().map_or_else(
+                || "Import terrain to save biome scenery sets".into(),
+                |(_, name)| format!("{name} scenery set · {set_size} models"),
+            )
+        } else if summary {
             if library.assets.is_empty() {
                 "No model library loaded".into()
             } else {

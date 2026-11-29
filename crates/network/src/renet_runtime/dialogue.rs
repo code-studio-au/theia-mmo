@@ -167,6 +167,7 @@ pub(super) fn is_frame(bytes: &[u8]) -> bool {
         wire::VIEW_TAG,
         wire::GUIDE_TAG,
         wire::CONTACTS_TAG,
+        wire::CONTACT_CUES_TAG,
         wire::REPLY_TAG,
     ]
     .into_iter()
@@ -228,7 +229,10 @@ impl ClientState {
             }
             self.view = Some(view);
             stats.dialogue_views_received += 1;
-        } else if bytes.starts_with(wire::GUIDE_TAG) || bytes.starts_with(wire::CONTACTS_TAG) {
+        } else if bytes.starts_with(wire::GUIDE_TAG)
+            || bytes.starts_with(wire::CONTACTS_TAG)
+            || bytes.starts_with(wire::CONTACT_CUES_TAG)
+        {
             let presence = wire::decode_presence(bytes, &self.mode.profile, actor)?;
             if let Some(guide) = presence.guide {
                 if self.known_guide.is_some_and(|old| old != guide) {

@@ -21,6 +21,7 @@ pub(super) struct Speed {
     reset_from: Option<u64>,
     reset_started: Option<std::time::Instant>,
     pub reset_status: String,
+    can_reset: bool,
     pending: Option<Task<Result<(), String>>>,
     error: Option<String>,
 }
@@ -38,6 +39,7 @@ impl Speed {
             reset_from: None,
             reset_started: None,
             reset_status: "Returns to your starting point and clears falling movement.".into(),
+            can_reset: true,
             pending: None,
             error: None,
         }
@@ -51,7 +53,7 @@ impl Speed {
         }
     }
     pub fn reset_position(&mut self) {
-        if self.reset_from.is_some() {
+        if !self.can_reset || self.reset_from.is_some() {
             return;
         }
         let Some(stream) = self.stream else {
@@ -80,7 +82,15 @@ pub(super) fn install(app: &mut App) {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
     {
-        app.insert_resource(Speed::new(path));
+        let mut speed = Speed::new(path);
+        if app
+            .world()
+            .contains_resource::<crate::authored_scene::Scene>()
+        {
+            speed.can_reset = false;
+            speed.reset_status = "Position reset is available in terrain walkthroughs.".into();
+        }
+        app.insert_resource(speed);
     }
     app.add_systems(Update, update);
 }
@@ -161,7 +171,7 @@ fn update(
         }
         speed.label()
     } else {
-        "Speed controls require a local developer walkthrough.".into()
+        "Running speed requires an opted-in local playtest.".into()
     };
     let reset_label = speed
         .as_ref()

@@ -69,6 +69,17 @@ fn target_choice_matches(
     desired.is_none_or(|choice| choice.target == Some(selected))
 }
 
+fn portrait_target(
+    view: &theia_network::targeting_wire::State,
+    desired: Option<theia_network::targeting::Choice>,
+) -> Option<theia_core::identity::EntityId> {
+    let entity = desired.map_or(view.selected, |choice| choice.target)?;
+    view.targets
+        .iter()
+        .any(|t| t.key.entity == entity)
+        .then_some(entity)
+}
+
 pub struct Smoke {
     output: PathBuf,
     direction: [i16; 2],
@@ -409,6 +420,14 @@ impl Network {
         let selected = state.targeting.as_ref()?.selected?;
         let desired = self.target_choice.as_ref().and_then(|s| *s.borrow());
         target_choice_matches(selected, desired).then_some(selected)
+    }
+    /// Only presentation can use a pending choice from the checked hostile list.
+    pub(crate) fn hostile_portrait_target(
+        &self,
+        state: &State,
+    ) -> Option<theia_core::identity::EntityId> {
+        let view = state.targeting.as_ref()?;
+        portrait_target(view, self.target_choice.as_ref().and_then(|s| *s.borrow()))
     }
     pub(crate) fn target_intent_matches(&self, selected: theia_core::identity::EntityId) -> bool {
         target_choice_matches(
@@ -2278,5 +2297,49 @@ mod item_reservation_tests {
                 })
             ));
         }
+    }
+
+    #[test]
+    fn known_pending_hostile_supplies_portrait_before_authority_changes_selection() {
+        use super::{portrait_target, target_choice_matches};
+        use theia_core::{
+            coordinates::GlobalPosition,
+            identity::{EntityId, EntityKey, WorldEpoch},
+        };
+        use theia_network::targeting::{Choice, Target};
+        let old = EntityId::new(10).unwrap();
+        let next = EntityId::new(11).unwrap();
+        let view = theia_network::targeting_wire::State {
+            epoch: 1,
+            tick: 10,
+            request_sequence: 4,
+            accepted: true,
+            selected: Some(old),
+            selected_member: None,
+            targets: [old, next]
+                .into_iter()
+                .map(|entity| Target {
+                    kind: Default::default(),
+                    key: EntityKey {
+                        entity,
+                        epoch: WorldEpoch::new(1).unwrap(),
+                    },
+                    position: GlobalPosition::new([6., 1., 8.]).unwrap(),
+                })
+                .collect(),
+        };
+        let pending = Some(Choice { target: Some(next) });
+        assert_eq!(portrait_target(&view, pending), Some(next));
+        assert!(!target_choice_matches(old, pending));
+        assert_eq!(portrait_target(&view, Some(Choice { target: None })), None);
+        assert_eq!(
+            portrait_target(
+                &view,
+                Some(Choice {
+                    target: EntityId::new(12)
+                })
+            ),
+            None
+        );
     }
 }

@@ -314,6 +314,7 @@ mod tests {
             yaw_degrees: 10.,
             radius_metres: 1.,
             definition: Some("npc.guide".into()),
+            npc: None,
         });
         zone.plants.push(theia_zone::vegetation::Plant {
             id: 4,

@@ -7,6 +7,7 @@ mod qualification;
 #[derive(Component)]
 pub(crate) struct TargetVisual {
     pub key: EntityKey,
+    pub kind: theia_network::targeting::Kind,
 }
 #[derive(Component)]
 pub(crate) struct TargetHud;
@@ -107,6 +108,9 @@ pub(crate) fn controls(
     {
         network.request_target(None);
     } else if keys.just_pressed(KeyCode::Tab) {
+        let Some(origin) = state.authority_focus() else {
+            return;
+        };
         if let Some(classic) = classic {
             use theia_core::target_search::{self, Candidate, Direction, Observer};
             let Some(correction) = state.correction else {
@@ -144,7 +148,7 @@ pub(crate) fn controls(
                 classic.targeting(),
                 Observer {
                     epoch: owner.actor.epoch,
-                    position: owner.pose.feet,
+                    position: origin,
                     facing: classic.facing(),
                 },
                 selected,
@@ -160,12 +164,13 @@ pub(crate) fn controls(
             .targets
             .iter()
             .filter(|t| {
-                t.position.chunk(128).is_some_and(|id| {
-                    state
-                        .chunk_report
-                        .as_ref()
-                        .is_some_and(|r| r.chunks.contains(&[id.x, id.z]))
-                })
+                theia_core::target_search::Settings::default().in_range(origin, t.position)
+                    && t.position.chunk(128).is_some_and(|id| {
+                        state
+                            .chunk_report
+                            .as_ref()
+                            .is_some_and(|r| r.chunks.contains(&[id.x, id.z]))
+                    })
             })
             .map(|t| t.key.entity)
             .collect();
@@ -201,7 +206,7 @@ fn present(
     mut commands: Commands,
     scene: motion::Presentation,
     mut visuals: Query<VisualComponents<'_>>,
-    mut hud: Query<&mut Text, With<TargetHud>>,
+    mut hud: Query<(&mut Text, &mut TextColor), With<TargetHud>>,
     (selection, classic, skin, dialogue): PresentationContext<'_>,
     mut context_nodes: Query<ContextNode<'_>, ContextFilter>,
 ) {
@@ -297,7 +302,10 @@ fn present(
                     .is_some_and(|r| r.chunks.contains(&[id.x, id.z]))
             });
             let mut entity = commands.spawn((
-                TargetVisual { key: target.key },
+                TargetVisual {
+                    key: target.key,
+                    kind: target.kind,
+                },
                 Mesh3d(assets.mesh.clone()),
                 MeshMaterial3d(if view.selected == Some(target.key.entity) {
                     assets.selected.clone()
@@ -350,7 +358,22 @@ fn present(
             node.display = display;
         }
     }
-    if let Ok(mut text) = hud.single_mut() {
+    if let Ok((mut text, mut color)) = hud.single_mut() {
+        let kind = view.and_then(|v| {
+            v.targets
+                .iter()
+                .find(|t| Some(t.key.entity) == v.selected)
+                .map(|t| t.kind)
+        });
+        color.set_if_neq(TextColor(if let Some(kind) = kind.filter(|_| hostile) {
+            if kind.neutral() {
+                Color::srgb(1., 0.83, 0.25)
+            } else {
+                Color::srgb(1., 0.46, 0.40)
+            }
+        } else {
+            Color::WHITE
+        }));
         let value = if let Some(member) = &member {
             format!("Target: {}", member.name)
         } else if selection.friendly.is_some() && state.error.is_none() {
@@ -374,11 +397,17 @@ fn present(
         } else {
             match view {
                 Some(v) if v.selected.is_some() => {
-                    if creatures.is_some() {
-                        format!("Target: Wolf\n{cycle_hint} | Backspace: clear")
-                    } else {
-                        format!("Target: Training target\n{cycle_hint} | Backspace: clear")
-                    }
+                    let name = v
+                        .targets
+                        .iter()
+                        .find(|t| Some(t.key.entity) == v.selected)
+                        .and_then(|t| t.kind.wildlife_name())
+                        .unwrap_or(if creatures.is_some() {
+                            "Wolf"
+                        } else {
+                            "Training target"
+                        });
+                    format!("Target: {name}\n{cycle_hint} | Backspace: clear")
                 }
                 Some(v) => format!(
                     "No target | {} known\n{cycle_hint} | Backspace: clear",

@@ -71,7 +71,7 @@ fn malformed_or_foreign_frames_never_change_current_presentation() {
         (4, 60),
         (5, bytes[5] ^ 128),
         (37, 8),
-        (53, 17),
+        (53, (MAX_ACTORS + 1) as u8),
         (54, 0),
         (62, 2),
         (63, 1),
@@ -88,7 +88,12 @@ fn malformed_or_foreign_frames_never_change_current_presentation() {
     let mut unsorted = initial.clone();
     unsorted.actors.reverse();
     assert!(encode(&profile, rate, &unsorted).is_err());
-    let mut oversized = frame(&profile, rate, &(1..=17).collect::<Vec<_>>(), 10);
+    let mut oversized = frame(
+        &profile,
+        rate,
+        &(1..=MAX_ACTORS as u64 + 1).collect::<Vec<_>>(),
+        10,
+    );
     assert!(encode(&profile, rate, &oversized).is_err());
     oversized.actors.clear();
     oversized.epoch = WorldEpoch::new(8).unwrap();

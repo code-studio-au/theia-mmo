@@ -5,9 +5,8 @@ use theia_core::{
     identity::{EntityId, WorldEpoch},
 };
 
-// PN02 public player metadata includes mandatory validated appearance.
-// Bump the authenticated protocol ID so PN01 clients cannot join this server.
-pub const VERSION: u32 = 14;
+// PN04 carries the complete modular catalogue and RGB clothing dyes. Reject older authenticated peers.
+pub const VERSION: u32 = 16;
 pub const MAX_PLAYERS: usize = 8;
 pub const MAX_BYTES: usize = 1200;
 pub const TICK_HZ: u32 = 30;

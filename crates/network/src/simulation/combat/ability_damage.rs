@@ -71,6 +71,7 @@ pub struct Draws {
     pub base: u32,
     pub landing: Roll,
     pub critical: Option<Roll>,
+    pub attack_level: u8,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -335,14 +336,19 @@ impl Profile {
         draws: Draws,
         health: u32,
     ) -> Result<Resolved> {
-        if !(1..=self.physical().creature_maximum_health()).contains(&health) {
+        if !super::level::valid_health(
+            health,
+            self.physical().creature_maximum_health(),
+            draws.attack_level,
+        ) {
             return Err("Ability-damage victim health is unavailable".into());
         }
         let recipe = self
             .recipes
             .recipe(ability)
             .ok_or("Unknown ability-damage recipe")?;
-        let starting = self.starting(recipe, draws.base)?;
+        let starting =
+            super::level::scaled(self.starting(recipe, draws.base)?, draws.attack_level, 1500)?;
         let player = self.physical().stats().player().physical();
         let defender = self
             .physical()
@@ -371,7 +377,11 @@ impl Profile {
                         damage: ability_impact::physical_special_reference_v1(
                             starting,
                             outcome,
-                            player.level(),
+                            if draws.attack_level == 0 {
+                                player.level()
+                            } else {
+                                draws.attack_level
+                            },
                             defender.armour(),
                             player.armour_penetration(),
                             health,

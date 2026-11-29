@@ -5,7 +5,7 @@ use theia_core::{
 use theia_network::{
     procedural,
     simulation::World,
-    targeting::{self, MAX_TARGETS, Snapshot, Target},
+    targeting::{self, Kind, MAX_TARGETS, Snapshot, Target},
     targeting_wire::{Selection, State},
     wire::MAX_BYTES,
 };
@@ -26,6 +26,7 @@ fn state() -> State {
             selected_member: None,
             targets: vec![Target {
                 key: key(3),
+                kind: Kind::Rabbit,
                 position: GlobalPosition::new([1e9 + 0.01, 12., -1e9 + 0.02]).unwrap(),
             }],
         },
@@ -113,6 +114,9 @@ fn membership_identity_count_boolean_and_nonfinite_coordinate_faults_fail_closed
     let mut bad = bytes.clone();
     bad[28] = 2;
     assert!(State::decode(&bad).is_err());
+    let mut bad = bytes.clone();
+    bad[78] = u8::MAX;
+    assert!(State::decode(&bad).is_err());
     for coordinate in [f64::NAN, f64::INFINITY, 1e20] {
         let mut bad = bytes.clone();
         bad[54..62].copy_from_slice(&coordinate.to_le_bytes());
@@ -135,15 +139,17 @@ fn membership_identity_count_boolean_and_nonfinite_coordinate_faults_fail_closed
     full.targets = (1..=MAX_TARGETS as u64)
         .map(|id| Target {
             key: key(id),
+            kind: Kind::Fox,
             position: GlobalPosition::new([8000., 0., 8000.]).unwrap(),
         })
         .collect();
     let bytes = full.encode().unwrap();
-    assert_eq!(bytes.len(), 558);
+    assert_eq!(bytes.len(), 574);
     assert!(bytes.len() < MAX_BYTES);
     assert_eq!(State::decode(&bytes).unwrap(), full);
     full.targets.push(Target {
         key: key(MAX_TARGETS as u64 + 1),
+        kind: Kind::Creature,
         position: GlobalPosition::new([8000., 0., 8000.]).unwrap(),
     });
     assert!(full.encode().is_err());

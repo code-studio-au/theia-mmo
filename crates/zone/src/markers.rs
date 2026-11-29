@@ -22,6 +22,8 @@ pub struct Marker {
     /// Optional unresolved catalogue key. Never a filesystem path or live entity ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub definition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npc: Option<theia_core::npc::Settings>,
 }
 impl Marker {
     pub fn validate(&self, zone: &Zone) -> Result<()> {
@@ -43,6 +45,13 @@ impl Marker {
             }),
             "Marker definition needs a 1..96 byte ASCII catalogue key",
         )?;
+        require(
+            self.npc.is_none_or(|settings| {
+                self.kind == MarkerKind::Npc
+                    && settings.assist.is_none_or(theia_core::npc::Assist::valid)
+            }),
+            "NPC settings require an NPC marker and a valid assist range and wolf count",
+        )?;
         zone.check_position(self.position, self.radius_metres.max(2.))
     }
 }
@@ -59,6 +68,7 @@ mod tests {
             yaw_degrees: 15.,
             radius_metres: 1.,
             definition: Some("human.guide".into()),
+            npc: None,
         }
     }
     fn apply(editor: &mut Editor, edits: Vec<Edit>) -> Result<()> {
@@ -66,6 +76,46 @@ mod tests {
             expected_revision: editor.revision(),
             edits,
         })
+    }
+    #[test]
+    fn npc_look_and_assist_roundtrip_through_zone_and_undo_history() {
+        let mut editor = Editor::new(Zone::default()).unwrap();
+        let mut authored = marker(77);
+        let old = authored.clone();
+        apply(
+            &mut editor,
+            vec![Edit::PutMarker {
+                marker: old.clone(),
+            }],
+        )
+        .unwrap();
+        let appearance = theia_core::npc::appearance(Some("theia.dev.ranger"), None)
+            .with_dye(0, Some([21, 55, 81]));
+        authored.npc = Some(theia_core::npc::Settings {
+            appearance: Some(appearance),
+            assist: Some(theia_core::npc::Assist {
+                wolves: 2,
+                range_metres: 10,
+                cast_spells: false,
+            }),
+        });
+        apply(
+            &mut editor,
+            vec![Edit::PutMarker {
+                marker: authored.clone(),
+            }],
+        )
+        .unwrap();
+        let saved = serde_json::to_vec(editor.zone()).unwrap();
+        assert_eq!(Zone::from_json(&saved).unwrap().markers, [authored.clone()]);
+        editor
+            .execute(Command::Undo {
+                expected_revision: 2,
+            })
+            .unwrap();
+        assert_eq!(editor.zone().markers, [old]);
+        authored.kind = MarkerKind::Quest;
+        assert!(apply(&mut editor, vec![Edit::PutMarker { marker: authored }]).is_err());
     }
     #[test]
     fn markers_share_schema_history_ids_and_checked_far_frames() {

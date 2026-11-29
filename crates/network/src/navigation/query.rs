@@ -17,7 +17,7 @@ pub struct Query {
 impl Query {
     pub fn new(tiles: &[Tile]) -> Result<Self> {
         if tiles.is_empty() || tiles.len() > MAX_TILES {
-            return Err("Navigation query requires 1..9 tiles".into());
+            return Err(format!("Navigation query requires 1..{MAX_TILES} tiles").into());
         }
         let agent = tiles[0].agent;
         let source = tiles[0].source;

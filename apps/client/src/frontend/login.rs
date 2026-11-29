@@ -43,6 +43,7 @@ pub(super) enum Action {
     Close,
     Cap(u16),
     Distance(crate::fantasy_ui::graphics::ViewDistance),
+    Vegetation(crate::ground_cover::Quality),
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Dialog {
@@ -354,6 +355,10 @@ pub(super) fn links(root: &mut ChildSpawnerCommands) {
                                 crate::fantasy_ui::kit::dropdown_option(row, ui::Choice::Account(Action::Distance(value)), value.label())
                                     .insert((ActivateOnPress, TabIndex(0)));
                             }},
+                            crate::fantasy_ui::kit::Value::Vegetation => {for value in crate::ground_cover::Quality::ALL {
+                                crate::fantasy_ui::kit::dropdown_option(row, ui::Choice::Account(Action::Vegetation(value)), value.label())
+                                    .insert((ActivateOnPress, TabIndex(0)));
+                            }},
                             _ => {}
                         });
                     });
@@ -541,6 +546,11 @@ pub(super) fn actions(world: &mut World) {
                     world.get_resource_mut::<crate::fantasy_ui::graphics::ViewDistance>()
                 {
                     *r = v;
+                }
+            }
+            Action::Vegetation(value) => {
+                if let Some(mut choice) = world.get_resource_mut::<crate::ground_cover::Quality>() {
+                    *choice = value;
                 }
             }
         }
