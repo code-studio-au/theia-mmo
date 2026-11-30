@@ -852,8 +852,12 @@ write; all 70 zone tests and strict workspace checks pass. See STATUS.md.
 
 Open **Assets** in the top bar (or **View → Asset browser**). This lower dock
 lists available scenery separately from the left-hand explorer's placed objects.
-Use the category dropdown and case-insensitive, multi-word search over names,
-categories and IDs. Select a card, then **Place at spawn**; the placed model uses
+Use **Category** to find object types such as **Boats**, **Bridges**, **Fences**,
+**Shrubs** and **Trees**. Types appear as their models are added to the library.
+The list is sorted by category and model name, with 48 cards per page. Search
+accepts multiple words and matches names, categories, stable IDs and source
+paths. For example, `fence` crosses pack boundaries and `birch tree` narrows to
+birches. Select a card, then **Place at spawn**. The placed model uses
 existing XYZ/yaw/scale controls and undo/redo. Browsing alone does not edit the zone.
 Filtering clears an invisible selection, and stale placement requests refuse.
 The card identifies solid scenery versus decoration. Selecting a card renders the
@@ -864,6 +868,16 @@ workspace releases that instance and disables its camera. Preview errors do not
 change placement/history. Per-card thumbnails and drag-to-place remain follow-ups.
 The flat Scenery menu is replaced by this browser.
 
+For a scriptable search, use the same catalogue and search terms as the editor.
+An empty query lists every asset. The output includes the stable ID, category,
+collision flag and source metadata.
+
+```sh
+target/release/theia-zone-editor \
+  --scenery-library build/nature-scenery-v1/catalog.json \
+  --search-scenery 'fence'
+```
+
 Drag the browser's top divider to resize it, or Close to restore viewport space.
 The left explorer/properties divider remains independent. F5 temporarily hides
 the browser, and returning to editing restores it. Search owns editor shortcut
@@ -871,7 +885,70 @@ keys; Enter/Escape releases search focus without sending that press to the world
 Mouse gestures remain owned through release, including outside the panel. Category
 popups use bounded scrolling and native placement above/below their anchor.
 
-Native input reproduction (uses only its owned test editor window and a source copy):
+## Browse and import local Synty packs
+
+Open **Assets → Packs** and choose a local Unity package. The editor looks under
+`~/Downloads/Synty Models` or `~/Downloads/Synty`. Use **Refresh packs** after
+adding downloads. The pack and asset search fields work independently. The asset
+cards show the publisher's embedded thumbnails where available. Indexing reads
+package metadata and thumbnails. **Preview in 3D** converts the selected prefab
+on demand and opens the model in the right-hand preview.
+
+The grid scrolls continuously through the active category. **Shared Items**
+collects bundled Synty assets from packs you have opened and includes shared
+assets you have already imported. The themed pack lists show their own assets.
+
+The **Use in Theia** checkbox cycles from empty to checked to **×** and back to
+empty. **Import selected** imports checked assets. **×** excludes that Unity
+prefab ID everywhere, including from **Import all** and **Shared Items**.
+Setting **×** on an imported asset removes it from **Models**. Its cached
+model remains available to load zones that already use it.
+
+Choose a category to enable **Select all in category** and **Clear all in category**.
+Both apply across the category, including results outside the current search,
+and preserve **×** exclusions. Clearing a checked import removes it from Models.
+Successful imports appear immediately under **Models** and use the usual
+**Place at spawn**, transforms, undo and zone export.
+
+The converter supports static scenery assembled from several FBX meshes and
+nested static prefabs. It uses the authored part transforms, material layers
+and texture offsets, and selects the highest detail level for static imports.
+Imported models are decoration. Skinned weapon props with one renderer and
+Dungeon Realms camp cloth use their rest pose, ocean planes use their base
+shape, and candle fixtures use their static geometry. Character animation
+and particle effects require separate import support. Conversion records the archive hash, prefab GUID,
+model and material paths. Cached previews and durable approvals use
+`build/synty-pack-browser-v1`. Browsing, marking and previewing leave the zone
+document untouched. Approved models keep their original converted version when
+the corresponding download is replaced.
+
+Map add-on packages can reference materials and textures from other local Unity
+packages. The converter looks up missing dependencies by Unity GUID within the
+configured source directory and records the archive hashes of the dependencies
+it uses. Dark Fantasy Manor uses assets from Dark Fantasy and Horror Mansion.
+Military Warehouse Map requires the Unity edition of POLYGON Military Pack.
+
+The 3D converter uses the Blender Python environment at
+`build/blender-tools/bin/python` on Linux (or a Python environment with
+`bpy`, NumPy, Pillow and PyYAML). To point the editor at another source tree or
+keep a test cache separate, use these options.
+
+```sh
+python3 tools/edit_zone.py --asset-packs "/path/to/Synty Models" \
+  --pack-cache build/my-synty-imports
+```
+
+For headless loading or export, pass the same `--pack-cache` alongside the
+staged `--scenery-library` if used by the zone.
+
+Native input reproduction with an isolated import cache and an owned editor window:
+
+```sh
+python3 tools/qualify_synty_pack_browser.py \
+  --output build/synty-pack-browser-native-new
+```
+
+Models view input reproduction with a copy of the source zone:
 
 ```sh
 python3 tools/qualify_asset_browser.py \

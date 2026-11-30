@@ -1536,7 +1536,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         app.insert_resource(references)
             .add_systems(Startup, reference_scene::load)
-            .add_systems(Update, reference_scene::tick.after(network::present));
+            .add_systems(Update, reference_scene::tick.after(network::present))
+            .add_systems(
+                PostUpdate,
+                reference_scene::attack::pose::apply
+                    .after(bevy::app::AnimationSystems)
+                    .before(bevy::transform::TransformSystems::Propagate),
+            );
     }
     if let Some(path) = creature_asset {
         creature_visual::install(&mut app, path);

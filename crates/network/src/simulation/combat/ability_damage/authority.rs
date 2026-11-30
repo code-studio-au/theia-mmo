@@ -303,7 +303,7 @@ impl Authority {
         &mut self,
         world: &mut World,
         hit: Hit,
-    ) {
+    ) -> bool {
         if let Err(error) = self.apply_ability_damage(world, &hit) {
             let runtime = self.ability_damage.as_mut().unwrap();
             runtime.metrics.refusals = runtime.metrics.refusals.saturating_add(1);
@@ -311,7 +311,9 @@ impl Authority {
             if self.events.len() < self.step_event_budget() {
                 self.cancel(hit.actor, hit.sequence, Reason::Unavailable);
             }
+            return false;
         }
+        true
     }
 }
 #[cfg(test)]

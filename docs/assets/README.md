@@ -8,6 +8,8 @@ Runtime asset preparation and validation, shared materials and source provenance
 
 - [Asset Import](ASSET_IMPORT.md)
 - [Synty Asset Review](SYNTY_ASSET_REVIEW.md)
+- [Browse and import local Synty packs](../editor/ZONE_EDITOR.md#browse-and-import-local-synty-packs)
+- [Sidekick Character Lab](SIDEKICK_LAB.md)
 - [Synty Character Preview](SYNTY_CHARACTER_PREVIEW.md)
 
 ## Reference documents

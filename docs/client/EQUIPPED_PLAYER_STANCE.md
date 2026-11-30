@@ -1,3 +1,17 @@
+29 November 2026 — The POLYGON modular hero and Sidekick Knight use the
+authored head and neck motion in sword attacks. Single strikes keep the
+locomotion legs and counter some lateral travel at the lower spine. The
+Knight's Sword Slash plays its full-body combo and authored recovery. The
+base locomotion phase continues during the combo. Poses blend from the last
+displayed pose over 100 ms when a strike starts or replaces another strike,
+then return over 180 ms.
+
+Run `tools/qualify_sword_pose.py` with a private `play_local.py --input-evidence`
+session on Linux X11 to exercise Slash recovery and a follow-up basic strike
+while strafing. Pass `--combo` for the prepared Knight package. Run
+`tools/verify_player_attack.py ASSET SESSION/input --neck-os` with the matching
+GLB to compare live joints to the source curves.
+
 Latest: [Classic directional locomotion](CLASSIC_DIRECTIONAL_LOCOMOTION.md)
 qualifies the optional 22-clip player, local/remote closed grip and directional
 lower-body strikes. Earlier dated asset/animation checkpoints below remain

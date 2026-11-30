@@ -163,7 +163,7 @@ pub(super) mod tests {
             entry.id.clone(),
             scenery_library::Asset {
                 entry,
-                bytes: std::sync::Arc::new(vec![]),
+                payload: scenery_library::Payload::Snapshot(std::sync::Arc::new(vec![])),
                 collision: None,
             },
         );

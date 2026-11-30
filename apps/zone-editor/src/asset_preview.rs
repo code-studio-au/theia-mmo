@@ -12,6 +12,7 @@ const LAYER: usize = 2; // Zone: 0; embedded Sprinkles: 1.
 pub(super) struct Preview {
     pub camera: Entity,
     pub root: Option<(usize, Entity)>,
+    source: Option<String>,
 }
 #[derive(Component)]
 struct Ready;
@@ -65,7 +66,11 @@ pub(super) fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         },
         Transform::from_xyz(3., 5., 4.).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    commands.insert_resource(Preview { camera, root: None });
+    commands.insert_resource(Preview {
+        camera,
+        root: None,
+        source: None,
+    });
 }
 
 pub(super) fn panel(parent: &mut ChildSpawnerCommands, camera: Entity) {
@@ -127,6 +132,7 @@ fn sync(
     mut commands: Commands,
     session: Res<Session>,
     host: Option<Res<bevy_sprinkles_editor::hosting::AuthoringHost>>,
+    packs: Option<Res<pack_browser::Browser>>,
     library: Res<scenery_library::Library>,
     server: Res<AssetServer>,
     mut preview: ResMut<Preview>,
@@ -135,21 +141,36 @@ fn sync(
     mut images: Query<&mut Node, With<PreviewImage>>,
     mut labels: Query<&mut Text, With<PreviewLabel>>,
 ) {
-    let selected =
-        (session.ui.assets_open && session.play.is_none() && host.is_none_or(|h| !h.active))
-            .then_some(session.assets.selected)
-            .flatten()
-            .filter(|i| library.assets.values().nth(*i).is_some());
-    if preview.root.map(|r| r.0) != selected {
+    let visible =
+        session.ui.assets_open && session.play.is_none() && host.is_none_or(|h| !h.active);
+    let pack_view = packs.as_ref().is_some_and(|packs| packs.open);
+    let target = if !visible {
+        None
+    } else if pack_view {
+        packs
+            .as_ref()
+            .and_then(|packs| packs.preview.as_ref())
+            .map(|(file, bounds)| (usize::MAX, file, *bounds))
+    } else {
+        session.assets.selected.and_then(|index| {
+            let entry = &library.assets.values().nth(index)?.entry;
+            library
+                .available(&entry.id)
+                .then_some((index, &entry.file, entry.bounds))
+        })
+    };
+    let selected = target.map(|(index, _, _)| index);
+    let source = target.map(|(_, file, _)| file.as_str());
+    if preview.root.map(|r| r.0) != selected || preview.source.as_deref() != source {
         if let Some((_, root)) = preview.root.take() {
             commands.entity(root).despawn();
         }
-        if let Some(index) = selected {
-            let entry = &library.assets.values().nth(index).unwrap().entry;
+        preview.source = source.map(str::to_owned);
+        if let Some((index, file, bounds)) = target {
             let root = commands
                 .spawn((
-                    WorldAssetRoot(server.load(format!("scenery://{}#Scene0", entry.file))),
-                    model_transform(entry.bounds),
+                    WorldAssetRoot(server.load(format!("scenery://{file}#Scene0"))),
+                    model_transform(bounds),
                     Visibility::Hidden,
                     RenderLayers::layer(LAYER),
                     Pickable::IGNORE,
@@ -183,6 +204,8 @@ fn sync(
             "Model preview"
         } else if selected.is_some() {
             "Loading preview…"
+        } else if pack_view {
+            "Select an asset and choose Preview in 3D"
         } else {
             "Select a model to preview"
         }
@@ -209,7 +232,8 @@ impl Report<'_, '_> {
                 "size":(n.size()*n.inverse_scale_factor()).to_array()
             })
         });
-        serde_json::json!({"selected":self.preview.root.map(|r|r.0),
+        serde_json::json!({"selected":self.preview.root.map(|r|r.0).filter(|i| *i != usize::MAX),
+            "source":self.preview.source,
             "active":self.cameras.get(self.preview.camera).is_ok_and(|c|c.is_active), "node":node})
     }
 }

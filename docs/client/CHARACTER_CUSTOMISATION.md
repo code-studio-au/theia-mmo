@@ -93,17 +93,32 @@ is a face close-up, not a full-body
 portrait or a pre-rendered generic face. Later equipment changes do not recapture
 it until another entry.
 
-Rebuild local assets (licensed payloads remain ignored):
+The local POLYGON hero uses Base Locomotion Source Files v3 and Sword Combat
+Source Files v5. To rebuild its 22 animations on the prepared modular rig:
 
 ```sh
+animation_dir="$HOME/Downloads/Synty Models/Characters/Animation"
+refresh=build/polygon-animation-refresh
+build/blender-tools/bin/python tools/prepare_polygon_animations.py \
+  --locomotion "$animation_dir/Base Locomotion Pack/ANIMATION_Base_Locomotion_SourceFiles_v3.zip" \
+  --sword "$animation_dir/Sword Combat Pack/ANIMATION_Sword_Combat_SourceFiles_v5.zip" \
+  --output "$refresh"
 build/blender-tools/bin/python tools/convert_modular_hero.py \
-  --package '/home/steven/Downloads/Synty Models/Characters/Models/Modular Fantasy Hero Characters - v1.3.2.unitypackage' \
-  --animation build/classic-directional-client-qualified-v1-20261103/art/player/character.glb \
-  --output build/modular-hero-v2/art
-build/blender-tools/bin/python tools/render_character_thumbnails.py --players build/modular-hero-v2/art
-build/blender-tools/bin/python tools/verify_modular_hero.py build/modular-hero-v2/art
-build/blender-tools/bin/python tools/verify_character_colours.py build/modular-hero-v2/art
+  --prepared-model build/modular-hero-v2/art \
+  --animation "$refresh/player/character.glb" \
+  --output "$refresh/modular"
+build/blender-tools/bin/python tools/verify_modular_hero.py "$refresh/modular" \
+  --appearance-baseline build/modular-hero-v2/art \
+  --animation-source "$refresh/player/character.glb"
 ```
+
+After the verification passes, the refreshed pair of GLBs and
+`modular-hero.json` can replace those files in the local player-art directory.
+The existing option sheets are reusable when the appearance payload matches.
+For a first build with the qualified model Unity package, use
+`convert_modular_hero.py --package`, then generate and verify the sheets with
+`render_character_thumbnails.py` and `verify_character_colours.py`.
+Licensed payloads stay in ignored build directories.
 
 Verification includes exact 720-part source/export/reachability coverage, all 22
 clips sampled at 88 times per mesh, 65-joint normalized skinning, all field/body

@@ -45,6 +45,10 @@ class EditorLaunchTests(unittest.TestCase):
             kingdom.parent.mkdir(parents=True)
             kingdom.write_bytes(b'kingdom and forest local catalog')
             self.assertEqual(scenery_arguments(arguments, root), [*arguments, '--scenery-library', str(kingdom)])
+            nature = root / 'build/nature-scenery-v1/catalog.json'
+            nature.parent.mkdir(parents=True)
+            nature.write_bytes(b'Nature and existing scenery catalog')
+            self.assertEqual(scenery_arguments(arguments, root), [*arguments, '--scenery-library', str(nature)])
             self.assertEqual(scenery_arguments(explicit, root), explicit)
             self.assertEqual(scenery_arguments(arguments, root, enabled=False), arguments)
 

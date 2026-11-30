@@ -134,6 +134,11 @@ def run(args):
                            THEIA_TEST_BROWSER_USER=identity.users[0][0],
                            THEIA_TEST_BROWSER_PASSWORD=identity.users[0][1],
                            BROWSER=shlex.join([sys.executable, str(ROOT/'tools/qualify_account_launcher.py'), '--owned-browser', '%s']))
+                if args.input_evidence:
+                    evidence = output/'input'
+                    evidence.mkdir()
+                    env['THEIA_WORLD_INPUT_OS_QUALIFY'] = str(evidence)
+                    env['THEIA_DIRECTIONAL_LOCOMOTION_QUALIFY'] = '1'
                 env.setdefault('DISPLAY', ':0')
                 native = str(ROOT/'build/native-sdk/usr/lib/x86_64-linux-gnu')
                 env['LD_LIBRARY_PATH'] = native+':'+env.get('LD_LIBRARY_PATH', '')
@@ -170,6 +175,7 @@ def main():
     parser.add_argument('--session-seconds', type=int, default=3600)
     parser.add_argument('--character', default='Arden')
     parser.add_argument('--window-size', default='3440x1440')
+    parser.add_argument('--input-evidence', action='store_true', help='Write read-only native input and animation observations under the chosen output')
     parser.add_argument('--ui-scale', type=float, help='Explicit launch override; default 1.25 without a preference file')
     parser.add_argument('--ui-preferences', type=Path, help='Local UI preference file shared across runs; requires a compatible current client')
     run(parser.parse_args())

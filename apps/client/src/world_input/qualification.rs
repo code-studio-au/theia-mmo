@@ -451,6 +451,8 @@ fn os_trace(world: &mut World) {
         data["npc_models"] = crate::dialogue::model_evidence(world);
         data["player_portrait"] = crate::player_portrait::evidence(world);
         data["player_locomotion"] = crate::reference_scene::locomotion::qualification(world);
+        data["sidekick_knight"] = crate::reference_scene::sidekick::qualification(world).into();
+        data["sword_pose"] = crate::reference_scene::attack::pose::evidence(world).into();
         data["render_frame"] = serde_json::json!({
             "revision":world.resource::<crate::floating_origin::Frame>().revision,
             "origin":world.resource::<crate::floating_origin::Frame>().render.origin().metres()

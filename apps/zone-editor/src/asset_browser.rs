@@ -6,6 +6,8 @@ use bevy::text::EditableText;
 use bevy::ui_widgets::{SelectAllOnFocus, TextInput};
 use theia_zone::terrain_surface::dressing::{Scope, Set};
 
+const PAGE_SIZE: usize = 48;
+
 #[derive(Default)]
 pub(super) struct State {
     pub category: usize,
@@ -13,15 +15,68 @@ pub(super) struct State {
     pub region_set: bool,
     pub set_only: bool,
     query: String,
+    pub page: usize,
+    result_count: usize,
 }
+impl State {
+    pub fn page_count(&self) -> usize {
+        self.result_count.div_ceil(PAGE_SIZE).max(1)
+    }
+}
+
+#[derive(Resource)]
+struct Index {
+    entries: Vec<(usize, String, asset_classification::SearchEntry)>,
+    categories: Vec<&'static str>,
+}
+impl Index {
+    fn new(library: &scenery_library::Library) -> Self {
+        let mut entries: Vec<_> = library
+            .assets
+            .values()
+            .enumerate()
+            .filter(|(_, asset)| library.available(&asset.entry.id))
+            .map(|(ordinal, asset)| {
+                (
+                    ordinal,
+                    asset.entry.id.clone(),
+                    asset_classification::SearchEntry::new(&asset.entry),
+                )
+            })
+            .collect();
+        entries.sort_by_cached_key(|(_, id, search)| {
+            (
+                search.category,
+                library.assets[id].entry.name.to_lowercase(),
+            )
+        });
+        let categories = entries
+            .iter()
+            .map(|(_, _, search)| search.category)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        Self {
+            entries,
+            categories,
+        }
+    }
+}
+
 #[derive(Component)]
 pub(super) struct Search;
 #[derive(Component)]
-struct Tile(usize);
+struct Grid;
+#[derive(Component)]
+struct Tile;
 #[derive(Component)]
 struct Summary;
 #[derive(Component)]
 struct CategoryLabel;
+#[derive(Component)]
+struct CategoryMenu;
+#[derive(Component)]
+struct PageLabel;
 #[derive(Component)]
 struct SelectionLabel;
 #[derive(Component)]
@@ -79,23 +134,6 @@ fn toggle_set_model(session: &mut Session, library: &scenery_library::Library, i
     }
 }
 
-fn categories(library: &scenery_library::Library) -> Vec<&str> {
-    library
-        .assets
-        .values()
-        .map(|a| a.entry.category.as_str())
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect()
-}
-fn matches(entry: &scenery_library::Entry, category: Option<&str>, query: &str) -> bool {
-    category.is_none_or(|category| entry.category == category)
-        && query.split_whitespace().all(|word| {
-            [&entry.name, &entry.id, &entry.category]
-                .iter()
-                .any(|value| value.to_lowercase().contains(word))
-        })
-}
 fn control(control: workspace::Control, title: &str) -> impl Bundle {
     (
         control,
@@ -106,12 +144,24 @@ fn control(control: workspace::Control, title: &str) -> impl Bundle {
         children![(Pickable::IGNORE, theme::label(title, 12., theme::BODY))],
     )
 }
+fn category_menu(header: &mut ChildSpawnerCommands, index: &Index) {
+    let mut items = vec![(workspace::Control::AssetCategory(0), "All models", "")];
+    items.extend(
+        index
+            .categories
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (workspace::Control::AssetCategory(i + 1), *name, "")),
+    );
+    menus::spawn(header, "Category", &items);
+}
+
 fn setup(
     mut commands: Commands,
     library: Res<scenery_library::Library>,
     preview: Res<asset_preview::Preview>,
 ) {
-    let categories = categories(&library);
+    let index = Index::new(&library);
     commands
         .spawn((
             panels::Region::Assets,
@@ -139,17 +189,21 @@ fn setup(
             })
             .with_children(|header| {
                 header.spawn(theme::label("Assets", 14., theme::DISPLAY));
-                let mut items = vec![(workspace::Control::AssetCategory(0), "All models", "")];
-                items.extend(
-                    categories
-                        .iter()
-                        .enumerate()
-                        .map(|(i, name)| (workspace::Control::AssetCategory(i + 1), *name, "")),
-                );
-                menus::spawn(header, "Category", &items);
-                header.spawn((CategoryLabel, theme::label("All models", 12., theme::MUTED)));
-                header.spawn(theme::label("Search", 12., theme::MUTED));
+                pack_browser::tabs(header);
+                header
+                    .spawn((pack_browser::ViewFor(false), CategoryMenu, Node::default()))
+                    .with_children(|menu| category_menu(menu, &index));
                 header.spawn((
+                    pack_browser::ViewFor(false),
+                    CategoryLabel,
+                    theme::label("All models", 12., theme::MUTED),
+                ));
+                header.spawn((
+                    pack_browser::ViewFor(false),
+                    theme::label("Search", 12., theme::MUTED),
+                ));
+                header.spawn((
+                    pack_browser::ViewFor(false),
                     Search,
                     TextInput,
                     SelectAllOnFocus,
@@ -173,7 +227,11 @@ fn setup(
                     TextLayout::no_wrap(),
                     theme::text_cursor(),
                 ));
-                header.spawn((Summary, theme::label("", 12., theme::MUTED)));
+                header.spawn((
+                    pack_browser::ViewFor(false),
+                    Summary,
+                    theme::label("", 12., theme::MUTED),
+                ));
                 header.spawn(control(workspace::Control::AssetBrowser, "Close"));
             });
             root.spawn(Node {
@@ -184,87 +242,49 @@ fn setup(
                 ..default()
             })
             .with_children(|body| {
-                body.spawn(Node {
-                    min_width: px(0),
-                    min_height: px(0),
-                    flex_grow: 1.,
-                    position_type: PositionType::Relative,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                })
+                body.spawn((
+                    pack_browser::ViewFor(false),
+                    Node {
+                        min_width: px(0),
+                        min_height: px(0),
+                        flex_grow: 1.,
+                        position_type: PositionType::Relative,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ))
                 .with_children(|body| {
                     scrolling::pane(body, 10., scrolling::Pane::Browser, |body| {
-                        body.spawn(Node {
-                            flex_wrap: FlexWrap::Wrap,
-                            column_gap: px(8),
-                            row_gap: px(8),
-                            width: percent(100),
-                            ..default()
-                        })
-                        .with_children(|grid| {
-                            for (index, asset) in library.assets.values().enumerate() {
-                                grid.spawn((
-                                    Tile(index),
-                                    Node {
-                                        width: px(156),
-                                        ..default()
-                                    },
-                                ))
-                                .with_children(|tile| {
-                                    tile.spawn((
-                                        workspace::Control::AssetSelect(index),
-                                        Button,
-                                        Hovered::default(),
-                                        Node {
-                                            width: percent(100),
-                                            min_height: px(100),
-                                            padding: UiRect::all(px(8)),
-                                            row_gap: px(6),
-                                            flex_direction: FlexDirection::Column,
-                                            ..default()
-                                        },
-                                        BackgroundColor(theme::Variant::Default.background(false)),
-                                    ))
-                                    .with_children(|card| {
-                                        card.spawn((
-                                            Pickable::IGNORE,
-                                            theme::label(&asset.entry.name, 13., theme::BODY),
-                                        ));
-                                        card.spawn((
-                                            Pickable::IGNORE,
-                                            theme::Secondary,
-                                            theme::label(&asset.entry.category, 11., theme::MUTED),
-                                        ));
-                                        card.spawn((
-                                            Pickable::IGNORE,
-                                            theme::Secondary,
-                                            theme::label(
-                                                if asset.collision.is_some() {
-                                                    "Solid scenery"
-                                                } else {
-                                                    "Decoration"
-                                                },
-                                                11.,
-                                                theme::MUTED,
-                                            ),
-                                        ));
-                                    });
-                                });
-                            }
-                        });
+                        body.spawn((
+                            Grid,
+                            Node {
+                                flex_wrap: FlexWrap::Wrap,
+                                column_gap: px(8),
+                                row_gap: px(8),
+                                width: percent(100),
+                                ..default()
+                            },
+                        ));
                     });
                 });
+                pack_browser::content(body);
                 asset_preview::panel(body, preview.camera);
             });
-            root.spawn(Node {
-                min_height: px(40),
-                flex_shrink: 0.,
-                padding: UiRect::axes(px(10), px(6)),
-                column_gap: px(8),
-                align_items: AlignItems::Center,
-                ..default()
-            })
+            root.spawn((
+                pack_browser::ViewFor(false),
+                Node {
+                    min_height: px(40),
+                    flex_shrink: 0.,
+                    padding: UiRect::axes(px(10), px(6)),
+                    column_gap: px(8),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ))
             .with_children(|footer| {
+                footer.spawn(control(workspace::Control::AssetPreviousPage, "Previous"));
+                footer.spawn((PageLabel, theme::label("", 12., theme::MUTED)));
+                footer.spawn(control(workspace::Control::AssetNextPage, "Next"));
                 footer.spawn((
                     SelectionLabel,
                     theme::label("Select a model", 12., theme::MUTED),
@@ -276,6 +296,7 @@ fn setup(
                 footer.spawn(control(workspace::Control::AssetPlace, "Place at spawn"));
             });
             root.spawn((
+                pack_browser::ViewFor(false),
                 SetLabel,
                 theme::label("", 12., theme::MUTED),
                 Node {
@@ -283,13 +304,16 @@ fn setup(
                     ..default()
                 },
             ));
-            root.spawn(Node {
-                min_height: px(36),
-                padding: UiRect::axes(px(10), px(4)),
-                column_gap: px(8),
-                align_items: AlignItems::Center,
-                ..default()
-            })
+            root.spawn((
+                pack_browser::ViewFor(false),
+                Node {
+                    min_height: px(36),
+                    padding: UiRect::axes(px(10), px(4)),
+                    column_gap: px(8),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ))
             .with_children(|row| {
                 row.spawn(control(
                     workspace::Control::AssetSetRegion,
@@ -301,26 +325,78 @@ fn setup(
                     "Add / remove selected",
                 ));
             });
+            pack_browser::footer(root);
         });
+    commands.insert_resource(index);
+}
+
+fn spawn_tile(
+    grid: &mut ChildSpawnerCommands,
+    index: usize,
+    asset: &scenery_library::Asset,
+    category: &str,
+) {
+    grid.spawn((
+        Tile,
+        workspace::Control::AssetSelect(index),
+        Button,
+        Hovered::default(),
+        Node {
+            width: px(156),
+            min_height: px(100),
+            padding: UiRect::all(px(8)),
+            row_gap: px(6),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        },
+        BackgroundColor(theme::Variant::Default.background(false)),
+    ))
+    .with_children(|card| {
+        card.spawn((
+            Pickable::IGNORE,
+            theme::label(&asset.entry.name, 13., theme::BODY),
+        ));
+        card.spawn((
+            Pickable::IGNORE,
+            theme::Secondary,
+            theme::label(category, 11., theme::MUTED),
+        ));
+        let collision = if asset.collision.is_some() {
+            "Solid scenery"
+        } else {
+            "Decoration"
+        };
+        card.spawn((
+            Pickable::IGNORE,
+            theme::Secondary,
+            theme::label(collision, 11., theme::MUTED),
+        ));
+    });
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn sync(
+    mut commands: Commands,
     mut session: ResMut<Session>,
     library: Res<scenery_library::Library>,
+    mut index: ResMut<Index>,
+    packs: Option<Res<pack_browser::Browser>>,
     mut requests: ResMut<workspace::Requests>,
-    mut tiles: Query<(&Tile, &mut Node)>,
+    containers: (Query<Entity, With<Grid>>, Query<Entity, With<CategoryMenu>>),
+    mut current_page: Local<Option<Vec<usize>>>,
+    mut scrollers: Query<(&scrolling::Pane, &mut ScrollPosition)>,
     mut labels: Query<
         (
             &mut Text,
             Has<Summary>,
             Has<CategoryLabel>,
-            Has<SelectionLabel>,
+            Has<PageLabel>,
             Has<SetLabel>,
         ),
         Or<(
             With<Summary>,
             With<CategoryLabel>,
+            With<PageLabel>,
             With<SelectionLabel>,
             With<SetLabel>,
         )>,
@@ -335,69 +411,103 @@ fn sync(
     {
         toggle_set_model(&mut session, &library, index);
     }
-    let visible = session.ui.assets_open && session.play.is_none();
+    let (grid, menu) = containers;
+    if library.is_changed() {
+        let updated = Index::new(&library);
+        if index.categories != updated.categories {
+            session.assets.category = 0;
+            if let Ok(menu) = menu.single() {
+                commands
+                    .entity(menu)
+                    .despawn_children()
+                    .with_children(|menu| category_menu(menu, &updated));
+            }
+        }
+        *index = updated;
+        *current_page = None;
+    }
+    let visible =
+        session.ui.assets_open && session.play.is_none() && packs.is_none_or(|packs| !packs.open);
     for (entity, text) in &fields {
         if visible {
-            session.assets.query = text.value().to_string().to_lowercase();
+            let query = asset_classification::normalise(&text.value().to_string());
+            if session.assets.query != query {
+                session.assets.query = query;
+                session.assets.page = 0;
+            }
         }
         if focus.get() == Some(entity) && !visible {
             focus.clear();
         }
     }
-    let categories = categories(&library);
+    if !visible {
+        return;
+    }
     let category = session
         .assets
         .category
         .checked_sub(1)
-        .and_then(|i| categories.get(i).copied());
+        .and_then(|i| index.categories.get(i).copied());
     let scope = scope(&session);
     let set_models = scope
         .as_ref()
         .map_or(&[][..], |(scope, _)| models(&session, *scope));
-    let included = |entry: &scenery_library::Entry| {
-        matches(entry, category, &session.assets.query)
-            && (!session.assets.set_only || scope.is_none() || set_models.contains(&entry.id))
-    };
-    let mut count = 0;
-    for (tile, mut node) in &mut tiles {
-        let shown = library
-            .assets
-            .values()
-            .nth(tile.0)
-            .is_some_and(|a| included(&a.entry));
-        node.display = if shown {
-            count += 1;
-            Display::Flex
-        } else {
-            Display::None
-        };
-    }
-    // Filtering never leaves an invisible model armed for placement.
-    let hidden_selection = session.assets.selected.is_some_and(|i| {
-        library
-            .assets
-            .values()
-            .nth(i)
-            .is_none_or(|a| !included(&a.entry))
-    });
     let set_size = set_models.len();
-    if hidden_selection {
+    let results: Vec<_> = index
+        .entries
+        .iter()
+        .filter(|(_, id, search)| {
+            search.matches(category, &session.assets.query)
+                && (!session.assets.set_only || scope.is_none() || set_models.contains(id))
+        })
+        .collect();
+    session.assets.result_count = results.len();
+    session.assets.page = session.assets.page.min(session.assets.page_count() - 1);
+    let start = session.assets.page * PAGE_SIZE;
+    let page = &results[start..(start + PAGE_SIZE).min(results.len())];
+    let shown: Vec<_> = page.iter().map(|(i, _, _)| *i).collect();
+    // A page change or filter never leaves an invisible model armed for placement.
+    if session.assets.selected.is_some_and(|i| !shown.contains(&i)) {
         session.assets.selected = None;
     }
-    for (mut text, summary, category_label, _, set_label) in &mut labels {
+    if current_page.as_ref() != Some(&shown)
+        && let Ok(grid) = grid.single()
+    {
+        commands
+            .entity(grid)
+            .despawn_children()
+            .with_children(|parent| {
+                for &(ordinal, id, search) in page {
+                    spawn_tile(parent, *ordinal, &library.assets[id], search.category);
+                }
+            });
+        for (scope, mut position) in &mut scrollers {
+            if matches!(scope, scrolling::Pane::Browser) {
+                *position = ScrollPosition::default();
+            }
+        }
+        *current_page = Some(shown);
+    }
+    for (mut text, summary, category_label, page_label, set_label) in &mut labels {
         text.0 = if set_label {
             scope.as_ref().map_or_else(
                 || "Import terrain to save biome scenery sets".into(),
                 |(_, name)| format!("{name} scenery set · {set_size} models"),
             )
         } else if summary {
-            if library.assets.is_empty() {
+            if index.entries.is_empty() {
                 "No model library loaded".into()
             } else {
-                format!("{count} / {} models", library.assets.len())
+                format!("{} / {} models", results.len(), index.entries.len())
             }
         } else if category_label {
             category.unwrap_or("All models").into()
+        } else if page_label {
+            format!(
+                "{} / {}",
+                session.assets.page + 1,
+                session.assets.page_count()
+            )
         } else {
             session
                 .assets

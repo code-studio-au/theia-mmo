@@ -29,7 +29,7 @@ pub(super) fn geometry_with_ground(
         let index = if let Some(index) = meshes.get(&asset.entry.sha256) {
             *index
         } else {
-            let index = glb.append(&asset.bytes)?;
+            let index = glb.append(&asset.data()?)?;
             meshes.insert(asset.entry.sha256.clone(), index);
             index
         };

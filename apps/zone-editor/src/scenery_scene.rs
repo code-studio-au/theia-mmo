@@ -80,6 +80,10 @@ pub(super) fn add_requested(
         session.status = "Scenery library changed; select a model again".into();
         return;
     };
+    if !library.available(&asset.entry.id) {
+        session.status = "This asset was removed from Models".into();
+        return;
+    }
     add(&mut session, &asset.entry);
     if session.scenery_selected.is_some()
         && let Some(tabs) = tabs.as_mut()
@@ -172,7 +176,7 @@ pub(super) fn sync(
 ) {
     let signature = (session.document_id, session.editor.revision());
     let previewing = session.drag.is_some();
-    if scene.signature == Some(signature) && !previewing {
+    if scene.signature == Some(signature) && !previewing && !library.is_changed() {
         return;
     }
     let mut old = std::mem::take(&mut scene.roots);
@@ -379,7 +383,7 @@ mod tests {
             entry.id.clone(),
             scenery_library::Asset {
                 entry,
-                bytes: std::sync::Arc::new(vec![]),
+                payload: scenery_library::Payload::Snapshot(std::sync::Arc::new(vec![])),
                 collision: None,
             },
         );

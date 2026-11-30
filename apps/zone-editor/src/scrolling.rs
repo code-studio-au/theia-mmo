@@ -12,6 +12,7 @@ use bevy::ui_widgets::{ControlOrientation, Scrollbar, ScrollbarThumb};
 pub(super) enum Pane {
     Workspace,
     Browser,
+    PackAssets,
     Dialog,
     Attributes,
 }
@@ -23,7 +24,7 @@ impl Pane {
             && session.stroke.is_none()
             && session.path_draft.is_none()
             && match self {
-                Self::Workspace | Self::Browser => !session.has_modal(),
+                Self::Workspace | Self::Browser | Self::PackAssets => !session.has_modal(),
                 Self::Dialog => session.name_edit.is_some() || session.file_dialog.is_some(),
                 Self::Attributes => {
                     session.transform_edit.is_some()
@@ -64,6 +65,7 @@ fn spawn_pane(
     scope: Pane,
     body: impl FnOnce(&mut ChildSpawnerCommands),
 ) {
+    let pack_assets = matches!(scope, Pane::PackAssets);
     let area = parent
         .spawn((
             scope,
@@ -73,7 +75,10 @@ fn spawn_pane(
                 width: percent(100),
                 flex_grow: 1.,
                 min_height: px(0),
-                padding: UiRect::all(px(padding)),
+                padding: UiRect {
+                    right: px(if pack_assets { padding + 12. } else { padding }),
+                    ..UiRect::all(px(padding))
+                },
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
@@ -108,13 +113,18 @@ fn spawn_pane(
             Scrollbar::new(area, ControlOrientation::Vertical, 24.),
             Node {
                 position_type: PositionType::Absolute,
-                width: px(3),
+                width: px(if pack_assets { 10. } else { 3. }),
                 right: px(3),
                 top: px(3),
                 bottom: px(3),
                 ..default()
             },
             Visibility::Hidden,
+            BackgroundColor(if pack_assets {
+                theme::BORDER
+            } else {
+                Color::NONE
+            }),
         ))
         .with_children(|track| {
             track.spawn((
@@ -212,11 +222,11 @@ fn ownership(
 }
 
 fn feedback(
-    mut panes: Query<(&Hovered, &ComputedNode, &mut ScrollPosition), With<Pane>>,
+    mut panes: Query<(&Pane, &Hovered, &ComputedNode, &mut ScrollPosition)>,
     mut tracks: Query<(&Track, &Hovered, &Children, &mut Visibility)>,
     thumbs: Query<&bevy::ui_widgets::ScrollbarDragState>,
 ) {
-    for (_, node, mut position) in &mut panes {
+    for (_, _, node, mut position) in &mut panes {
         let limit = ((node.content_size().y - node.size().y) * node.inverse_scale_factor()).max(0.);
         let y = position.y.clamp(0., limit);
         if position.y != y {
@@ -224,8 +234,9 @@ fn feedback(
         }
     }
     for (track, track_hover, children, mut visibility) in &mut tracks {
-        let shown = panes.get(track.0).is_ok_and(|(hovered, node, _)| {
-            (hovered.0
+        let shown = panes.get(track.0).is_ok_and(|(scope, hovered, node, _)| {
+            (matches!(scope, Pane::PackAssets)
+                || hovered.0
                 || track_hover.0
                 || children
                     .iter()

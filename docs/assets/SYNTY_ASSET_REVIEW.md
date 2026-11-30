@@ -336,6 +336,51 @@ The recipe stores source paths and stable model IDs in
 `content/scenery/biomes.selection.json`. The Unity inputs, extracted data,
 GLBs and material images remain local.
 
+## POLYGON Nature Pack
+
+The Nature selection lists the 202 source FBX model names also present in
+`POLYGON_Nature_Unity_2022_3_v1_2_1.unitypackage`. The pack's assembled demo
+scene is separate from these placeable models. The converter reads the Unity
+archive and prefab metadata directly. Blender bakes the FBX hierarchy into
+metre-scale glTF and verifies exported triangles, winding, UVs and normals.
+
+The catalogue contains trees, plants, rocks, props, terrain pieces, backdrops
+and water meshes. The editor can place them individually, put them in biome
+scenery sets and include them in a world export. The importer uses standard
+PBR materials with source base textures and cutout masks. For solid scenery it
+derives collision from the render triangles. Trees with a separate trunk slot
+use trunk triangles. The 8K mountain backdrop atlas is reduced to 4K for the
+local catalogue. Water surfaces, vegetation and backdrop materials are static
+adaptations. Animated Unity shaders, automatic LOD switching and demo scenes
+are separate from this conversion.
+
+```sh
+build/blender-tools/bin/python tools/prepare_nature_pack.py \
+  '/path/to/POLYGON_Nature_Unity_2022_3_v1_2_1.unitypackage' \
+  build/nature-scenery-v1 \
+  --base build/covenant-fresh/civic-scenery/catalog.json \
+  --base build/biome-scenery-v3/catalog.json
+
+target/release/theia-zone-editor --check-scenery \
+  --scenery-library build/nature-scenery-v1/catalog.json
+```
+
+Each `--base` adds existing local scenery so saved zone placements keep their
+stable IDs and the editor can find the existing wildlife models. The editor
+wrapper selects this combined catalogue when it is present. A Nature-only
+catalogue can also be built in a separate folder by omitting `--base`.
+
+### Catalogue categories
+
+The editor groups scenery by object type across packs. Use specific categories
+such as Boats, Fences, Trees, Shrubs and Containers. Keep the stable model ID
+and source paths in the catalogue so a pack or asset name still finds the model
+in search. Existing catalogues receive categories from the model name and ID.
+For a model with an ambiguous name, set `browse_category` on its scenery
+selection entry to a supported category. The staging tool stores that choice in
+the catalogue's source metadata. Use the [editor search command](../editor/ZONE_EDITOR.md#scenery-asset-browser--12-november-2026)
+to check the resulting category before passing a new pack to the editor.
+
 ## Wildlife models
 
 The rabbit and fox use the separately owned Polyperfect Low Poly Animated

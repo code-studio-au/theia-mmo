@@ -21,7 +21,7 @@ fn library() -> scenery_library::Library {
                     source: serde_json::json!({}),
                     collision: None,
                 },
-                bytes: std::sync::Arc::new(vec![]),
+                payload: scenery_library::Payload::Snapshot(std::sync::Arc::new(vec![])),
                 collision: None,
             },
         );
@@ -42,16 +42,17 @@ fn session() -> Session {
 }
 fn fixture() -> App {
     let mut app = App::new();
+    let library = library();
+    let index = Index::new(&library);
     app.insert_resource(session())
-        .insert_resource(library())
+        .insert_resource(library)
+        .insert_resource(index)
         .init_resource::<workspace::Requests>()
         .init_resource::<InputFocus>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .add_systems(Update, (sync, scenery_scene::add_requested).chain());
-    for i in 0..2 {
-        app.world_mut().spawn((Tile(i), Node::default()));
-    }
+    app.world_mut().spawn((Grid, Node::default()));
     app.world_mut().spawn((Search, EditableText::new("")));
     app
 }
@@ -75,22 +76,137 @@ fn search_and_category_keep_browsing_read_only_and_clear_filtered_selection() {
     assert!(app.world().resource::<Session>().assets.selected.is_none());
     let shown: Vec<_> = app
         .world_mut()
-        .query::<(&Tile, &Node)>()
+        .query_filtered::<&workspace::Control, With<Tile>>()
         .iter(app.world())
-        .filter_map(|(t, n)| (n.display != Display::None).then_some(t.0))
+        .filter_map(|control| match control {
+            workspace::Control::AssetSelect(index) => Some(*index),
+            _ => None,
+        })
         .collect();
     assert_eq!(shown, [1]);
     app.world_mut().resource_mut::<Session>().assets.category = 1; // Buildings
     app.update();
     assert!(
         app.world_mut()
-            .query::<(&Tile, &Node)>()
+            .query::<&Tile>()
             .iter(app.world())
-            .all(|(_, n)| n.display == Display::None)
+            .next()
+            .is_none()
     );
     assert_eq!(app.world().resource::<Session>().editor.zone(), &before);
     assert_eq!(app.world().resource::<Session>().editor.history(), (0, 0));
     assert!(!app.world().resource::<Session>().is_dirty());
+}
+
+#[test]
+fn classifies_an_asset_by_object_and_supports_a_reviewed_override() {
+    let mut entry = library().assets["theia.hut"].entry.clone();
+    for (id, name, category) in [
+        ("synty.farm.split-rail-fence", "Split-rail fence", "Fences"),
+        ("synty.nature.prop-fence-01", "Prop Fence 01", "Fences"),
+        ("synty.trees.canoe-01", "Wooden Canoe", "Boats"),
+        ("synty.boats.bush-01", "Plant Bush 01", "Shrubs"),
+        ("synty.nature.tree-birch-01", "Tree Birch 01", "Trees"),
+        (
+            "synty.kingdom.crate-stack",
+            "Warehouse crate stack",
+            "Containers",
+        ),
+    ] {
+        entry.id = id.into();
+        entry.name = name.into();
+        entry.category = "Import pack category".into();
+        let search = asset_classification::SearchEntry::new(&entry);
+        assert_eq!(search.category, category, "{id}");
+        assert!(search.matches(Some(category), &asset_classification::normalise(id)));
+    }
+    entry.source = serde_json::json!({"browse_category": "Wagons & Carts"});
+    assert_eq!(asset_classification::category(&entry), "Wagons & Carts");
+}
+
+#[test]
+fn withdrawing_last_matching_model_removes_its_tile_after_reopening() {
+    let mut app = fixture();
+    let field = app
+        .world_mut()
+        .query_filtered::<Entity, With<Search>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut()
+        .get_mut::<EditableText>(field)
+        .unwrap()
+        .editor_mut()
+        .set_text("village hut");
+    app.world_mut().resource_mut::<Session>().ui.assets_open = true;
+    app.update();
+    assert_eq!(
+        app.world_mut().query::<&Tile>().iter(app.world()).count(),
+        1
+    );
+
+    app.world_mut().resource_mut::<Session>().ui.assets_open = false;
+    app.world_mut()
+        .resource_mut::<scenery_library::Library>()
+        .restrictions
+        .insert("theia.hut".into(), scenery_library::Restriction::Excluded);
+    app.update();
+    app.world_mut().resource_mut::<Session>().ui.assets_open = true;
+    app.update();
+
+    assert_eq!(
+        app.world_mut().query::<&Tile>().iter(app.world()).count(),
+        0
+    );
+    assert!(
+        app.world()
+            .resource::<scenery_library::Library>()
+            .assets
+            .contains_key("theia.hut")
+    );
+}
+
+#[test]
+fn only_mounts_one_page_and_uses_stable_selection_ordinals() {
+    let mut app = fixture();
+    let mut library = library();
+    for i in 0..=PAGE_SIZE {
+        let mut asset = library.assets["theia.hut"].clone();
+        asset.entry.id = format!("synty.pack-{}.fence-{i:02}", i % 2);
+        asset.entry.name = format!("Fence {i:02}");
+        library.assets.insert(asset.entry.id.clone(), asset);
+    }
+    let index = Index::new(&library);
+    app.insert_resource(library).insert_resource(index);
+    let assets = &mut app.world_mut().resource_mut::<Session>();
+    assets.ui.assets_open = true;
+    assets.assets.category = 2; // Fences, between Buildings and Trees.
+    app.update();
+    assert_eq!(
+        app.world_mut().query::<&Tile>().iter(app.world()).count(),
+        PAGE_SIZE
+    );
+    let state = &mut app.world_mut().resource_mut::<Session>().assets;
+    state.page = 1;
+    state.selected = Some(0);
+    app.update();
+    let control = app
+        .world_mut()
+        .query_filtered::<&workspace::Control, With<Tile>>()
+        .single(app.world())
+        .unwrap();
+    let workspace::Control::AssetSelect(ordinal) = control else {
+        panic!("Expected a scenery card")
+    };
+    let entry = &app
+        .world()
+        .resource::<scenery_library::Library>()
+        .assets
+        .values()
+        .nth(*ordinal)
+        .unwrap()
+        .entry;
+    assert_eq!(entry.name, format!("Fence {PAGE_SIZE}"));
+    assert!(app.world().resource::<Session>().assets.selected.is_none());
 }
 #[test]
 fn placement_waits_for_input_then_uses_history_and_rejects_stale_document_requests() {
@@ -207,7 +323,10 @@ fn actual_scenery_browser_renders_search_tiles_and_resizable_dock() {
     let count = library.assets.len();
     let mut s = session();
     s.ui.assets_open = true;
-    s.assets.selected = Some(0);
+    s.assets.selected = Index::new(&library)
+        .entries
+        .first()
+        .map(|(ordinal, _, _)| *ordinal);
     let original = s.editor.zone().clone();
     let mut app = App::new();
     library.register(&mut app);
@@ -322,7 +441,7 @@ fn actual_scenery_browser_renders_search_tiles_and_resizable_dock() {
     assert!((top - (900. - status_bar::HEIGHT - 280.)).abs() < 0.1);
     assert_eq!(
         app.world_mut().query::<&Tile>().iter(app.world()).count(),
-        count
+        count.min(PAGE_SIZE)
     );
     let field = app
         .world_mut()
@@ -369,6 +488,11 @@ fn actual_scenery_browser_renders_search_tiles_and_resizable_dock() {
         .values()
         .position(|a| a.entry.name.to_lowercase().contains("hut"))
         .unwrap();
+    app.world_mut()
+        .get_mut::<EditableText>(field)
+        .unwrap()
+        .editor_mut()
+        .set_text("hut");
     app.world_mut().resource_mut::<Session>().assets.selected = Some(hut);
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(4) {

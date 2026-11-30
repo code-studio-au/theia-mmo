@@ -35,6 +35,15 @@ fn inactive_stats_perception(
     stats: &[u8],
     perception: f64,
 ) -> (World, EntityKey) {
+    inactive_with_abilities(rate, profile, stats, perception, ABILITIES)
+}
+fn inactive_with_abilities(
+    rate: TickRate,
+    profile: Option<&[u8]>,
+    stats: &[u8],
+    perception: f64,
+    abilities: &[u8],
+) -> (World, EntityKey) {
     let mut creature: Value = serde_json::from_slice(include_bytes!(
         "../../../../../../../content/gameplay/development-creature-patrol.json"
     ))
@@ -46,7 +55,7 @@ fn inactive_stats_perception(
     w.enable_prediction().unwrap();
     w.enable_classic().unwrap();
     w.enable_status_combat(
-        include_bytes!("../../../../../../../content/gameplay/development-classic-abilities.json"),
+        abilities,
         1000,
         5000,
         VITALS,
@@ -163,9 +172,23 @@ const POLICY: &[u8] =
     include_bytes!("../../../../../../../content/gameplay/development-ability-damage.json");
 const ABILITIES: &[u8] =
     include_bytes!("../../../../../../../content/gameplay/development-classic-abilities.json");
+const COMBO_ABILITIES: &[u8] = include_bytes!(
+    "../../../../../../../content/gameplay/development-sidekick-combo-abilities.json"
+);
 fn fixture(rate: TickRate) -> (World, EntityKey) {
-    let (mut w, npc) = inactive(rate, Some(DATA));
-    w.enable_ability_damage(STARTING, POLICY, ABILITIES)
+    damage_fixture(rate, ABILITIES)
+}
+fn damage_fixture(rate: TickRate, abilities: &[u8]) -> (World, EntityKey) {
+    let (mut w, npc) = inactive_with_abilities(
+        rate,
+        Some(DATA),
+        include_bytes!(
+            "../../../../../../../content/gameplay/development-physical-damage-stats.json"
+        ),
+        1.,
+        abilities,
+    );
+    w.enable_ability_damage(STARTING, POLICY, abilities)
         .unwrap();
     w.combat
         .as_mut()
@@ -292,6 +315,87 @@ fn instant_specials_use_typed_authoritative_damage_at_each_rate_and_preserve_whi
         assert_eq!(w.ability_damage_metrics().unwrap().special.attempts, 1);
     }
 }
+#[test]
+fn sword_combo_rolls_independently_at_the_three_authored_deadlines() {
+    let id = "theia.dev.sword-slash";
+    for (rate, expected) in [
+        (TickRate::Hz20, [9, 22, 40]),
+        (TickRate::Hz30, [13, 33, 59]),
+        (TickRate::Hz60, [26, 65, 118]),
+    ] {
+        let (mut w, npc) = damage_fixture(rate, COMBO_ABILITIES);
+        let actor = join(&mut w);
+        let started = cast(&mut w, actor, npc, 1, id);
+        assert!(matches!(started.reply.outcome, CastOutcome::Started { .. }));
+        assert_eq!(started.events.len(), 1);
+        let mut strikes = Vec::new();
+        for tick in 1..=expected[2] + 2 {
+            w.step();
+            let resolved = facts(&w);
+            assert_eq!(
+                resolved.len(),
+                usize::from(expected.contains(&tick)),
+                "{rate:?} tick {tick}"
+            );
+            if let Some(fact) = resolved.into_iter().next() {
+                assert_eq!(fact.sequence, 1);
+                assert_eq!(fact.target, npc);
+                strikes.push(fact);
+            }
+        }
+        let metrics = w.ability_damage_metrics().unwrap();
+        assert_eq!(
+            (
+                metrics.base_draws,
+                metrics.landing_draws,
+                metrics.special.attempts
+            ),
+            (3, 3, 3)
+        );
+        assert_ne!(strikes[0].draws.landing, strikes[1].draws.landing);
+        assert_ne!(strikes[1].draws.landing, strikes[2].draws.landing);
+        assert_eq!(
+            1000 - strikes[2].remaining,
+            strikes
+                .iter()
+                .map(|f| f.result.damage.health_lost)
+                .sum::<u32>()
+        );
+    }
+}
+
+#[test]
+fn unequipping_between_combo_swings_cancels_remaining_damage_rolls() {
+    let rate = TickRate::Hz30;
+    let (mut w, npc) = damage_fixture(rate, COMBO_ABILITIES);
+    let actor = join(&mut w);
+    assert!(matches!(
+        cast(&mut w, actor, npc, 1, "theia.dev.sword-slash")
+            .reply
+            .outcome,
+        CastOutcome::Started { .. }
+    ));
+    for _ in 0..13 {
+        w.step();
+    }
+    assert_eq!(facts(&w).len(), 1);
+    gear(&mut w, actor, 2, "theia.dev.training-wand");
+    w.step();
+    assert!(w.combat_events().iter().any(|event| matches!(
+        event,
+        Event::Cancelled {
+            sequence: 1,
+            reason: Reason::EquipmentRequired,
+            ..
+        }
+    )));
+    for _ in 0..60 {
+        w.step();
+        assert!(facts(&w).is_empty());
+    }
+    assert_eq!(w.ability_damage_metrics().unwrap().landing_draws, 1);
+}
+
 #[test]
 fn arcane_draws_occur_only_on_projectile_impact_after_cast_and_survive_equipment_swap() {
     for rate in [TickRate::Hz20, TickRate::Hz30, TickRate::Hz60] {

@@ -88,22 +88,30 @@ pub(super) fn prepare(world: &mut World, root: Entity) -> Result<(), String> {
     if world.resource::<Catalog>().grip.is_some() {
         return Ok(());
     }
+    let sidekick = world.resource::<super::Config>().sidekick;
+    let (wrist, digits_names) = if sidekick {
+        (super::sidekick::HAND, &super::sidekick::DIGITS[..])
+    } else {
+        ("Hand_R", &DIGITS[..])
+    };
     let descendants = descendants(world, root);
     let hands: Vec<_> = descendants
         .iter()
         .copied()
-        .filter(|e| {
-            world
-                .get::<Name>(*e)
-                .is_some_and(|n| n.as_str() == "Hand_R")
-        })
+        .filter(|e| world.get::<Name>(*e).is_some_and(|n| n.as_str() == wrist))
         .collect();
     if hands.len() != 1 {
-        return Err("Sword grip requires exactly one Hand_R".into());
+        return Err(format!("Sword grip requires exactly one {wrist}"));
     }
     let hand_children = super::descendants(world, hands[0]);
     let mut digits = HashSet::new();
-    for name in DIGITS {
+    // The Sidekick sword prop has an authored grip rotation that differs
+    // from the default unarmed socket. Keep both it and the fingers closed.
+    let grip_names = digits_names
+        .iter()
+        .copied()
+        .chain(sidekick.then_some(super::sidekick::PROP));
+    for name in grip_names {
         let matching: Vec<_> = hand_children
             .iter()
             .filter(|e| world.get::<Name>(**e).is_some_and(|n| n.as_str() == name))
@@ -116,7 +124,7 @@ pub(super) fn prepare(world: &mut World, root: Entity) -> Result<(), String> {
             .ok_or("Missing digit animation target")?;
         digits.insert(*id);
     }
-    if digits.len() != 11 {
+    if digits.len() != digits_names.len() + usize::from(sidekick) {
         return Err("Sword grip digit targets are not unique".into());
     }
     let catalog = world.resource::<Catalog>();
@@ -132,6 +140,7 @@ pub(super) fn prepare(world: &mut World, root: Entity) -> Result<(), String> {
     let sources = [clip(0)?, clip(1)?, clip(2)?, clip(3)?];
     let hold = clip(catalog.optional_slots[1].ok_or("Missing SwordIdle clip")?)?;
     let attack = catalog.attack_slot.map(clip).transpose()?;
+    let combo = catalog.combo_slot.map(clip).transpose()?;
     let dodge = |i: usize| catalog.dodge_slots[i].map(clip).transpose();
     let dodge_sources = [dodge(0)?, dodge(1)?, dodge(2)?, dodge(3)?];
     let mut directional_sources = std::array::from_fn(|_| None);
@@ -161,9 +170,15 @@ pub(super) fn prepare(world: &mut World, root: Entity) -> Result<(), String> {
                 world,
                 root,
                 &mut graph,
-                sources.clone(),
+                [
+                    sources[0].clone(),
+                    sources[1].clone(),
+                    sources[2].clone(),
+                    sources[3].clone(),
+                    hold.clone(),
+                ],
                 directional_sources.clone(),
-                attack,
+                (attack, combo),
                 &targets,
             )
         })

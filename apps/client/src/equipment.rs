@@ -58,6 +58,7 @@ pub(crate) struct Attachment {
     pub(crate) hand: Entity,
     pub(crate) appearance: ContentId,
     authored_socket: bool,
+    embedded_sword: bool,
     last: Option<GlobalPosition>,
 }
 #[derive(Resource, Default, serde::Serialize)]
@@ -100,7 +101,7 @@ pub(crate) fn install(app: &mut App, catalog: &Catalog) -> Result<(), String> {
         .get_resource::<reference_scene::Config>()
         .is_some_and(|c| c.polygon)
     {
-        return Err("Equipment requires the inspected POLYGON development character".into());
+        return Err("Equipment requires compatible development player assets".into());
     }
     for definition in catalog.definitions() {
         if let Some(id) = definition.main_hand_appearance()
@@ -216,17 +217,33 @@ fn sync(world: &mut World) {
     let existing: Vec<_> = world
         .query::<(Entity, &Attachment)>()
         .iter(world)
-        .map(|(e, a)| (e, a.owner, a.actor, a.hand, a.appearance.clone()))
+        .map(|(e, a)| {
+            (
+                e,
+                a.owner,
+                a.actor,
+                a.hand,
+                a.appearance.clone(),
+                a.embedded_sword,
+            )
+        })
         .collect();
     let mut retained = std::collections::BTreeSet::new();
-    for (entity, owner, key, hand, appearance) in existing {
+    for (entity, owner, key, hand, appearance, embedded_sword) in existing {
         let keep = wanted
             .get(&owner)
             .is_some_and(|(_, k, id)| *k == key && *id == appearance)
             && world.entities().contains(hand)
             && retained.insert(owner);
         if !keep {
-            world.entity_mut(entity).despawn();
+            if embedded_sword {
+                world
+                    .entity_mut(entity)
+                    .remove::<Attachment>()
+                    .insert(Visibility::Hidden);
+            } else {
+                world.entity_mut(entity).despawn();
+            }
             world.resource_mut::<Metrics>().removed += 1;
         }
     }
@@ -234,6 +251,42 @@ fn sync(world: &mut World) {
         if retained.contains(&owner) {
             continue;
         }
+        let Some(kind) = Kind::for_id(&appearance) else {
+            report(
+                world,
+                format!("Unknown equipment appearance {}", appearance.as_str()),
+            );
+            continue;
+        };
+        let knight = world.get::<reference_scene::sidekick::Binding>(visual);
+        if let Some(knight) = knight
+            && kind == Kind::Sword
+        {
+            let entity = knight.sword;
+            let socket = knight.prop;
+            world.entity_mut(entity).insert((
+                Visibility::Inherited,
+                Attachment {
+                    owner,
+                    actor: key,
+                    hand: socket,
+                    appearance,
+                    authored_socket: true,
+                    embedded_sword: true,
+                    last: None,
+                },
+            ));
+            world.resource_mut::<Metrics>().attached += 1;
+            continue;
+        }
+        let (hand_name, prop_name) = if knight.is_some() {
+            (
+                reference_scene::sidekick::HAND,
+                reference_scene::sidekick::PROP,
+            )
+        } else {
+            ("Hand_R", "Prop_R")
+        };
         let descendants = reference_scene::descendants(world, visual);
         let hands: Vec<_> = descendants
             .iter()
@@ -241,14 +294,14 @@ fn sync(world: &mut World) {
             .filter(|e| {
                 world
                     .get::<Name>(*e)
-                    .is_some_and(|n| n.as_str() == "Hand_R")
+                    .is_some_and(|n| n.as_str() == hand_name)
             })
             .collect();
         if hands.len() != 1 {
             report(
                 world,
                 format!(
-                    "Expected exactly one POLYGON Hand_R joint; found {}",
+                    "Expected exactly one {hand_name} joint; found {}",
                     hands.len()
                 ),
             );
@@ -261,7 +314,7 @@ fn sync(world: &mut World) {
             .filter(|e| {
                 world
                     .get::<Name>(*e)
-                    .is_some_and(|n| n.as_str() == "Prop_R")
+                    .is_some_and(|n| n.as_str() == prop_name)
             })
             .collect();
         let binding = match sockets.as_slice() {
@@ -278,13 +331,22 @@ fn sync(world: &mut World) {
         let Some((attachment_joint, authored_socket)) = binding else {
             report(
                 world,
-                "POLYGON requires one Prop_R directly below Hand_R".into(),
+                format!("Equipment requires one {prop_name} directly below {hand_name}"),
             );
             continue;
         };
+        let expected_joints = if knight.is_some() {
+            reference_scene::sidekick::JOINTS
+        } else if reference_scene::uses_modular(world) {
+            65
+        } else if authored_socket {
+            52
+        } else {
+            50
+        };
         let skin_ok = descendants.iter().any(|e| {
             world.get::<SkinnedMesh>(*e).is_some_and(|s| {
-                s.joints.len() == if authored_socket { 52 } else { 50 }
+                s.joints.len() == expected_joints
                     && s.joints.contains(&hand)
                     && s.joints.contains(&attachment_joint)
             })
@@ -296,17 +358,10 @@ fn sync(world: &mut World) {
         if !skin_ok || !scale.abs_diff_eq(Vec3::splat(0.01), 0.0001) {
             report(
                 world,
-                "POLYGON equipment joint/centimetre transform contract failed".into(),
+                "Equipment joint/centimetre transform contract failed".into(),
             );
             continue;
         }
-        let Some(kind) = Kind::for_id(&appearance) else {
-            report(
-                world,
-                format!("Unknown equipment appearance {}", appearance.as_str()),
-            );
-            continue;
-        };
         let parts = world.resource::<Props>().0[kind.index()].clone();
         let local = socket(authored_socket);
         let global = global.mul_transform(local);
@@ -323,6 +378,7 @@ fn sync(world: &mut World) {
                     hand: attachment_joint,
                     appearance,
                     authored_socket,
+                    embedded_sword: false,
                     last: None,
                 },
             ))
@@ -345,16 +401,37 @@ fn observe(world: &mut World) {
     let roots: Vec<_> = world
         .query::<(Entity, &Attachment, &GlobalTransform)>()
         .iter(world)
-        .map(|(e, a, t)| (e, a.owner, a.hand, *t, a.last, a.authored_socket))
+        .map(|(e, a, t)| {
+            (
+                e,
+                a.owner,
+                a.hand,
+                *t,
+                a.last,
+                a.authored_socket,
+                a.embedded_sword,
+            )
+        })
         .collect();
-    for (entity, owner, hand, actual, last, authored_socket) in roots {
+    for (entity, owner, hand, actual, last, authored_socket, embedded_sword) in roots {
         let Some(hand) = world.get::<GlobalTransform>(hand).copied() else {
             continue;
         };
-        let expected = hand.mul_transform(socket(authored_socket));
+        let expected = hand.mul_transform(if embedded_sword {
+            *world
+                .get::<Transform>(entity)
+                .expect("Prepared sword transform")
+        } else {
+            socket(authored_socket)
+        });
         let socket_error = actual.translation().distance(expected.translation());
         let grip_offset = actual.translation().distance(hand.translation());
-        let scale_error = (actual.to_scale_rotation_translation().0 - Vec3::ONE)
+        let expected_scale = if embedded_sword {
+            Vec3::splat(0.01)
+        } else {
+            Vec3::ONE
+        };
+        let scale_error = (actual.to_scale_rotation_translation().0 - expected_scale)
             .abs()
             .max_element();
         let position = LocalPosition::new(actual.translation().to_array()).and_then(|p| {

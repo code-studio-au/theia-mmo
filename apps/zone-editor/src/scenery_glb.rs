@@ -44,6 +44,15 @@ fn word(bytes: &[u8], index: usize) -> Result<usize, String> {
     Ok(u32::from_le_bytes(word.try_into().unwrap()) as usize)
 }
 impl Glb {
+    pub fn check_static(bytes: &[u8]) -> Result<(), String> {
+        Self {
+            document: json!({}),
+            binary: Vec::new(),
+        }
+        .append(bytes)?;
+        Ok(())
+    }
+
     pub fn read(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > LIMIT
             || bytes.get(..4) != Some(b"glTF")

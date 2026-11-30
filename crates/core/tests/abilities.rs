@@ -6,6 +6,37 @@ use theia_core::{
 const DATA: &[u8] = include_bytes!("../../../content/gameplay/development-abilities.json");
 const ID: &str = "theia.dev.arcane-bolt";
 #[test]
+fn timed_strikes_require_three_separate_impacts_inside_the_cooldown() {
+    let data: Value = serde_json::from_slice(include_bytes!(
+        "../../../content/gameplay/development-sidekick-combo-abilities.json"
+    ))
+    .unwrap();
+    let catalog = parse(&data).unwrap();
+    assert_eq!(
+        catalog
+            .ability("theia.dev.sword-slash")
+            .unwrap()
+            .strike_ticks(TickRate::Hz30),
+        Some([13, 33, 59])
+    );
+    assert_eq!(
+        catalog.ability(ID).unwrap().strike_ticks(TickRate::Hz30),
+        None
+    );
+    for offsets in [
+        json!([0, 100, 200]),
+        json!([100, 120, 300]),
+        json!([300, 200, 500]),
+        json!([430, 1080, 3200]),
+        json!([430, 1080]),
+    ] {
+        let mut invalid = data.clone();
+        invalid["abilities"][1]["strike_offsets_ms"] = offsets;
+        assert!(parse(&invalid).is_err());
+    }
+}
+
+#[test]
 fn schema_four_requires_explicit_valid_equipment_for_sword_animation() {
     use theia_core::abilities::AnimationCue;
     let mut value = data();

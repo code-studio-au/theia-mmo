@@ -62,6 +62,8 @@ struct RawAbility {
     projectile: Option<crate::projectiles::Profile>,
     #[serde(default, deserialize_with = "combat_rules")]
     combat: Option<classic::Rules>,
+    #[serde(default)]
+    strike_offsets_ms: Option<[u32; 3]>,
     effect: RawEffect,
 }
 fn combat_rules<'de, D: serde::Deserializer<'de>>(
@@ -101,6 +103,7 @@ pub struct Ability {
     hit_table: Option<crate::hit_outcomes::Table>,
     projectile: Option<crate::projectiles::Profile>,
     combat: Option<classic::Rules>,
+    strike_offsets_ms: Option<[u32; 3]>,
     effect: Effect,
 }
 impl Ability {
@@ -143,6 +146,11 @@ impl Ability {
     }
     pub fn projectile(&self) -> Option<crate::projectiles::Profile> {
         self.projectile
+    }
+    /// Impact deadlines relative to the accepted action's start tick.
+    pub fn strike_ticks(&self, rate: TickRate) -> Option<[u64; 3]> {
+        self.strike_offsets_ms
+            .map(|offsets| offsets.map(|ms| ticks(ms, rate)))
     }
     pub fn effect(&self) -> Effect {
         self.effect.clone()
@@ -263,6 +271,18 @@ impl Catalog {
                     return Err("Projectile travel cannot cover its declared launch range".into());
                 }
             }
+            if let Some([first, second, third]) = ability.strike_offsets_ms
+                && (raw.schema != 7
+                    || ability.cast_ms != 0
+                    || ability.projectile.is_some()
+                    || !matches!(effect, Effect::Damage { .. })
+                    || first == 0
+                    || second.saturating_sub(first) < 50
+                    || third.saturating_sub(second) < 50
+                    || third > ability.cooldown_ms)
+            {
+                return Err("Three timed strikes require instant direct damage and ordered impact offsets within the cooldown".into());
+            }
             abilities.push(Ability {
                 id,
                 target: ability.target,
@@ -277,6 +297,7 @@ impl Catalog {
                 hit_table: ability.hit_table,
                 projectile: ability.projectile,
                 combat: ability.combat,
+                strike_offsets_ms: ability.strike_offsets_ms,
                 effect,
             });
         }

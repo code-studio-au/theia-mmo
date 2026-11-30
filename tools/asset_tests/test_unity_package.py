@@ -20,6 +20,25 @@ def archive(path, names):
 
 
 class UnityPackageTests(unittest.TestCase):
+    def test_cached_inventory_is_only_used_with_matching_archive_hash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / 'source.unitypackage'
+            archive(package, ['Assets/model.fbx'])
+            report = extract_selected(package, root / 'first', ['Assets/model.fbx'])
+            index = (report['archive_sha256'], inspect(package))
+            with patch('unity_package.inspect', side_effect=AssertionError('unexpected rescan')):
+                cached = extract_selected(package, root / 'cached', ['Assets/model.fbx'], verified_index=index)
+            self.assertEqual(cached, report)
+            wrong_index = (index[0], {'Assets/wrong.fbx': index[1]['Assets/model.fbx']})
+            with self.assertRaisesRegex(ValueError, 'pathname differs'):
+                extract_selected(package, root / 'wrong', ['Assets/wrong.fbx'], verified_index=wrong_index)
+            self.assertFalse((root / 'wrong').exists())
+            archive(package, ['Assets/other.fbx'])
+            with self.assertRaisesRegex(ValueError, 'updated'):
+                extract_selected(package, root / 'changed', ['Assets/model.fbx'], verified_index=index)
+            self.assertFalse((root / 'changed').exists())
+
     def test_dot_root_package_members_import_and_alias_duplicates_refuse(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); package = root / 'source.unitypackage'

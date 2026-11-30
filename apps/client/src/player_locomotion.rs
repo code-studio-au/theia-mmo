@@ -201,7 +201,7 @@ pub(crate) fn qualification(world: &mut World) -> serde_json::Value {
                 .map(|p| p.actor_id())
         };
         let catalog = world.resource::<super::Catalog>();
-        let index = base_name(clip).map(|_| {
+        let index = (base_name(clip).is_some() || clip == 5).then(|| {
             if attack.is_some() {
                 catalog
                     .grip

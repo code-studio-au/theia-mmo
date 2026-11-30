@@ -89,7 +89,7 @@ def apply_overrides(rr, modifications, guid):
     return result,unused
 
 
-def static_prefab(rr, modifications=(), guid=None, lod_level=0):
+def static_prefab(rr, modifications=(), guid=None, lod_level=0, *, allow_skinned=False):
     if type(lod_level) is not int or lod_level<0:raise ValueError("Invalid selected LOD level")
     if len(rr) > 131072 or any(v['stripped'] or v['kind']==1001 for v in rr.values()):
         raise ValueError('Nested/model prefabs require instantiated model bindings')
@@ -132,7 +132,7 @@ def static_prefab(rr, modifications=(), guid=None, lod_level=0):
     filters = {}
     renderers = {}
     for i,v in rr.items():
-        if v['kind'] not in (23,33):continue
+        if v['kind'] not in (23,33) and not (allow_skinned and v['kind'] == 137):continue
         f = v['fields'];go = f['m_GameObject']['fileID']
         if go not in by_go:raise ValueError('Orphan render component')
         if v['kind']==33:
@@ -164,8 +164,9 @@ def static_prefab(rr, modifications=(), guid=None, lod_level=0):
         go = f['m_GameObject']['fileID'];transform=by_go[go]
         if f['m_Enabled'] not in (0,1):raise ValueError('Invalid source renderer enabled flag')
         if not f['m_Enabled'] or not active[transform] or i in excluded:continue
-        if go not in filters:raise ValueError('Renderer missing source mesh filter')
-        mesh = filters[go]['m_Mesh'];materials=f['m_Materials']
+        skinned = rr[i]['kind'] == 137
+        if not skinned and go not in filters:raise ValueError('Renderer missing source mesh filter')
+        mesh = (f if skinned else filters[go])['m_Mesh'];materials=f['m_Materials']
         if not mesh.get('fileID') or not mesh.get('guid') or not materials or any(not m.get('fileID') or not m.get('guid') for m in materials):
             raise ValueError('Unresolved source mesh/material reference')
         draws.append({'renderer':i,'transform':transform,'name':gos[go]['m_Name'],

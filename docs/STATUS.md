@@ -4,6 +4,259 @@ Dated implementation and verification evidence. Historical next steps and permis
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+30 November 2026 — P1-10/P5-19 local Synty pack browser
+
+The cross-pack repair handles legacy Unity model IDs, authored LOD selection,
+multi-model and nested static prefabs, layered materials and base-texture UV
+transforms. An isolated audit recovered 221 previously failing conversions.
+The release editor loaded 2,043 unique assets from 38 sampled packs headlessly
+and instantiated 2,406 primitives. See
+`build/synty-import-audit-20261130/qualification.json`.
+
+After POLYGON Military Unity 1.10.4 arrived, the Warehouse Map imported all 42
+scenery prefabs, including the nine assets blocked in the first audit. All 36
+sampled Military Pack assets also converted. The release editor loaded all
+78 assets headlessly and instantiated 110 primitives in an isolated cache.
+See `build/synty-import-audit-20261130/military-unity/qualification.json`.
+
+The Dungeon 1.10.2 repair binds version-18 Unity model IDs and applies the
+serialized importer scale to the meshes before placing prefab parts. Six
+items reference the legacy Dungeon 01 atlas name through their FBX materials.
+They now use the current package's Dungeon 01 material. All 17 failed
+prefabs converted and loaded in the release editor's isolated headless check.
+See `build/synty-import-audit-20261130/dungeon-repair/qualification.json`.
+
+Dungeon Realms 1.4.5 imports 31 tents, covers and flag lines with their
+cloth in its rest pose. Version-23 model IDs also resolve the dwarf cannon
+and sky dome. The editor's pack worker validated, approved and reloaded
+all 34 outstanding candidates in an isolated headless cache, including a
+cloud ring that converted before the repair. See
+`build/dungeon-realms-import-repair-20261130/qualification.json`.
+
+Fantasy Kingdom 1.12.5 reached 2,128 live approvals from 2,134 candidates.
+The repair binds the optimized tower to the consolidated FBX mesh and its
+separate glazing. The two bows and two ballistae import as static rest poses.
+The editor approved and reloaded all six outstanding assets headlessly in
+an isolated cache, including the cloud ring copied from the live cache.
+See `build/fantasy-kingdom-import-repair-20261130/qualification.json`.
+
+The Dark Fantasy repair adds source-bound multi-renderer windows, prefab
+child transforms, static candle fixtures, and the rigged crossbow rest pose.
+It repairs static normals while retaining source corner coordinates and UVs,
+and extends decorative backdrop bounds to 2,048 metres for the cloud ring.
+All 83 previously failed prefabs converted. The release Bevy headless check
+loaded all 578 pack candidates in an isolated cache and instantiated 734
+primitives. See `build/dark-fantasy-import-repair-20261130/qualification.json`.
+
+Themed pack listings separate bundled PolygonGeneric prefabs into **Shared
+Items**, with deduplication by Unity GUID and retained catalog entries for
+previously approved shared assets. Ancient Egypt exposes 809 themed candidates.
+The indexed shared inventory contains 432 candidates and initially included
+346 imported assets. The release editor opened Shared Items on the Radeon RX
+7900 XTX after the update.
+
+The Packs grid uses continuous scrolling and category-scoped bulk checks.
+The three-state checkbox records exclusions across packs. Removing an import
+hides its Models card while retaining the referenced asset for existing
+placements. Restoring a withdrawn import uses its cached approved GLB.
+The editor suite passes 284 tests, including the Models refresh regression.
+The isolated X11/Vulkan qualification exercised the scrollbar, category
+selection, exclusion, preserved placement and successful reapproval after a
+restart. See `build/synty-pack-final-native-20261130/run/qualification.json`.
+
+The Zone Editor's Packs view indexes local Unity packages and displays their
+embedded prefab thumbnails. Saved selections support individual items, categories
+and whole packs. Preview converts a static prefab to GLB on demand. Import reuses
+that conversion, validates it against the scenery contract, and adds the approved
+model to the live Models library. Imports retain the archive hash, prefab GUID,
+mesh and materials. The current converter places decoration.
+
+Ancient Empire supplied 1,147 indexed prefab candidates and 1,147 source
+thumbnails. Native X11/Vulkan testing on the Radeon RX 7900 XTX verified search,
+bulk selection, preview, cached import, placing the plinth, and restoring saved
+selections and approvals after restart. The placed plinth exported in a zone
+package. Five pilot models loaded through the headless Bevy scenery check. The
+existing Models view also passed native preview, placement and undo. Validation
+recorded the startup swapchain resize diagnostic. Native Windows remains untested.
+An Import all test kept two valid models and reported one unsupported prefab.
+The per-card Use in Theia checkboxes support Select all and Clear all across
+the whole pack. An isolated X11/Vulkan run on llvmpipe checked all 1,147
+candidates through an active filter, unchecked exceptions, imported one
+checked model and restored the checked and unchecked states after reopening.
+See `build/synty-pack-browser-verified-20261130/`,
+`build/synty-pack-batch-20261130/`, `build/synty-pack-checkbox-native-20261130/`
+and the
+[Packs guide](editor/ZONE_EDITOR.md#browse-and-import-local-synty-packs).
+
+30 November 2026 — P2-09/P3-14 POLYGON animation source refresh
+
+The normal local modular hero package now contains 18 locomotion clips
+from Base Locomotion v3 and four combat clips from Sword Combat v5.
+Fifteen locomotion FBXs supply their prop sockets. The three 50-joint FBXs
+use the existing hand-relative socket bind. Both GLBs retain the validated
+model and appearance payload, including the 720 option parts.
+
+The retarget check compared 702 poses across 51 shared joints with a maximum
+world deformation matrix error of 0.0000661. The connected X11/Vulkan test
+passed Sword Slash, recovery and strafing during a basic swing on llvmpipe.
+The hardware session reached Playing on the Radeon RX 7900 XTX. Evidence and
+source extraction manifests are under `build/polygon-animations-20261130/`.
+
+29 November 2026 — P2-09/P3-14 linked Sidekick preview recoveries
+
+The offline browser plays sword attacks into the matching return and ready
+loop. Bow draws continue through their shot and compatible idle. Mounted
+bow props follow the same clip and phase. The Linux X11/Vulkan qualification
+checked the normal and root-motion sword returns, matched longbow phases,
+Replay and the linked sword combo. See
+`build/sidekick-lab/weapon-preview-recovery/recovery-verification.json`.
+
+29 November 2026 — P2-09/P3-14 Sidekick auto-attack recovery and combat browser
+
+Ordinary Knight sword attacks play the authored full-body light strike and its
+return to ready. The connected X11 check matched all 91 joints on the active
+single strike, sampled the head and neck during recovery and verified the
+three-impact combo in the same session. See
+`build/sidekick-auto-swing-20261129/sidekick-verified/input/`.
+
+The offline Knight lab loads all 118 Sidekick sword clips and 499 bow clips.
+The bow clips include 190 character files and 309 files for three weapon
+rigs. The POLYGON Bows and Crossbows props retain their source rig animations.
+The lab opened on the Radeon RX 7900 XTX. An independent X11/Vulkan run on
+llvmpipe used every browser group, rendered the crossbow and replayed the
+linked sword combo. See `build/sidekick-lab/weapon-preview-verified/` and the
+[Sidekick lab guide](assets/SIDEKICK_LAB.md#browse-sword-and-bow-animations).
+
+29 November 2026 — P2-09/P3-06/P3-14 full-body Sidekick combo and timed damage
+
+Action slot 2 plays the Knight's authored three-swing sequence and recovery,
+with blends to and from locomotion. The POLYGON and Sidekick head and neck
+follow their source curves. In the optional Sidekick development profile, one
+Sword Slash schedules three independent ability-damage rolls, with eligibility
+checked at every impact. The fixed-step tests verified the three deadlines at
+20, 30 and 60 Hz and cancellation after unequipping between strikes.
+
+The connected X11/Vulkan qualification on llvmpipe received three results of
+16, 16 and 15 damage from one start and reduced the wolf from 100 to 53
+health. The full-body comparison matched 90 sampled joints to the GLB.
+The user playtest also reached Playing on the Radeon RX 7900 XTX. Evidence is in
+`build/sword-combo-damage-20261129/sidekick-isolated/input/`. See the
+[Knight playtest](assets/SIDEKICK_LAB.md#test-the-knight-in-theia).
+
+29 November 2026 — P2-09/P3-14 steadier sword strikes
+
+Sword strikes counter part of the lateral torso lean from the existing spine
+joint. The head stays closer to its position at the start of the swing, and
+the cue's gaze uses that same lateral reference. The correction fades with
+the strike and preserves the existing bone lengths.
+
+Sampled authored head travel was 30.0 cm on the POLYGON hero and 30.6 cm on
+the Sidekick Knight. Applying the correction to the same source frames gives
+10.5 cm and 10.7 cm. Live X11/Vulkan samples measured 9.3 cm and 9.9 cm, with
+both lower-body phase and recovery checks passing. Evidence is in
+`build/sword-steadier-20261129/`. See [equipment stance](client/EQUIPPED_PLAYER_STANCE.md).
+
+29 November 2026 — P2-09/P3-14 sword strike transitions and gaze
+
+Stationary sword strikes keep the SwordIdle leg pose and its playback phase.
+Moving attacks keep the selected walk/run direction and stride phase at
+strike boundaries. The upper body eases from the last displayed pose into an
+attack over 100 ms, then out over 180 ms. A replacement strike starts its
+blend from the pose currently on screen. The head tracks the server cue's
+target within bounded angles, with the player in control of body facing.
+
+Native X11/Vulkan checks passed with the 65-joint POLYGON modular hero and
+91-joint Sidekick Knight on the Radeon RX 7900 XTX. Both held SwordIdle
+through Slash and recovery and kept RunLeft during a subsequent basic swing.
+The sampled settled head orientation was within 3 degrees of the bounded
+target aim. Client tests, formatting and denied-warning Clippy passed.
+See [equipment stance](client/EQUIPPED_PLAYER_STANCE.md) and the native
+screenshots and traces under `build/sword-pose-20261129/`.
+
+29 November 2026 — P2-09/P3-08/P3-14 Sidekick Knight playtest
+
+The development client accepts the prepared Fantasy Knight as a player visual.
+The normal movement controller selects the in-place directional clips and jump.
+The server equipment appearance selects the supplied sword at the authored
+socket. Basic melee and Sword Slash use the existing sword cue and upper-body
+mask, while movement continues to drive the lower body. The life controller
+selects the imported death clip and returns to locomotion after respawn.
+
+The private training-world playtest passed native Linux X11/Vulkan on an AMD
+Radeon RX 7900 XTX with RADV Mesa 26.3.1. Keyboard and mouse verified walk, run,
+strafe, jump, wand/sword swaps and a right-click basic attack that dealt 11
+damage on the server. The same session observed Sword Slash kills, death and
+respawn. The glTF loader assigns an animation target ID to the rigid sword
+mesh. Its separate socket already carries the curves, so the mask validation
+excludes that exact mesh entity. Evidence, controls and relaunch instructions
+are in the [Knight playtest guide](assets/SIDEKICK_LAB.md#test-the-knight-in-theia).
+
+29 November 2026 — P2-08/P2-09/P5-19 Sidekick sword animation
+
+The standalone lab runs the 34-part Fantasy Knight on one shared skeleton.
+Sidekick Base Locomotion provides in-place idle, walk and run. The sword
+sequence uses the authored enter, three light attacks, recover and exit clips.
+Pause and source-frame stepping support grip and armour inspection.
+
+Native Linux X11 and Vulkan on the Radeon RX 7900 XTX exercised the complete
+sequence, checked the right-hand socket and restored the editor look. At the
+stock preset, four-weight reduction moved the worst sampled hip armour vertex
+11.2 mm. See the [Knight demo and evidence](assets/SIDEKICK_LAB.md#fantasy-knight-sword-demo).
+
+29 November 2026 — P2-08/P2-09/P5-19 standalone Sidekick character lab
+
+The separate Bevy client example imports the owned Sidekick packs and exposes
+source presets, modular part swaps/removal, body and facial morphs, palette
+colours and validated local save/reset/load. It uses standard Bevy assets,
+skinning, morph targets, PBR and UI. Account/server state and existing character
+creation are unchanged. Start with `python3 tools/run_sidekick_lab.py`.
+
+The prepared library has 19 packs, 3,433 unique meshes and 174 usable presets
+across six species. All converted hashes, joint indices, weight sums, bind
+transforms and source bounds passed independent verification. One Pirate Captain
+preset references a source foot absent from the downloaded packs and is excluded.
+Animation and Unity shader parity are not implemented; four-weight skinning
+reduces some source bindings, including a worst-case 58.22% discarded fraction,
+so animated deformation requires separate qualification.
+
+Native Linux X11/Vulkan testing on AMD Radeon RX 7900 XTX, RADV Mesa 26.3.1 opened
+all 174 presets through OS mouse input and checked part/body/face/colour edits,
+removal, save/reset/reload, orbit and zoom. Seven focused Python/Rust tests,
+workspace formatting and denied-warning example Clippy passed. No Windows run
+is claimed. Local evidence is in `build/sidekick-lab/`; see
+[Sidekick lab and limitations](assets/SIDEKICK_LAB.md).
+
+29 November 2026 — P5-17/P5-19 scenery categories
+
+The editor and read-only `--search-scenery` command share an object category
+index. Models from different packs appear together under categories such as
+Fences, Shrubs and Trees. Boats and other types appear when the catalogue
+contains matching models. Model names, IDs and source paths remain searchable.
+The browser mounts up to 48 sorted cards at a time and clears a selection that
+leaves the visible page. Existing placement IDs are preserved.
+
+The 299-entry catalogue resolved to 27 occupied categories, including 77 trees,
+16 shrubs and three fences from two packs. Browser filtering, preview and popup
+layout passed on Linux offscreen Vulkan with an AMD Radeon RX 7900 XTX and RADV
+Mesa 26.3.1. Native clicks, text entry, placement, undo and dock resizing passed
+on an isolated X11 display with Vulkan llvmpipe and two known startup resize
+diagnostics. The command-line search found the same fence IDs. All 281 active
+editor tests passed. Evidence in `build/scenery-browser-categories/`.
+
+29 November 2026 — P5-17/P5-19 POLYGON Nature scenery
+
+The offline Unity-to-glTF converter stages all 202 selected Nature models.
+The combined local catalogue contains 299 entries with the existing biome and
+Covenant assets. The editor loaded and instantiated all 299 entries in a
+headless Bevy check. It exported a qualification zone with all 202 new models
+and 91 collision meshes. The independent export check matched positions,
+indices, UVs, embedded images and collision surfaces to the catalogue.
+
+The client loaded that zone and prepared 229 mesh primitives using offscreen
+Vulkan on Linux with an AMD Radeon RX 7900 XTX, RADV and Mesa 26.3.1. Evidence
+is under `build/nature-pack-v1/`. This is static scenery qualification.
+See [Nature Pack conversion](assets/SYNTY_ASSET_REVIEW.md#polygon-nature-pack).
+
 28 November 2026 — P3-11/P5-17 Covenant playtest recovery
 
 The client accepts same-life health increases bounded by the authored

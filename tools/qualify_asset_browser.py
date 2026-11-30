@@ -29,7 +29,7 @@ def run(args):
                                         '--scenery-library', str(args.library.resolve()),
                                         '--report', str(report)], env=env, stdout=log, stderr=log)
             window = wait(lambda: owned_window(process.pid), 45)
-            desktop = Desktop()
+            desktop = Desktop(env.get('DISPLAY', ':0'))
             desktop.focus(window)
 
             def state():
@@ -69,7 +69,9 @@ def run(args):
             inspector = state()['ui_layout']['inspector']
             category = next(m for m in state()['menus'] if m['name'] == 'Category' and m['role'] == 'button')
             click(category['centre'])
-            category_index = 1 + sorted({a['category'] for a in json.loads(args.library.read_text())['assets']}).index('Buildings')
+            catalog = json.loads(subprocess.check_output([str(args.binary.resolve()), '--scenery-library',
+                                                          str(args.library.resolve()), '--search-scenery', ''], env=env))
+            category_index = 1 + sorted({a['category'] for a in catalog['assets']}).index('Buildings')
             item = wait(lambda: next((c for c in state()['workspace_controls']
                         if c['target'] == f'AssetCategory({category_index})' and min(c['size']) > 0), None))
             click(item['centre'])
@@ -125,7 +127,8 @@ def run(args):
                 except subprocess.TimeoutExpired:
                     process.terminate()
                     process.wait(timeout=10)
-    result['gpu_diagnostics'] = check_gpu_diagnostics((out / 'editor.log').read_text())
+    result['gpu_diagnostics'] = check_gpu_diagnostics((out / 'editor.log').read_text(),
+                                                      allow_surface_resize=True)
     (out / 'qualification.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result))
 

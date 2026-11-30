@@ -149,6 +149,8 @@ def stage(batch, selection, output, prototypes=()):
                      archive_sha256=conversion['archive_sha256'],
                      verification_sha256=digest(root / 'independent-verification.json'),
                      profile=record['profile'], prototype=record['key']))
+        if 'browse_category' in item:
+            entry['source']['browse_category'] = item['browse_category']
         if profile == 'full-static':
             entry['source']['limitations'] = ['Static rest geometry; source wind, gust highlights and LOD crossfade are unapplied']
             entry['source']['geometry_reference_sha256'] = digest(root / 'geometry-reference.json')

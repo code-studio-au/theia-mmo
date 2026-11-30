@@ -372,6 +372,7 @@ struct Actor {
     sequence: u64,
     reply: Option<Reply>,
     cast: Option<Cast>,
+    completed_strikes: usize,
     cast_credit_encounter: Option<theia_core::creature_credit::EncounterKey>,
     queued: Option<Queued>,
     gcd_until: u64,
@@ -503,16 +504,15 @@ impl Authority {
         world: &mut World,
         hit: Hit,
         table: Option<theia_core::hit_outcomes::Table>,
-    ) {
+    ) -> bool {
         if self.ability_damage.is_some() {
-            self.resolve_ability_damage(world, hit);
-            return;
+            return self.resolve_ability_damage(world, hit);
         }
         use theia_core::hit_outcomes::{Eligibility, Outcome};
         let result = if let Some(table) = table {
             let Some(random) = &mut self.random else {
                 self.cancel(hit.actor, hit.sequence, Reason::Unavailable);
-                return;
+                return false;
             };
             let deflect = world.creature_can_deflect(hit.target);
             let result = random.resolve(table, Eligibility { deflect });
@@ -551,6 +551,7 @@ impl Authority {
                 }
             }
         }
+        true
     }
     fn damage(&mut self, world: &mut World, hit: Hit) {
         if !self.population_target_ready(hit.target)
@@ -947,19 +948,9 @@ impl Authority {
         id: u64,
         request: Request,
     ) -> std::result::Result<Event, Reason> {
-        let mana_cost = self
-            .catalog
-            .ability(request.ability.as_str())
-            .unwrap()
-            .mana_cost();
-        if self
-            .catalog
-            .ability(request.ability.as_str())
-            .unwrap()
-            .projectile()
-            .is_some()
-            && !self.projectile_capacity(id)
-        {
+        let ability = self.catalog.ability(request.ability.as_str()).unwrap();
+        let mana_cost = ability.mana_cost();
+        if ability.projectile().is_some() && !self.projectile_capacity(id) {
             self.projectile_metrics.capacity_refusals += 1;
             return Err(Reason::Unavailable);
         }
@@ -967,9 +958,12 @@ impl Authority {
             .catalog
             .timing(request.ability.as_str(), world.rate)
             .unwrap();
+        let duration = ability
+            .strike_ticks(world.rate)
+            .map_or(timing.cast_ticks.max(1), |strikes| strikes[2]);
         let completes = world
             .tick
-            .checked_add(timing.cast_ticks.max(1))
+            .checked_add(duration)
             .ok_or(Reason::TimeExhausted)?;
         let gcd = world
             .tick
@@ -1018,6 +1012,7 @@ impl Authority {
         let credit_encounter = self.capture_credit(cast.target);
         let actor = self.actor(id);
         actor.cast = Some(cast.clone());
+        actor.completed_strikes = 0;
         actor.cast_credit_encounter = credit_encounter;
         if timing.global_cooldown_ticks > 0 {
             actor.gcd_until = gcd;
@@ -1210,6 +1205,13 @@ impl Authority {
             }
             if let Some(cast) = self.actors[&id].cast.clone() {
                 let ability = self.catalog.ability(cast.ability.as_str()).unwrap();
+                let impact_at =
+                    ability
+                        .strike_ticks(world.rate)
+                        .map_or(cast.completes, |strikes| {
+                            // Start checked the final deadline before accepting the action.
+                            cast.started + strikes[self.actors[&id].completed_strikes]
+                        });
                 let failure = if !Self::ready(world, id) {
                     Some(Reason::NotReady)
                 } else if !self.actors[&id].equipment.permits(ability) {
@@ -1225,7 +1227,7 @@ impl Authority {
                             .is_some_and(|d| d.snapshot().policy.active.is_some()))
                 {
                     Some(Reason::Moving)
-                } else if world.tick >= cast.completes {
+                } else if world.tick >= impact_at {
                     self.validate(world, id, cast.target, ability, moved).err()
                 } else {
                     None
@@ -1233,9 +1235,10 @@ impl Authority {
                 if let Some(reason) = failure {
                     self.actors.get_mut(&id).unwrap().cast = None;
                     self.cancel(key, cast.sequence, reason);
-                } else if world.tick >= cast.completes {
+                } else if world.tick >= impact_at {
                     let hit_table = ability.hit_table();
                     let projectile = ability.projectile();
+                    let mut resolved = true;
                     match ability.effect() {
                         Effect::Damage { amount } => {
                             let hit = Hit {
@@ -1249,7 +1252,7 @@ impl Authority {
                             if let Some(profile) = projectile {
                                 self.launch_projectile(world, hit, profile);
                             } else {
-                                self.resolve_damage(world, hit, hit_table);
+                                resolved = self.resolve_damage(world, hit, hit_table);
                             }
                         }
                         Effect::ApplyStatus { status } => {
@@ -1263,7 +1266,12 @@ impl Authority {
                             }
                         }
                     }
-                    self.actors.get_mut(&id).unwrap().cast = None;
+                    let actor = self.actors.get_mut(&id).unwrap();
+                    if !resolved || world.tick >= cast.completes {
+                        actor.cast = None;
+                    } else {
+                        actor.completed_strikes += 1;
+                    }
                 }
             }
             if let Some(queued) = self.actors[&id].queued.clone() {

@@ -748,8 +748,13 @@ fn publish_combined(
                     .and_then(|library| {
                         library.assets.get(theia_zone::terrain_surface::GRASS_ASSET)
                     })
-                    .map(|asset| asset.bytes.as_slice());
-                theia_zone::terrain_surface::bake(source, &stage.join("heightfield"), model)?;
+                    .map(scenery_library::Asset::data)
+                    .transpose()?;
+                theia_zone::terrain_surface::bake(
+                    source,
+                    &stage.join("heightfield"),
+                    model.as_deref(),
+                )?;
             }
         }
         let anchor = theia_network::authored_world::Anchor {
@@ -937,7 +942,7 @@ mod tests {
             id.into(),
             scenery_library::Asset {
                 entry,
-                bytes: std::sync::Arc::new(bytes),
+                payload: scenery_library::Payload::Snapshot(std::sync::Arc::new(bytes)),
                 collision: None,
             },
         );

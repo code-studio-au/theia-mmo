@@ -52,6 +52,8 @@ pub(super) enum Control {
     New,
     AssetBrowser,
     AssetCategory(usize),
+    AssetPreviousPage,
+    AssetNextPage,
     AssetSelect(usize),
     AssetPlace,
     AssetSetRegion,
@@ -679,6 +681,10 @@ impl Control {
                 spawn_groups::patrol_available(session, action)
             }
             Self::AssetPlace => session.ui.assets_open && session.assets.selected.is_some(),
+            Self::AssetPreviousPage => session.ui.assets_open && session.assets.page > 0,
+            Self::AssetNextPage => {
+                session.ui.assets_open && session.assets.page + 1 < session.assets.page_count()
+            }
             Self::AssetSetRegion => {
                 session.ui.assets_open
                     && session
@@ -975,10 +981,21 @@ pub(super) fn execute(
         }
         Control::New => new_document(session, view, content),
         Control::AssetBrowser => session.ui.assets_open = !session.ui.assets_open,
-        Control::AssetCategory(index) => session.assets.category = index,
+        Control::AssetCategory(index) => {
+            session.assets.category = index;
+            session.assets.page = 0;
+        }
+        Control::AssetPreviousPage => session.assets.page = session.assets.page.saturating_sub(1),
+        Control::AssetNextPage => session.assets.page += 1,
         Control::AssetSelect(index) => session.assets.selected = Some(index),
-        Control::AssetSetRegion => session.assets.region_set = !session.assets.region_set,
-        Control::AssetSetOnly => session.assets.set_only = !session.assets.set_only,
+        Control::AssetSetRegion => {
+            session.assets.region_set = !session.assets.region_set;
+            session.assets.page = 0;
+        }
+        Control::AssetSetOnly => {
+            session.assets.set_only = !session.assets.set_only;
+            session.assets.page = 0;
+        }
         Control::AssetSetToggle => {
             requests.toggle_scenery_set = session
                 .assets

@@ -26,7 +26,7 @@ def asset_path(value):
     return name
 
 
-def members(archive, include_meta=False):
+def members(archive, include_meta=False, include_previews=False):
     # gzip handles the optional extra header that Python tarfile's stream gzip
     # reader mishandles for some Unity packages. Never call tar.extractall.
     with gzip.open(archive, 'rb') as source, tarfile.open(fileobj=source, mode='r|') as stream:
@@ -38,7 +38,12 @@ def members(archive, include_meta=False):
                 continue
             if member.issym() or member.islnk():
                 raise ValueError('Unity payload aliases are unsupported')
-            if member.isfile() and parts[1] in (('pathname', 'asset', 'asset.meta') if include_meta else ('pathname', 'asset')):
+            kinds = ('pathname', 'asset')
+            if include_meta:
+                kinds += ('asset.meta',)
+            if include_previews:
+                kinds += ('preview.png',)
+            if member.isfile() and parts[1] in kinds:
                 yield stream, parts[0], parts[1], member
 
 
@@ -69,7 +74,7 @@ def inspect(archive):
     return files
 
 
-def extract_selected(archive, output, selected, include_meta=False):
+def extract_selected(archive, output, selected, include_meta=False, *, verified_index=None):
     archive, output = Path(archive).resolve(strict=True), Path(output).resolve()
     if output.exists() or output == archive or archive.is_relative_to(output):
         raise FileExistsError('Extraction output must be new and outside source')
@@ -81,8 +86,14 @@ def extract_selected(archive, output, selected, include_meta=False):
             raise ValueError('Noncanonical selection')
     if include_meta and set(selected) & {name + '.meta' for name in selected}:
         raise ValueError('Selected payload/metadata destinations overlap')
-    before = hashlib.sha256(archive.read_bytes()).hexdigest()
-    inventory = inspect(archive)
+    with archive.open('rb') as source:
+        before = hashlib.file_digest(source, 'sha256').hexdigest()
+    if verified_index is None:
+        inventory = inspect(archive)
+    else:
+        expected_hash, inventory = verified_index
+        if before != expected_hash:
+            raise ValueError('The source package was updated. Reopen the pack to reindex.')
     if any(name not in inventory for name in selected):
         raise ValueError('Selected Unity asset is missing')
     if sum(inventory[name]['bytes'] for name in selected) > MAX_SELECTED:
@@ -90,11 +101,17 @@ def extract_selected(archive, output, selected, include_meta=False):
     wanted = {inventory[name]['guid']: name for name in selected}
     output.mkdir(parents=True)
     report, metadata, total = {}, {}, 0
+    pathnames = set()
     try:
         for stream, guid, kind, member in members(archive, include_meta):
-            if kind not in ('asset', 'asset.meta') or guid not in wanted:
+            if guid not in wanted:
                 continue
             name = wanted[guid]
+            if kind == 'pathname':
+                if name in pathnames or not 1 <= member.size <= 16384 or asset_path(stream.extractfile(member).read()) != name:
+                    raise ValueError('Unity package pathname differs from the index')
+                pathnames.add(name)
+                continue
             target_report = report if kind == 'asset' else metadata
             if (kind == 'asset' and member.size != inventory[name]['bytes']) or name in target_report or member.size > MAX_MEMBER:
                 raise ValueError('Unity package changed during extraction')
@@ -111,7 +128,9 @@ def extract_selected(archive, output, selected, include_meta=False):
             target_report[name] = {'guid': guid, 'bytes': member.size, 'sha256': digest.hexdigest()}
         if include_meta and set(metadata) != set(selected):
             raise ValueError('Selected Unity metadata is missing')
-        if set(report) != set(selected) or hashlib.sha256(archive.read_bytes()).hexdigest() != before:
+        with archive.open('rb') as source:
+            after = hashlib.file_digest(source, 'sha256').hexdigest()
+        if pathnames != set(selected) or set(report) != set(selected) or after != before:
             raise ValueError('Unity package changed during extraction')
         result = {'archive_sha256': before, 'selected': report, 'metadata': metadata, 'scope': 'source payload extraction only; no script execution or runtime import'}
         (output / 'extraction.json').write_text(json.dumps(result, indent=2) + '\n')

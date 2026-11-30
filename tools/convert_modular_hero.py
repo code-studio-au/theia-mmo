@@ -11,11 +11,16 @@ from pathlib import Path
 import tarfile
 from character_appearance import CATALOGUE, CATALOGUE_FIELDS, default_values, selected_parts
 
+MODEL_INPUTS = {
+    'Models/FixedScale/ModularCharacters.fbx': 'modular.fbx',
+    'Textures/Textures/PolygonFantasyHero_Texture_01_A.png': 'palette.png',
+    **{f'Textures/Masks/PolygonFantasyHero_Texture_Mask_{n:02}.png': f'mask-{n}.png'
+       for n in (1, 2, 3, 4, 5)},
+}
+
+
 def extract(package, directory):
-    wanted = {'Models/FixedScale/ModularCharacters.fbx': 'modular.fbx',
-              'Textures/Textures/PolygonFantasyHero_Texture_01_A.png': 'palette.png',
-              **{f'Textures/Masks/PolygonFantasyHero_Texture_Mask_{n:02}.png': f'mask-{n}.png'
-                 for n in (1, 2, 3, 4, 5)}}
+    wanted = MODEL_INPUTS
     found = {}
     with tarfile.open(package, 'r:gz') as archive:
         members = archive.getmembers()
@@ -41,6 +46,21 @@ def extract(package, directory):
             (directory / output).write_bytes(data)
             provenance[output] = dict(path=path, sha256=hashlib.sha256(data).hexdigest())
     return provenance
+
+
+def copy_prepared_model(prepared, directory):
+    report = json.loads((prepared/'modular-hero.json').read_bytes())
+    sources = report['sources']
+    if set(sources) != set(MODEL_INPUTS.values()):
+        raise ValueError('Prepared modular model has an unexpected source inventory')
+    for path, filename in MODEL_INPUTS.items():
+        data = (prepared/'source'/filename).read_bytes()
+        binding = sources[filename]
+        if (binding['path'] != 'Assets/PolygonFantasyHeroCharacters/' + path
+                or hashlib.sha256(data).hexdigest() != binding['sha256']):
+            raise ValueError(f'Prepared modular source changed: {filename}')
+        (directory/filename).write_bytes(data)
+    return sources, report['package_sha256']
 
 
 def palettes(source, output):
@@ -79,14 +99,19 @@ def dye_mask(source, output):
     Image.fromarray(pixels).save(output/'dye-mask.png')
 
 
-def convert(package, animation, output):
+def convert(package, animation, output, prepared_model=None):
     import bpy
     from mathutils import Matrix
-    package, animation = package.resolve(strict=True), animation.resolve(strict=True)
+    animation = animation.resolve(strict=True)
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     source = output/'source'; source.mkdir()
-    provenance = extract(package, source)
+    if prepared_model is None:
+        package = package.resolve(strict=True)
+        provenance = extract(package, source)
+        package_sha256 = hashlib.sha256(package.read_bytes()).hexdigest()
+    else:
+        provenance, package_sha256 = copy_prepared_model(prepared_model.resolve(strict=True), source)
     palettes(source, output)
     dye_mask(source, output)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -206,7 +231,7 @@ def convert(package, animation, output):
     default_names = set(selected_parts(default_values()))
     for mesh in meshes: mesh.select_set(mesh.name in default_names)
     bpy.ops.export_scene.gltf(filepath=str(output/'character.glb'), **settings)
-    report = dict(schema=2, catalogue_schema=2, dye_channels=7, blender=bpy.app.version_string, package_sha256=hashlib.sha256(package.read_bytes()).hexdigest(),
+    report = dict(schema=2, catalogue_schema=2, dye_channels=7, blender=bpy.app.version_string, package_sha256=package_sha256,
         animation_sha256=hashlib.sha256(animation.read_bytes()).hexdigest(), sources=provenance,
         bones=len(bones), max_influences=max_influences, parts=sorted(wanted), default_parts=sorted(default_names), clips=reports)
     (output/'modular-hero.json').write_text(json.dumps(report, indent=2)+'\n')
@@ -215,9 +240,11 @@ def convert(package, animation, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--package', type=Path, required=True)
+    model = parser.add_mutually_exclusive_group(required=True)
+    model.add_argument('--package', type=Path)
+    model.add_argument('--prepared-model', type=Path, help='Reuse hash-checked model inputs from a prepared modular hero directory')
     parser.add_argument('--animation', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    result = convert(args.package, args.animation, args.output)
+    result = convert(args.package, args.animation, args.output, args.prepared_model)
     print(json.dumps({k:result[k] for k in ('bones', 'max_influences', 'clips')}))

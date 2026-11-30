@@ -3,7 +3,8 @@
 Derivation reference (Unity engineer's explanation, not a stable Unity API):
 https://discussions.unity.com/t/fbx-submesh-fileids/803882
 No geometry decompression or source execution. Generated candidates must match
-actual serialized references before use. The explicit version-21 recycle-name table is also admitted; unknown older schemes reject.
+actual serialized references before use. Explicit legacy recycle-name tables
+are also admitted for the known importer versions.
 """
 import argparse
 from collections import Counter
@@ -34,7 +35,7 @@ def identity(path):
     if version not in (7100,7200,7300,7400,7500,7600,7700):raise ValueError('Unsupported FBX version')
     fmt='<QQQB' if version>=7500 else '<IIIB';header=struct.calcsize(fmt)
     models,geometry,connections,documents={}, {}, [], set()
-    object_types={}
+    object_types={};skin_clusters=set()
     total=0
 
     def values(start,end,count):
@@ -80,6 +81,10 @@ def identity(path):
                 dest=models if name=='Model' else geometry
                 if vv[0] in dest:raise ValueError('Duplicate FBX object identity')
                 dest[vv[0]]={'name':vv[1].split('\0')[0],'type':vv[2]}
+            elif parent == 'Objects' and name == 'Deformer':
+                properties = values(prop, prop + size, count)
+                if len(properties) == 3 and properties[2] == 'Cluster':
+                    skin_clusters.add(properties[0])
             elif parent=='Connections' and name=='C':
                 vv=values(prop,prop+size,count)
                 if len(vv)<3:raise ValueError('Malformed FBX connection')
@@ -97,6 +102,8 @@ def identity(path):
     for child,parent in connections:
         if child in models:
             if object_types.get(parent) in ('CollectionExclusive', 'Collection'):
+                continue
+            if parent in skin_clusters and models[child]['type'] in ('LimbNode', 'Null'):
                 continue
             declared.setdefault(child,set()).add(parent)
         elif child in geometry and parent in models:
@@ -154,9 +161,10 @@ def identity(path):
     return {'fbx_version':version,'models':models,'model_paths':paths,'meshes':meshes,'candidates':candidates}
 
 
-def bound_candidates(model, importer):
+def bound_candidates(model, importer, *, referenced=None):
     table=importer.get('internalIDToNameTable')
-    legacy = importer.get('serializedVersion') == 21 and bool(importer.get('fileIDToRecycleName'))
+    version = importer.get('serializedVersion')
+    legacy = version in (18, 19, 21, 22, 23) and bool(importer.get('fileIDToRecycleName'))
     if legacy:
         if table or len(importer['fileIDToRecycleName'])>65536:
             raise ValueError('Ambiguous or oversized legacy model ID table')
@@ -172,21 +180,31 @@ def bound_candidates(model, importer):
     if len(table)>65536:raise ValueError('Explicit model ID table exceeds budget')
     kinds={1:'GameObject',4:'Transform',23:'MeshRenderer',33:'MeshFilter',43:'Mesh',95:'Animator',137:'SkinnedMeshRenderer'}
     roots=[identifier for identifier,path in model['model_paths'].items() if path=='//RootNode/root']
-    result={}
+    result={};seen=set()
     for item in table:
         if not isinstance(item.get('first'),dict) or len(item['first'])!=1:
             raise ValueError('Malformed explicit model ID entry')
         cls,identifier=next(iter(item['first'].items()));name=item['second'];kind=kinds.get(cls)
-        if kind is None or type(identifier) is not int or not -(1<<63)<=identifier<(1<<63) or identifier in result:
+        if type(identifier) is not int or not -(1<<63)<=identifier<(1<<63) or identifier in seen:
             raise ValueError('Unsupported/duplicate explicit model ID')
+        seen.add(identifier)
+        if referenced is not None and identifier not in referenced:
+            continue
+        if kind is None:raise ValueError('Unsupported explicit model ID class')
         if kind=='Mesh':
             if name not in model['meshes']:raise ValueError('Explicit model mesh name does not match source')
             binding=model['meshes'][name]
-        elif name=='//RootNode' and len(roots)==1:
-            binding={'model':roots[0]}
-        else:raise ValueError('Explicit model hierarchy path needs separate mapping')
+        else:
+            if name == '//RootNode':
+                matches = roots
+            else:
+                matches = [model_id for model_id, model_path in model['model_paths'].items()
+                           if name == model['models'][model_id]['name'] or name == model_path]
+            if len(matches) != 1:
+                raise ValueError(f'Explicit model hierarchy name is missing or ambiguous: {name}')
+            binding = {'model': matches[0]}
         result[identifier]={'kind':kind,'name':name,**binding}
-    return result,('explicit-v21-recycle-name-table' if legacy else 'explicit-metadata-name-table')
+    return result, f'explicit-v{version}-recycle-name-table' if legacy else 'explicit-metadata-name-table'
 
 
 def audit(source, dependency_report):

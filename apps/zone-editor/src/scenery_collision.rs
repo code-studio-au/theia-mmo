@@ -72,7 +72,7 @@ pub(super) fn load(
     *total = total
         .checked_add(*bytes)
         .ok_or("Scenery byte budget exceeded")?;
-    if *total > 128 * 1024 * 1024 {
+    if *total > scenery_library::MAX_LIBRARY_BYTES {
         return Err("Scenery byte budget exceeded".into());
     }
     let path = root.join(file).canonicalize().map_err(|e| e.to_string())?;

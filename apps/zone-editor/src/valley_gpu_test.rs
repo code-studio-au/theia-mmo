@@ -33,7 +33,7 @@ fn expanded_editor_terrain_renders_without_window() {
             .assets
             .get(&placement.asset)
             .expect("Missing scenery");
-        let glb = scenery_glb::Glb::read(&asset.bytes).unwrap();
+        let glb = scenery_glb::Glb::read(&asset.data().unwrap()).unwrap();
         expected_meshes += glb.document["meshes"][0]["primitives"]
             .as_array()
             .unwrap()

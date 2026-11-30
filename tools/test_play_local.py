@@ -101,7 +101,7 @@ class LocalPlay(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             launcher = Launcher()
-            args = argparse.Namespace(session_seconds=3600, character='Arden')
+            args = argparse.Namespace(session_seconds=3600, character='Arden', input_evidence=False)
             def launch(_command, **kwargs):
                 self.assertEqual(kwargs['cwd'], output)
                 self.assertEqual(kwargs['env']['THEIA_ACCOUNT_SESSION_SECONDS'], '3600')

@@ -10,8 +10,12 @@ pub(super) struct Root;
 pub(super) struct Box;
 #[derive(Component)]
 pub(super) struct Mark;
+#[derive(Component)]
+pub(crate) struct Excluded;
+#[derive(Component)]
+pub(super) struct Cross;
 
-pub(crate) fn spawn(parent: &mut ChildSpawnerCommands, control: workspace::Control, label: &str) {
+pub(crate) fn spawn(parent: &mut ChildSpawnerCommands, control: impl Bundle, label: &str) {
     parent
         .spawn((
             Root,
@@ -62,8 +66,18 @@ pub(crate) fn spawn(parent: &mut ChildSpawnerCommands, control: workspace::Contr
                     BorderColor::all(BODY),
                     UiTransform::from_rotation(Rot2::degrees(45.)),
                 ));
+                square.spawn((
+                    Cross,
+                    Pickable::IGNORE,
+                    super::label("×", 14., BODY),
+                    Node {
+                        display: Display::None,
+                        ..default()
+                    },
+                ));
             });
             row.spawn((
+                Pickable::IGNORE,
                 workspace::ButtonLabel,
                 super::label(label, 12., BODY),
                 TextLayout::no_wrap(),
@@ -79,6 +93,7 @@ pub(super) fn sync(
             Entity,
             &Hovered,
             Has<Checked>,
+            Has<Excluded>,
             Has<InteractionDisabled>,
             &Children,
         ),
@@ -86,8 +101,9 @@ pub(super) fn sync(
     >,
     mut boxes: Query<(&Children, &mut BorderColor), With<Box>>,
     mut marks: Query<(&mut Node, &mut BorderColor), (With<Mark>, Without<Box>)>,
+    mut crosses: Query<&mut Node, (With<Cross>, Without<Mark>)>,
 ) {
-    for (entity, hovered, checked, disabled, children) in &roots {
+    for (entity, hovered, checked, excluded, disabled, children) in &roots {
         for child in children.iter() {
             let Ok((children, mut border)) = boxes.get_mut(child) else {
                 continue;
@@ -102,6 +118,13 @@ pub(super) fn sync(
                 BORDER
             });
             for child in children.iter() {
+                if let Ok(mut cross) = crosses.get_mut(child) {
+                    cross.display = if excluded {
+                        Display::Flex
+                    } else {
+                        Display::None
+                    };
+                }
                 if let Ok((mut node, mut color)) = marks.get_mut(child) {
                     node.display = if checked {
                         Display::Flex

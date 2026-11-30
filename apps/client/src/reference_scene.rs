@@ -10,6 +10,8 @@ pub(crate) mod attack;
 pub(crate) mod grip;
 #[path = "player_locomotion.rs"]
 pub(crate) mod locomotion;
+#[path = "sidekick_knight.rs"]
+pub(crate) mod sidekick;
 
 #[derive(Resource)]
 pub struct Config {
@@ -17,6 +19,7 @@ pub struct Config {
     pub capture: Option<PathBuf>,
     pub players_only: bool,
     pub polygon: bool,
+    pub sidekick: bool,
 }
 impl Config {
     pub fn parse(args: &mut Vec<String>) -> Result<Option<Self>, Box<dyn std::error::Error>> {
@@ -29,6 +32,15 @@ impl Config {
         }
         let directory = std::fs::canonicalize(&args[1])?;
         let polygon = players_only && directory.join("character.glb").is_file();
+        let sidekick = players_only && directory.join("sidekick-knight.json").is_file();
+        if sidekick {
+            if cfg!(feature = "public-client") {
+                return Err(
+                    "Sidekick Knight assets are available in development clients only".into(),
+                );
+            }
+            sidekick::validate_package(&directory)?;
+        }
         let files = if polygon {
             &["character.glb"][..]
         } else if players_only {
@@ -67,6 +79,7 @@ impl Config {
             capture,
             players_only,
             polygon,
+            sidekick,
         }))
     }
 }
@@ -84,6 +97,7 @@ struct Catalog {
     durations: Vec<Vec<f32>>,
     optional_slots: [Option<usize>; 2],
     attack_slot: Option<usize>,
+    combo_slot: Option<usize>,
     dodge_slots: [Option<usize>; 4],
     dodge_durations: [f32; 4],
     locomotion_slots: [Option<usize>; locomotion::COUNT],
@@ -277,6 +291,7 @@ fn catalog(world: &mut World) -> Result<Option<Catalog>, String> {
     let mut locomotion_slots = [None; locomotion::COUNT];
     let mut player_optional = [None; 2];
     let mut attack_slot = None;
+    let mut combo_slot = None;
     let mut dodge_slots = [None; 4];
     let mut dodge_durations = [0.; 4];
     for (i, handle) in loading.models.iter().enumerate() {
@@ -311,6 +326,13 @@ fn catalog(world: &mut World) -> Result<Option<Catalog>, String> {
                 }
                 player_optional = optional_slots(&names);
                 attack_slot = names.iter().position(|name| *name == "SwordAttack");
+                if world.resource::<Config>().sidekick
+                    && attack_slot.is_some()
+                    && gltf.named_animations.contains_key("SwordCombo")
+                {
+                    combo_slot = Some(names.len());
+                    names.push("SwordCombo");
+                }
                 let dodge_count = crate::dodge::animation::NAMES
                     .iter()
                     .filter(|name| gltf.named_animations.contains_key(**name))
@@ -376,6 +398,7 @@ fn catalog(world: &mut World) -> Result<Option<Catalog>, String> {
         durations,
         optional_slots: player_optional,
         attack_slot,
+        combo_slot,
         dodge_slots,
         dodge_durations,
         locomotion_slots,
@@ -480,7 +503,7 @@ pub fn tick(world: &mut World) {
         let modular = kind == 0 && world.get_resource::<Modular>().is_some_and(|m| m.0);
         world.spawn((
             WorldAssetRoot(scene),
-            if modular {
+            if modular || world.resource::<Config>().sidekick {
                 Visibility::Hidden
             } else {
                 Visibility::Inherited
@@ -527,7 +550,12 @@ pub fn tick(world: &mut World) {
                 }
                 continue;
             }
-            if visual.kind == 0
+            if world.resource::<Config>().sidekick {
+                if let Err(error) = sidekick::prepare(world, root) {
+                    fail(world, &error);
+                    return;
+                }
+            } else if visual.kind == 0
                 && (world.resource::<LifeAnimationMetrics>().available
                     || world
                         .resource::<LifeAnimationMetrics>()
@@ -554,6 +582,17 @@ pub fn tick(world: &mut World) {
                 fail(world, &error);
                 return;
             }
+            if kind == 0
+                && world
+                    .resource::<Catalog>()
+                    .grip
+                    .as_ref()
+                    .is_some_and(|g| g.attack.is_some())
+                && let Err(error) = attack::pose::bind(world, root)
+            {
+                fail(world, &error);
+                return;
+            }
             let catalog = world.resource::<Catalog>();
             let handle = if kind == 0 {
                 catalog.grip.as_ref().map(|g| g.handle.clone())
@@ -567,6 +606,9 @@ pub fn tick(world: &mut World) {
                     .insert(AnimationGraphHandle(handle.clone()));
             }
             world.get_mut::<Visual>(root).unwrap().players = players;
+            if world.resource::<Config>().sidekick {
+                world.entity_mut(root).insert(Visibility::Inherited);
+            }
         }
         let (owner, kind) = {
             let v = world.get::<Visual>(root).unwrap();
@@ -665,22 +707,21 @@ pub fn tick(world: &mut World) {
                     key,
                 )
             });
-        let attack = if sword_stance
-            && !dead
-            && world
-                .resource::<Catalog>()
-                .grip
-                .as_ref()
-                .is_some_and(|g| g.attack.is_some())
-        {
-            actor_key.and_then(|key| {
-                world
-                    .get_resource::<attack::Cues>()
-                    .and_then(|c| c.pose(key, Instant::now()))
+        let attack_graph = world
+            .resource::<Catalog>()
+            .grip
+            .as_ref()
+            .and_then(|g| g.attack.as_ref());
+        let attack = (sword_stance && !dead)
+            .then(|| {
+                world.get_resource::<attack::Cues>()?.playback(
+                    actor_key?,
+                    Instant::now(),
+                    attack_graph?.combo.is_some(),
+                    attack_graph?.strike_seconds,
+                )
             })
-        } else {
-            None
-        };
+            .flatten();
         let mut clip = select_clip(
             world.resource::<Config>().polygon,
             world.resource::<LifeAnimationMetrics>().available,
@@ -689,9 +730,6 @@ pub fn tick(world: &mut World) {
             gait,
             sword_stance,
         );
-        if attack.is_some() {
-            clip = if airborne { 3 } else { gait.index() };
-        }
         if directional && !dead && locomotion::moving(clip) {
             let segment = if local {
                 world
@@ -722,7 +760,7 @@ pub fn tick(world: &mut World) {
         if let Some(cue) = dodge {
             clip = 6 + cue.slot;
         }
-        if clip == 5 {
+        if clip == 5 && attack.is_none() {
             let mut metrics = world.resource_mut::<LifeAnimationMetrics>();
             metrics.sword_stance_local_frames += u64::from(local);
             metrics.sword_stance_remote_frames += u64::from(!local);
@@ -768,18 +806,14 @@ pub fn tick(world: &mut World) {
                 catalog.index(visual.kind, clip)
             };
             let hold = grip_active.then(|| catalog.grip.as_ref().unwrap().hold);
-            let strike = attack.map(|(_, elapsed)| {
-                (
-                    catalog
-                        .grip
-                        .as_ref()
-                        .unwrap()
-                        .attack
-                        .as_ref()
-                        .unwrap()
-                        .strike,
-                    elapsed,
-                )
+            let strike = attack.map(|(_, elapsed, combo)| {
+                let graph = catalog.grip.as_ref().unwrap().attack.as_ref().unwrap();
+                let node = if combo {
+                    graph.combo.unwrap()
+                } else {
+                    graph.strike
+                };
+                (node, elapsed, combo || graph.full_body_strike)
             });
             let new_attack = attack.is_some() && visual.attack_sequence != attack.map(|a| a.0);
             let dodge_playback = dodge.map(|cue| {
@@ -788,15 +822,17 @@ pub fn tick(world: &mut World) {
             });
             let players = visual.players.clone();
             let owner = visual.owner;
-            let phase = if directional
-                && !life_changed
-                && visual.grip_active == grip_active
-                && visual.attack_sequence == attack.map(|a| a.0)
-                && visual.clip.is_some_and(locomotion::moving)
-                && locomotion::moving(clip)
+            let old_attack = visual.attack_sequence;
+            let new_sequence = attack.map(|a| a.0);
+            let phase = if !life_changed
+                && !dead
+                && ((clip == 5 && visual.clip == Some(5))
+                    || ((directional || old_attack.is_some() || attack.is_some())
+                        && visual.clip.is_some_and(locomotion::moving)
+                        && locomotion::moving(clip)))
             {
                 let old = visual.clip.unwrap();
-                let old_index = if attack.is_some() {
+                let old_index = if old_attack.is_some() {
                     catalog
                         .grip
                         .as_ref()
@@ -805,7 +841,7 @@ pub fn tick(world: &mut World) {
                         .as_ref()
                         .unwrap()
                         .base(old)
-                } else if grip_active {
+                } else if visual.grip_active {
                     catalog.grip.as_ref().unwrap().base(old)
                 } else {
                     catalog.index(kind, old)
@@ -830,10 +866,17 @@ pub fn tick(world: &mut World) {
                     .resource_mut::<locomotion::Metrics>()
                     .phase_preservations += 1;
             }
+            if old_attack != new_sequence || dead || life_changed {
+                attack::pose::transition(world, root, strike.map(|a| a.2), dead || life_changed);
+            }
             for player in players {
                 // Death plays once and holds its final pose; locomotion loops.
                 let mut player = world.get_mut::<AnimationPlayer>(player).unwrap();
                 let active = player.stop_all().play(index);
+                if strike.is_some_and(|(_, _, full_body)| full_body) {
+                    // Track the gait phase while the full-body clip owns the pose.
+                    active.set_weight(0.);
+                }
                 if clip != 4 && dodge.is_none() {
                     active.repeat();
                 }
@@ -843,7 +886,7 @@ pub fn tick(world: &mut World) {
                 if let Some((speed, elapsed)) = dodge_playback {
                     active.set_speed(speed).seek_to(elapsed);
                 }
-                if let Some((index, elapsed)) = strike {
+                if let Some((index, elapsed, _)) = strike {
                     player.play(index).seek_to(elapsed);
                 }
                 if let Some(hold) = hold {
@@ -865,7 +908,7 @@ pub fn tick(world: &mut World) {
                 metrics.sword_stance_local_exits += u64::from(local);
                 metrics.sword_stance_remote_exits += u64::from(!local);
             }
-            if clip == 5 {
+            if clip == 5 && attack.is_none() {
                 let mut metrics = world.resource_mut::<LifeAnimationMetrics>();
                 metrics.sword_stance_local_starts += u64::from(local);
                 metrics.sword_stance_remote_starts += u64::from(!local);
@@ -1026,6 +1069,7 @@ mod tests {
             capture: None,
             players_only: true,
             polygon: true,
+            sidekick: false,
         });
         world.insert_resource(Loading {
             models: Vec::new(),
@@ -1038,6 +1082,7 @@ mod tests {
             durations: Vec::new(),
             optional_slots: [None; 2],
             attack_slot: None,
+            combo_slot: None,
             dodge_slots: [None; 4],
             dodge_durations: [0.; 4],
             locomotion_slots: [None; locomotion::COUNT],

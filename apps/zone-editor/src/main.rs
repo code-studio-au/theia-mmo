@@ -3,6 +3,7 @@ mod account_picker;
 mod account_test_route;
 mod agent;
 mod asset_browser;
+mod asset_classification;
 mod asset_preview;
 mod authoring_grid;
 mod browser_icons;
@@ -33,6 +34,8 @@ mod naming;
 mod network_playtest;
 mod network_test_export;
 mod outliner;
+mod pack_browser;
+mod pack_sources;
 mod panels;
 mod particle_anchors;
 mod particle_export;
@@ -701,6 +704,14 @@ fn main() {
 }
 fn run() -> Result<(), String> {
     let options = cli::Options::parse()?;
+    if let Some(query) = &options.search_scenery {
+        let path = options
+            .scenery_library
+            .as_deref()
+            .ok_or("Search needs a catalogue")?;
+        println!("{}", scenery_library::search(path, query)?);
+        return Ok(());
+    }
     // Validate context before prepare can write an explicitly requested output.
     let creature_context = options
         .creature_definition
@@ -708,12 +719,27 @@ fn run() -> Result<(), String> {
         .map(spawn_groups::Context::load)
         .transpose()?;
     let editor = options.prepare()?;
-    let scenery_library = options
+    let mut scenery_library = options
         .scenery_library
         .as_deref()
         .map(scenery_library::Library::load)
         .transpose()?
         .unwrap_or_default();
+    let pack_sources = pack_sources::Config::new(&options);
+    let pack_errors = if !options.headless || options.pack_cache.is_some() {
+        pack_sources.load_approved(&mut scenery_library)
+    } else {
+        Vec::new()
+    };
+    for error in &pack_errors {
+        eprintln!("Loading approved scenery: {error}");
+    }
+    if options.headless && !pack_errors.is_empty() {
+        return Err(format!(
+            "{} approved scenery records could not be loaded",
+            pack_errors.len()
+        ));
+    }
     if options.check_scenery {
         println!("{}", scenery_library.check_headless()?);
         return Ok(());
@@ -844,8 +870,10 @@ fn run() -> Result<(), String> {
             npc_model::install(&mut app, "hero-preview");
         }
     }
-    scenery_library.register(&mut app);
+    let mount = scenery_library.register(&mut app);
+    app.insert_resource(mount);
     app.insert_resource(scenery_library);
+    app.insert_resource(pack_browser::Browser::new(pack_sources, &pack_errors));
     let mut session = Session::new(editor, path, saved_zone);
     session.quest_context = quest_context;
     session.creature_context = creature_context;
@@ -960,6 +988,7 @@ fn run() -> Result<(), String> {
     .add_plugins(viewport_tools::plugin)
     .add_plugins(browser_icons::plugin)
     .add_plugins(asset_browser::plugin)
+    .add_plugins(pack_browser::plugin)
     .add_plugins(scrolling::plugin)
     .add_plugins(spawn_groups::plugin)
     .add_plugins(properties::summary_plugin)

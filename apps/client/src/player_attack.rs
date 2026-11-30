@@ -1,4 +1,6 @@
 //! Server-cued sword presentation using standard Bevy skeletal masks.
+#[path = "player_attack_pose.rs"]
+pub(crate) mod pose;
 use bevy::{animation::AnimationTargetId, prelude::*};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -10,19 +12,38 @@ use theia_core::{
 };
 use theia_network::simulation::combat::Event;
 const PRESENTATION_SECONDS: f32 = 0.8;
+const COMBO_SECONDS: f32 = 92. / 30.;
+
+#[derive(Clone, Copy)]
+struct Swing {
+    sequence: u64,
+    received: Instant,
+    offset: f32,
+}
+impl Swing {
+    fn playback(self, now: Instant, duration: f32) -> Option<(u64, f32)> {
+        let elapsed = self.offset + now.saturating_duration_since(self.received).as_secs_f32();
+        (elapsed < duration).then_some((self.sequence, elapsed))
+    }
+}
+
 struct Cue {
     key: EntityKey,
     sequence: u64,
     ability_sequence: u64,
     melee_sequence: u64,
-    basic: bool,
     received: Instant,
-    offset: f32,
-    cancelled: bool,
+    basic: Option<Swing>,
+    special: Option<Swing>,
 }
 #[derive(Resource, Default)]
 pub(crate) struct Cues(BTreeMap<u64, Cue>);
 impl Cues {
+    fn prune(&mut self, now: Instant) {
+        self.0
+            .retain(|_, cue| now.saturating_duration_since(cue.received) < Duration::from_secs(4));
+    }
+
     pub(crate) fn offer_white(
         &mut self,
         fact: &theia_network::simulation::combat::white_melee::Fact,
@@ -33,9 +54,7 @@ impl Cues {
             && matches!(catalog.attack(&fact.attack),
             Some(theia_core::damage::catalog::Attack::Weapon {item,..}) if item.as_str()=="theia.dev.training-sword")
         {
-            self.0.retain(|_, cue| {
-                now.saturating_duration_since(cue.received) < Duration::from_secs(2)
-            });
+            self.prune(now);
             self.start(fact.actor, fact.sequence, true, 0., now);
         }
     }
@@ -50,9 +69,7 @@ impl Cues {
                 Some(theia_core::damage::catalog::Attack::Weapon { item, .. })
                     if item.as_str() == "theia.dev.training-sword")
         {
-            self.0.retain(|_, cue| {
-                now.saturating_duration_since(cue.received) < Duration::from_secs(2)
-            });
+            self.prune(now);
             self.start(fact.actor, fact.sequence, true, 0., now);
         }
     }
@@ -65,8 +82,7 @@ impl Cues {
         hz: u32,
         now: Instant,
     ) {
-        self.0
-            .retain(|_, cue| now.saturating_duration_since(cue.received) < Duration::from_secs(2));
+        self.prune(now);
         match event {
             Event::Started { actor, cast, .. }
                 if catalog
@@ -94,10 +110,9 @@ impl Cues {
             } => {
                 if let Some(cue) = self.0.get_mut(&actor.entity.value())
                     && cue.key == *actor
-                    && !cue.basic
                     && cue.ability_sequence == *sequence
                 {
-                    cue.cancelled = true;
+                    cue.special = None;
                 }
             }
             _ => {}
@@ -132,6 +147,11 @@ impl Cues {
         let Some(sequence) = previous.map_or(Some(1), |c| c.sequence.checked_add(1)) else {
             return;
         };
+        let swing = Some(Swing {
+            sequence,
+            received: now,
+            offset,
+        });
         self.0.insert(
             key.entity.value(),
             Cue {
@@ -147,48 +167,97 @@ impl Cues {
                 } else {
                     melee_sequence
                 },
-                basic,
                 received: now,
-                offset,
-                cancelled: false,
+                basic: if basic {
+                    swing
+                } else {
+                    previous.and_then(|cue| cue.basic)
+                },
+                special: if basic {
+                    previous.and_then(|cue| cue.special)
+                } else {
+                    swing
+                },
             },
         );
     }
-    pub(super) fn pose(&self, key: EntityKey, now: Instant) -> Option<(u64, f32)> {
+    pub(super) fn playback(
+        &self,
+        key: EntityKey,
+        now: Instant,
+        combo_available: bool,
+        strike_seconds: f32,
+    ) -> Option<(u64, f32, bool)> {
         let cue = self.0.get(&key.entity.value())?;
-        let elapsed = cue.offset + now.saturating_duration_since(cue.received).as_secs_f32();
-        (cue.key == key && !cue.cancelled && elapsed < PRESENTATION_SECONDS)
-            .then_some((cue.sequence, elapsed))
+        if cue.key != key {
+            return None;
+        }
+        if combo_available
+            && let Some((sequence, elapsed)) = cue
+                .special
+                .and_then(|swing| swing.playback(now, COMBO_SECONDS))
+        {
+            return Some((sequence, elapsed, true));
+        }
+        let (sequence, elapsed) = [cue.basic, cue.special]
+            .into_iter()
+            .flatten()
+            .find(|swing| swing.sequence == cue.sequence)?
+            .playback(now, strike_seconds)?;
+        Some((sequence, elapsed, false))
+    }
+    #[cfg(test)]
+    fn pose(&self, key: EntityKey, now: Instant) -> Option<(u64, f32)> {
+        self.playback(key, now, false, PRESENTATION_SECONDS)
+            .map(|(sequence, elapsed, _)| (sequence, elapsed))
     }
     pub(super) fn invalidate(&mut self, key: EntityKey) {
         if let Some(cue) = self.0.get_mut(&key.entity.value())
             && cue.key == key
         {
             // Retain the sequence tombstone so a duplicate cannot restart it.
-            cue.cancelled = true;
+            cue.basic = None;
+            cue.special = None;
         }
     }
 }
 pub(super) struct Graph {
-    pub bases: [AnimationNodeIndex; 4],
+    pub bases: [AnimationNodeIndex; 5],
     pub directional_bases: [Option<AnimationNodeIndex>; super::locomotion::COUNT],
     pub strike: AnimationNodeIndex,
+    pub combo: Option<AnimationNodeIndex>,
+    pub full_body_strike: bool,
+    pub strike_seconds: f32,
 }
 impl Graph {
     pub(super) fn base(&self, clip: usize) -> AnimationNodeIndex {
         if clip < 4 {
             self.bases[clip]
+        } else if clip == 5 {
+            self.bases[4]
         } else {
             self.directional_bases[clip - super::locomotion::FIRST]
                 .expect("Selected attack direction is available")
         }
     }
+    fn active_strike<'a>(
+        &self,
+        player: &'a AnimationPlayer,
+    ) -> Option<(&'static str, &'a bevy::animation::ActiveAnimation)> {
+        if let Some(combo) = self.combo
+            && let Some(active) = player.animation(combo)
+        {
+            return Some(("SwordCombo", active));
+        }
+        Some(("SwordAttack", player.animation(self.strike)?))
+    }
 }
 fn mask_graph(
     graph: &mut AnimationGraph,
-    sources: [Handle<AnimationClip>; 4],
+    sources: [Handle<AnimationClip>; 5],
     directional: [Option<Handle<AnimationClip>>; super::locomotion::COUNT],
-    attack: Handle<AnimationClip>,
+    sword: (Handle<AnimationClip>, Option<Handle<AnimationClip>>),
+    full_body_strike: bool,
     upper: &HashSet<AnimationTargetId>,
     targets: &HashSet<AnimationTargetId>,
 ) -> Graph {
@@ -200,55 +269,74 @@ fn mask_graph(
         directional_bases: directional.map(|source| {
             source.map(|clip| graph.add_clip_with_mask(clip, 1 << 3, 1., graph.root))
         }),
-        strike: graph.add_clip_with_mask(attack, 1 << 2, 1., graph.root),
+        strike: graph.add_clip_with_mask(
+            sword.0,
+            if full_body_strike { 0 } else { 1 << 2 },
+            1.,
+            graph.root,
+        ),
+        combo: sword.1.map(|clip| graph.add_clip(clip, 1., graph.root)),
+        full_body_strike,
+        strike_seconds: PRESENTATION_SECONDS,
     }
 }
 pub(super) fn prepare(
     world: &World,
     root: Entity,
     graph: &mut AnimationGraph,
-    sources: [Handle<AnimationClip>; 4],
+    sources: [Handle<AnimationClip>; 5],
     directional: [Option<Handle<AnimationClip>>; super::locomotion::COUNT],
-    attack: Handle<AnimationClip>,
+    sword: (Handle<AnimationClip>, Option<Handle<AnimationClip>>),
     targets: &HashSet<AnimationTargetId>,
 ) -> Result<Graph, String> {
-    let spines: Vec<_> = super::descendants(world, root)
+    let upper: HashSet<_> = pose::upper_entities(world, root)?
         .into_iter()
-        .filter(|e| {
-            world
-                .get::<Name>(*e)
-                .is_some_and(|n| n.as_str() == "Spine_01")
-        })
-        .collect();
-    if spines.len() != 1 {
-        return Err("Sword attack requires exactly one Spine_01".into());
-    }
-    let upper: HashSet<_> = super::descendants(world, spines[0])
-        .iter()
-        .filter_map(|e| world.get::<AnimationTargetId>(*e).copied())
+        .filter_map(|e| world.get::<AnimationTargetId>(e).copied())
         .collect();
     if upper.is_empty() || !upper.is_subset(targets) || upper.len() == targets.len() {
         return Err("Invalid upper-body animation partition".into());
     }
     let clips = world.resource::<Assets<AnimationClip>>();
-    let clip = clips
+    let (attack, combo) = sword;
+    let sidekick = world.resource::<super::Config>().sidekick;
+    let strike_seconds = clips
         .get(&attack)
-        .ok_or("Missing SwordAttack source clip")?;
-    if (clip.duration() - PRESENTATION_SECONDS).abs() > 0.01
-        || targets
-            .iter()
-            .any(|id| clip.curves_for_target(*id).is_none())
+        .ok_or("Missing SwordAttack source clip")?
+        .duration();
+    if (strike_seconds - PRESENTATION_SECONDS).abs() > 0.01
+        && !(sidekick && (strike_seconds - 1.6).abs() <= 0.01)
     {
-        return Err("SwordAttack duration or channels differ from qualified source".into());
+        return Err("SwordAttack duration differs from qualified source".into());
     }
-    Ok(mask_graph(
+    for (handle, duration, name) in std::iter::once((&attack, strike_seconds, "SwordAttack")).chain(
+        combo
+            .as_ref()
+            .map(|handle| (handle, COMBO_SECONDS, "SwordCombo")),
+    ) {
+        let clip = clips
+            .get(handle)
+            .ok_or_else(|| format!("Missing {name} source clip"))?;
+        if (clip.duration() - duration).abs() > 0.01
+            || targets
+                .iter()
+                .any(|id| clip.curves_for_target(*id).is_none())
+        {
+            return Err(format!(
+                "{name} duration or channels differ from qualified source"
+            ));
+        }
+    }
+    let mut graph = mask_graph(
         graph,
         sources,
         directional,
-        attack,
+        (attack, combo),
+        sidekick,
         &upper,
         targets,
-    ))
+    );
+    graph.strike_seconds = strike_seconds;
+    Ok(graph)
 }
 #[derive(Resource, Default, serde::Serialize)]
 pub(crate) struct Metrics {
@@ -266,6 +354,7 @@ pub(crate) struct Metrics {
 pub(crate) struct Sample {
     local: bool,
     clip: &'static str,
+    attack_clip: &'static str,
     base_time: f32,
     attack_time: f32,
     bones: BTreeMap<String, Pose>,
@@ -291,19 +380,20 @@ pub(crate) fn observe(world: &mut World) {
         .collect();
     for (root, owner, clip) in roots {
         let local = world.get::<crate::movement::LocalPawn>(owner).is_some();
-        let name = super::locomotion::base_name(clip).expect("Attack has a locomotion base");
+        let name = if clip == 5 {
+            "SwordIdle"
+        } else {
+            super::locomotion::base_name(clip).expect("Attack has a locomotion base")
+        };
+        if pose::fading(world, root) {
+            continue;
+        }
         let ready = {
             let mut v = world.get_mut::<super::Visual>(root).unwrap();
             v.layer_frames = v.layer_frames.saturating_add(1);
             v.layer_frames >= 3
         };
-        if !ready
-            || world
-                .resource::<Metrics>()
-                .samples
-                .iter()
-                .any(|s| s.local == local && s.clip == name)
-        {
+        if !ready {
             continue;
         }
         let visual = world.get::<super::Visual>(root).unwrap();
@@ -317,19 +407,33 @@ pub(crate) fn observe(world: &mut World) {
             .unwrap();
         let times = visual.players.iter().find_map(|e| {
             let player = world.get::<AnimationPlayer>(*e)?;
+            let (attack_clip, active) = graph.active_strike(player)?;
             Some((
                 player.animation(graph.base(clip))?.seek_time(),
-                player.animation(graph.strike)?.seek_time(),
+                active.seek_time(),
+                attack_clip,
             ))
         });
-        let Some((base_time, attack_time)) = times else {
+        let Some((base_time, attack_time, attack_clip)) = times else {
             continue;
         };
+        if world
+            .resource::<Metrics>()
+            .samples
+            .iter()
+            .any(|s| s.local == local && s.clip == name && s.attack_clip == attack_clip)
+        {
+            continue;
+        }
         let bones = super::descendants(world, root)
             .into_iter()
             .filter_map(|e| {
                 world.get::<AnimationTargetId>(e)?;
                 let name = world.get::<Name>(e)?.as_str().to_owned();
+                // The lower spine receives a lean correction after sampling.
+                if attack_clip == "SwordAttack" && !graph.full_body_strike && name == "Spine_01" {
+                    return None;
+                }
                 let t = world.get::<Transform>(e)?;
                 Some((
                     name,
@@ -345,6 +449,7 @@ pub(crate) fn observe(world: &mut World) {
             world.resource_mut::<Metrics>().samples.push(Sample {
                 local,
                 clip: name,
+                attack_clip,
                 base_time,
                 attack_time,
                 bones,
@@ -482,6 +587,24 @@ mod tests {
         cues.offer(&basic, &catalog, 30, 30, now);
         let second = cues.pose(actor, now).unwrap().0;
         assert!(second > first);
+        assert_eq!(
+            cues.playback(
+                actor,
+                now + Duration::from_secs(2),
+                true,
+                PRESENTATION_SECONDS
+            ),
+            Some((first, 2., true))
+        );
+        assert!(
+            cues.playback(
+                actor,
+                now + Duration::from_secs(4),
+                true,
+                PRESENTATION_SECONDS
+            )
+            .is_none()
+        );
         cues.offer(
             &Event::Cancelled {
                 actor,
@@ -494,6 +617,10 @@ mod tests {
             now,
         );
         assert_eq!(cues.pose(actor, now).unwrap().0, second);
+        assert_eq!(
+            cues.playback(actor, now, true, PRESENTATION_SECONDS),
+            Some((second, 0., false))
+        );
         cues.offer(&basic, &catalog, 30, 30, now + Duration::from_millis(200));
         assert!(
             cues.pose(actor, now + Duration::from_millis(200))
@@ -508,6 +635,10 @@ mod tests {
         }
         cues.offer(&next, &catalog, 30, 30, now);
         assert!(cues.pose(actor, now).unwrap().0 > second);
+        assert_eq!(
+            cues.playback(actor, now, true, PRESENTATION_SECONDS),
+            Some((second + 1, 0., true))
+        );
     }
     #[test]
     fn attack_masks_preserve_locomotion_hips_legs_and_authored_upper_body() {
@@ -524,7 +655,8 @@ mod tests {
             &mut graph,
             std::array::from_fn(|_| Handle::default()),
             std::array::from_fn(|_| Some(Handle::default())),
-            Handle::default(),
+            (Handle::default(), Some(Handle::default())),
+            false,
             &upper,
             &targets,
         );
@@ -541,6 +673,7 @@ mod tests {
             assert_eq!(graph.graph[base].mask, 1 << 3)
         }
         assert_eq!(graph.graph[result.strike].mask, 1 << 2);
+        assert_eq!(graph.graph[result.combo.unwrap()].mask, 0);
     }
     #[test]
     fn ordinary_avoided_swings_animate_once_and_use_the_basic_sequence_namespace() {

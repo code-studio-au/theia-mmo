@@ -1,3 +1,70 @@
+30 November 2026 — P1-10/P5-19 static pack browsing and import
+
+Reuse the Synty Unity inventory, static GLB exporter, scenery catalogue
+admission and standard Bevy model preview. The pilot requires the local
+Ancient Empire Unity archive and Blender Python environment. Check that a
+source-only browse displays prefab thumbnails with an empty conversion cache,
+that preview is reusable for import, and that a selected asset is placeable
+and survives an editor restart. Character, effect and collision conversion
+remain separate work.
+
+30 November 2026 — P2-09/P3-14 POLYGON animation source refresh
+
+Reuse the current POLYGON source archives, the existing modular character
+catalogue and Bevy's current animation slots and masks. Check all 22 mapped
+FBX clips against their GLB poses, exact appearance payload equivalence,
+admission and a connected sword attack with the normal player-art path.
+
+29 November 2026 — P2-09/P3-14 Sidekick Sword Slash sequence
+
+Use the default action slot's existing authoritative Sword Slash cue to play
+the Knight's three linked full-body clips and authored recovery. Prerequisites
+are the staged Knight package, a sword equipped and a valid hostile attack.
+Check all four phases, one server ability, the full-body source pose and an ordinary
+swing on the same rig. Clients with the earlier Knight package use the single
+strike. The POLYGON hero uses its own sword animation.
+
+P3-06 adds three timed impacts in the Sidekick development profile. Reuse the
+authoritative ability-damage resolver and cast lifetime for each impact. Check
+one start, three independent damage rolls at 20, 30 and 60 Hz, cancellation
+after equipment changes and the connected Knight's three damage events.
+
+29 November 2026 — P2-09/P3-14 continuous sword strike poses
+
+Reuse the existing game rigs, authoritative cues and Bevy animation masks.
+Keep the sword-ready or moving lower-body phase through attacks. Ease in and
+out from the rendered upper-body pose. Use the authored head and neck curves
+and dampen lateral motion at the lower spine. Acceptance covers ordinary and
+special swings, measured recovery, source curve comparisons for the head and
+neck and native input on both rigs.
+
+29 November 2026 — P2-09/P3-08/P3-14 Knight player visual
+
+Reuse the lab's qualified stock Knight, standard Bevy skinning, authority-owned
+movement, equipment and sword cues. Stage a development player asset package
+with directional motion, grip, an upper-body strike and a death clip. Acceptance
+covers actual input in a connected local game, a swap away and back, preserved
+weapon attachment in motion, authoritative melee damage and fresh-life recovery.
+See [Knight playtest](../assets/SIDEKICK_LAB.md#test-the-knight-in-theia).
+
+29 November 2026 — P2-08/P2-09/P5-19 Sidekick sword test
+
+Use the prepared Fantasy Knight preset, owned Sidekick locomotion and sword
+clips, and Bevy animation graphs. Acceptance covers a compatible shared rig,
+in-place locomotion, the linked sword sequence, the source weapon socket,
+armour deformation at the source frames, and restoring the editor look after
+the demo. See [Sidekick lab](../assets/SIDEKICK_LAB.md#fantasy-knight-sword-demo).
+
+29 November 2026 — P2-08/P2-09/P5-19 isolated Sidekick lab
+
+Use the owned Sidekick Unity sources, the official palette/database and standard
+Bevy glTF, morph targets, PBR and UI. Keep this as a standalone client example,
+independent of account/server state and existing character creation. Acceptance
+covers all source references and converted bind poses, native preset browsing,
+part/body/face/colour editing, and validated local save/reset/reload. Animation
+retargeting, Unity shader parity and production rig/performance integration are
+separate work. See [Sidekick lab](../assets/SIDEKICK_LAB.md).
+
 28 November 2026 — P3-07/P3-11/P3-13/P3-15/P5-17 Covenant settlement rebuild
 
 Keep the existing seven-zone heightfield and region mask. Rebuild Millhaven

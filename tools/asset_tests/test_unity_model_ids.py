@@ -55,6 +55,22 @@ class UnityModelIdTests(unittest.TestCase):
         self.assertEqual(signed_hash('Type:GameObject->//RootNode/root0'),919132149155446097)
         self.assertEqual(signed_hash('Type:MeshRenderer->//RootNode/root/MeshRenderer0'),-7511558181221131132)
 
+    def test_legacy_references_can_skip_an_unused_removed_node(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'model.fbx'
+            fbx(path, single=True)
+            model = identity(path)
+            for version in (18, 19):
+                with self.subTest(version=version):
+                    importer = {'serializedVersion': version, 'meshes': {}, 'fileIDToRecycleName': {
+                        100002: 'RemovedNode', 4300000: 'Cube',
+                    }}
+                    candidates, method = bound_candidates(model, importer, referenced={4300000})
+                    self.assertEqual(method, f'explicit-v{version}-recycle-name-table')
+                    self.assertEqual(candidates[4300000]['geometry'], 2)
+                    with self.assertRaises(ValueError):
+                        bound_candidates(model, importer, referenced={100002})
+
     def test_binary_32_and_64_bit_offsets_resolve_hierarchy_and_mesh_association(self):
         with tempfile.TemporaryDirectory() as directory:
             for wide in [False,True]:

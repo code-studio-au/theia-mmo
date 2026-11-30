@@ -40,9 +40,12 @@ pub struct Options {
     pub gameplay_template: Option<PathBuf>,
     pub creature_definition: Option<PathBuf>,
     pub scenery_library: Option<PathBuf>,
+    pub asset_packs: Option<PathBuf>,
+    pub pack_cache: Option<PathBuf>,
     pub player_assets: Option<PathBuf>,
     pub creature_asset: Option<PathBuf>,
     pub check_scenery: bool,
+    pub search_scenery: Option<String>,
     pub content_id: Option<String>,
     pub revision: Option<u32>,
 }
@@ -122,6 +125,19 @@ impl Options {
                 }
                 "--check-scenery" => {
                     result.check_scenery = true;
+                    result.headless = true;
+                }
+                "--asset-packs" => {
+                    result.asset_packs =
+                        Some(args.next().ok_or("--asset-packs needs a directory")?.into());
+                }
+                "--pack-cache" => {
+                    result.pack_cache =
+                        Some(args.next().ok_or("--pack-cache needs a directory")?.into());
+                }
+                "--search-scenery" => {
+                    result.search_scenery =
+                        Some(args.next().ok_or("--search-scenery needs a query")?);
                     result.headless = true;
                 }
                 "--scenery-library" => {
@@ -209,7 +225,7 @@ impl Options {
                 }
                 "--help" => {
                     println!(
-                        "theia-zone-editor [--zone FILE | --imported-terrain DIRECTORY] [--commands JSONL] [--output FILE] [--save-path FILE] [--headless] [--scenery-library CATALOG] [--player-assets DIRECTORY] [--creature-asset EMBEDDED_GLB] [--gameplay-template MANIFEST] [--creature-definition FILE] [--check-scenery] [--check-playtest] [--capture PNG] [--capture-view spawn|test-player|property-actions|particle|particle-preview|particle-bind|particle-library] [--report JSON] [--mailbox DIR] [--export NEW_DIR --content-id ID --revision N [--network-test] [--population --population-creature FILE [--navigation-baker BIN] [--population-spacing METRES] [--population-access-path ID]]] [--export-quest-areas NEW_FILE --quests FILE --content-id ID --revision N]\n\nCommands use the same transaction/undo engine as the viewport. Use --commands - to read bounded JSONL from stdin through EOF, with the same byte/line limits as a command file. Headless mode validates and prints the final revision without opening a window. Check-playtest is read-only: it builds the actual offline collision scene, checks the requested capsule spawn and prints JSON without opening a window. It cannot be combined with --output or --export. Output writes only after every command succeeds. Save-path changes the later editor save target without writing at startup."
+                        "theia-zone-editor [--zone FILE | --imported-terrain DIRECTORY] [--commands JSONL] [--output FILE] [--save-path FILE] [--headless] [--scenery-library CATALOG] [--asset-packs DIRECTORY] [--pack-cache DIRECTORY] [--player-assets DIRECTORY] [--creature-asset EMBEDDED_GLB] [--gameplay-template MANIFEST] [--creature-definition FILE] [--check-scenery] [--search-scenery QUERY] [--check-playtest] [--capture PNG] [--capture-view spawn|test-player|property-actions|particle|particle-preview|particle-bind|particle-library] [--report JSON] [--mailbox DIR] [--export NEW_DIR --content-id ID --revision N [--network-test] [--population --population-creature FILE [--navigation-baker BIN] [--population-spacing METRES] [--population-access-path ID]]] [--export-quest-areas NEW_FILE --quests FILE --content-id ID --revision N]\n\nCommands use the same transaction/undo engine as the viewport. Use --commands - to read bounded JSONL from stdin through EOF, with the same byte/line limits as a command file. Headless mode validates and prints the final revision without opening a window. Check-playtest is read-only: it builds the actual offline collision scene, checks the requested capsule spawn and prints JSON without opening a window. It cannot be combined with --output or --export. Output writes only after every command succeeds. Save-path changes the later editor save target without writing at startup."
                     );
                     std::process::exit(0);
                 }
@@ -250,7 +266,7 @@ impl Options {
             return Err("--network-test requires --export and excludes --output".into());
         }
         if result.check_scenery
-            && (result.scenery_library.is_none()
+            && ((result.scenery_library.is_none() && result.pack_cache.is_none())
                 || result.export.is_some()
                 || result.export_quest_areas.is_some()
                 || result.output.is_some()
@@ -259,6 +275,16 @@ impl Options {
             return Err(
                 "--check-scenery requires a library and excludes export/output/playtest".into(),
             );
+        }
+        if result.search_scenery.is_some()
+            && (result.scenery_library.is_none()
+                || result.export.is_some()
+                || result.export_quest_areas.is_some()
+                || result.output.is_some()
+                || result.check_scenery
+                || result.check_playtest)
+        {
+            return Err("--search-scenery requires a library and runs on its own".into());
         }
         if result.check_playtest
             && (result.output.is_some()

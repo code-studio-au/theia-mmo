@@ -174,10 +174,13 @@ def convert(source, output, four_weight_preview=False, combat_source=None, dodge
         if len(source_rigs) != 1:
             raise ValueError('Animation source must contain exactly one rig')
         animated = source_rigs[0]
-        expected = body_names | (socket_names if name in SWORD_CLIPS or name in DODGE_CLIPS else set())
-        if set(animated.data.bones.keys()) != expected:
-            raise ValueError('Animation skeleton names differ')
-        for prop in socket_names & set(animated.data.bones.keys()):
+        authored_props = {'Prop_L', 'Prop_R'}
+        source_bones = set(animated.data.bones.keys())
+        allowed = (body_names | authored_props,) if name in SWORD_CLIPS or name in DODGE_CLIPS else (
+            body_names, body_names | authored_props)
+        if source_bones not in allowed:
+            raise ValueError(f'Animation skeleton names differ in {name}')
+        for prop in authored_props & source_bones:
             bone = animated.data.bones[prop]
             if bone.children or bone.parent is None or bone.parent.name != prop.replace('Prop_', 'Hand_'):
                 raise ValueError('Unexpected sword prop parentage')
@@ -240,7 +243,8 @@ def convert(source, output, four_weight_preview=False, combat_source=None, dodge
         if skin_error > .005 and not four_weight_preview:
             raise ValueError(f'Standard four-influence skin error exceeds 5mm in {name}: {skin_error}')
         report[name] = {'retained_prop_sockets': sorted(socket_names),
-                        'socket_pose_source': 'authored animation' if name in SWORD_CLIPS or name in DODGE_CLIPS else 'hand-relative reference bind',
+                        'socket_pose_source': ('authored animation' if socket_names and socket_names <= source_bones
+                                               else 'hand-relative reference bind'),
                         'frames': [first, last], 'fps': 30, 'source_bind_matrix_difference': rest_error,
                         'maximum_world_pose_matrix_error': maximum_error, 'root_horizontal_span_metres': root_xz_span,
                         'maximum_four_influence_skin_error_metres': skin_error}

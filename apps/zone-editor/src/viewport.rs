@@ -697,6 +697,7 @@ pub(super) fn report(
         TabControls,
         crate::export_dialog::Report,
         crate::asset_preview::Report,
+        crate::pack_browser::Report,
         crate::quest_inspector::Report,
         crate::npc_panel::Report,
         crate::spawn_groups::Report,
@@ -732,6 +733,7 @@ pub(super) fn report(
         tab_controls,
         export_dialog,
         asset_preview,
+        pack_browser,
         quests,
         npc_panel,
         spawn_groups,
@@ -896,6 +898,7 @@ pub(super) fn report(
             "centre":(t.affine().translation*factor).to_array(),"size":(node.size()*factor).to_array()}))
     }).collect::<Vec<_>>());
     value["asset_preview"] = asset_preview.snapshot();
+    value["pack_browser"] = pack_browser.snapshot();
     value["attribute_summary"] = serde_json::json!(controls.iter().filter_map(|((_,_,_,_,_,_,_,_,field,_,_,text),_,_,_,node,t,..)| {
         let field = field?; let text = text?;
         if node.size().min_element() <= 0. { return None; }
