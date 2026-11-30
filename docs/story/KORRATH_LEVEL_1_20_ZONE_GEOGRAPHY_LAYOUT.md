@@ -4,9 +4,9 @@
 
 ## Authoritative boundary constraint (2026-12-01)
 - **Do not redefine, redraw, resize or move any existing Covenant zone boundary.** The Covenant zone map is the source of truth for zone extents and adjacency.
-- K1/K2/K3 are narrative labels pending explicit mapping to the established map's region IDs. Do not assume that the three narrative chapters correspond one-to-one with three new map polygons.
+- K1, K2 and K3 are **already defined geographical zones on the authoritative Covenant map**, as confirmed by the project owner on 2026-12-01. The three narrative chapters correspond to these existing zones. Never create replacement polygons.
 - Place hubs, roads, NPCs and quest locations **inside the existing mapped regions** after confirming their IDs and terrain data; conceptual compass directions and diagrams below are not authoritative.
-- The repository's `content/zones/covenant/README.md` confirms a shared seven-zone Covenant heightfield and retained region boundaries; it does not, by itself, identify the Korrath chapter-to-zone mapping. Resolve that against the actual map asset before assigning coordinates.
+- The repository's `content/zones/covenant/README.md` confirms a shared seven-zone Covenant heightfield and retained region boundaries. Use the existing K1/K2/K3 polygons on the Covenant map; read their actual geometry before assigning coordinates.
 
 ## Spatial design principles
 - All zones occupy a continuous, traversable terrain. Use ridges, rivers, ravines and engineered gates to guide progression; avoid invisible walls.
@@ -142,7 +142,7 @@ Ceremonial hall adjoins the council; civilian reformers and ordinary commerce re
 | K3 sanctuary | Final complex | Sect leader | Ritual defenders, hazards | K3-07 |
 
 ## Zone-editor handoff checklist
-1. Read the existing Covenant zone map's exact boundaries and region IDs; map Korrath story chapters onto those regions without changing boundaries.
+1. Read the existing Covenant zone map's K1/K2/K3 boundaries and region IDs; use them unchanged for all Korrath placements.
 2. Mark traversable road spline and natural barrier lines on actual heightmap.
 3. Sketch settlement footprints, vistas and combat-safe civilian zones.
 4. Define named location IDs, NPC anchors, patrol loops and encounter bounds.
