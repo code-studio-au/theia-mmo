@@ -79,6 +79,4 @@ def selected_parts(values):
             result.append(f'Chr_{base[i-8]}_{("Male", "Female")[body]}_{(1,3)[outfit]:02}')
         elif field['parts'][body][value]:
             result.append(field['parts'][body][value])
-    if face < 23 and 1 <= cover <= 11:
-        result.append('Chr_Hair_01')
     return result

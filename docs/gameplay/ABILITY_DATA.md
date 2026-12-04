@@ -1,5 +1,10 @@
 # First ability-data contract
 
+When expanding spell visuals, revisit the Fantasy Sorcerer 01 accessory
+reserved during the [Sidekick wardrobe pass](../client/CHARACTER_CUSTOMISATION.md#sidekick-faction-and-race-customiser).
+The original skinned meshes are in
+`build/sidekick-customiser/art/reserved-spells/fantasy-sorcerer-01/`.
+
 Current continuation, 2026-10-28: the catalog is now consumed by the optional
 server-owned/native [ability slice](COMBAT_AUTHORITY.md), qualified by 272 workspace
 tests and actual impaired two-client Linux GPU checks. The dated data-only

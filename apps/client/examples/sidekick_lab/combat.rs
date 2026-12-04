@@ -188,6 +188,7 @@ pub struct AnimationAssets<'w> {
 pub struct SceneTree<'w, 's> {
     names: Query<'w, 's, &'static Name>,
     children: Query<'w, 's, &'static Children>,
+    sources: Query<'w, 's, (), With<ModularAnimationSource>>,
 }
 
 pub fn update(
@@ -261,6 +262,12 @@ pub fn update(
         combat.graph = Some((assets.graphs.add(graph), nodes));
     }
     if combat.entity.is_none() {
+        let root = tree
+            .children
+            .get(root)
+            .ok()
+            .and_then(|children| children.iter().find(|&child| tree.sources.contains(child)))
+            .unwrap_or(root);
         let Some(entity) = tree
             .children
             .iter_descendants(root)
@@ -410,6 +417,49 @@ pub fn update(
         |preview| preview.active.node,
     );
     combat.time = player.animation(node).map_or(0., |a| a.seek_time());
+}
+
+pub fn copy_modular_pose(
+    stage: Res<Stage>,
+    config: Res<Config>,
+    tree: SceneTree,
+    mut transforms: Query<&mut Transform>,
+) {
+    if !stage.ready {
+        return;
+    }
+    let Some(children) = stage.active.and_then(|root| tree.children.get(root).ok()) else {
+        return;
+    };
+    let Some(source) = children.iter().find(|&child| tree.sources.contains(child)) else {
+        return;
+    };
+    let pose: BTreeMap<_, _> = tree
+        .children
+        .iter_descendants(source)
+        .filter_map(|entity| {
+            let name = tree.names.get(entity).ok()?.as_str();
+            // Waist pieces keep their authored joint orientations under the hip mounts.
+            if config.customiser
+                && ["ahpf_dyn_", "ahpl_dyn_", "ahpr_dyn_"]
+                    .iter()
+                    .any(|prefix| name.starts_with(prefix))
+            {
+                return None;
+            }
+            Some((name, *transforms.get(entity).ok()?))
+        })
+        .collect();
+    for destination in children.iter().filter(|&child| child != source) {
+        for entity in tree.children.iter_descendants(destination) {
+            if let Ok(name) = tree.names.get(entity)
+                && let Some(transform) = pose.get(name.as_str())
+                && let Ok(mut destination) = transforms.get_mut(entity)
+            {
+                destination.set_if_neq(*transform);
+            }
+        }
+    }
 }
 
 pub fn preserve_preview_position(

@@ -344,7 +344,7 @@ pub(crate) enum Panel {
     Connection,
 }
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub(crate) struct Skin {
     pub(crate) wolf: Handle<Image>,
     sword: ImageNode,
@@ -520,9 +520,7 @@ pub(crate) fn register(app: &mut App, directory: PathBuf) {
         AssetSourceBuilder::new(move || Box::new(FileAssetReader::new(directory.clone()))),
     );
 }
-pub(crate) fn load(app: &mut App) {
-    crate::ui_theme::install(app);
-    kit::install(app);
+fn embedded_fonts(app: &mut App) -> (Handle<Font>, Handle<Font>, Handle<Font>) {
     let title_font = app
         .world_mut()
         .resource_mut::<Assets<Font>>()
@@ -541,6 +539,24 @@ pub(crate) fn load(app: &mut App) {
         .add(Font::from_bytes(
             include_bytes!("../../../content/ui/fonts/LiberationSans-Bold.ttf").to_vec(),
         ));
+    (title_font, body_font, bold_font)
+}
+
+pub(crate) fn load_typefaces(app: &mut App) {
+    let (title_font, body_font, bold_font) = embedded_fonts(app);
+    app.insert_resource(Skin {
+        title_font,
+        body_font,
+        bold_font,
+        ..default()
+    })
+    .add_systems(PostUpdate, style_text.before(bevy::ui::UiSystems::Content));
+}
+
+pub(crate) fn load(app: &mut App) {
+    crate::ui_theme::install(app);
+    kit::install(app);
+    let (title_font, body_font, bold_font) = embedded_fonts(app);
     let mut images = app.world_mut().resource_mut::<Assets<Image>>();
     let mut image = |bytes: &[u8]| images.add(crate::ui_theme::sprites::decode(bytes));
     let wolf = image(include_bytes!("../../../content/ui/hud/wolf-portrait.png"));

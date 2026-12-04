@@ -10,6 +10,7 @@ from zipfile import ZipFile
 from prepare_sidekick_lab import digest, glb_document, paint_palette
 
 PRESET = 'SIDEKICK_Fantasy_Knights/FantasyKnights_01'
+HALFLING_PRESET = 'THEIA_Dominion/Halfling'
 LOCOMOTION = {
     'Idle': 'A_MOD_BL_Idle_Standing_Masc',
     'Walk': 'A_MOD_BL_Walk_FwdStrafeF_Masc',
@@ -87,7 +88,8 @@ def fbx_from_zip(archive, stem, directory, prefix):
 
 
 def prepare(root, locomotion, sword_archive, source_cache, game_output=None,
-            preview_output=None, bow_archive=None):
+            preview_output=None, bow_archive=None, dwarf_preview=False, dwarf_height_cut=0.,
+            halfling_preview=False, orc_preview=False):
     import bpy
     import numpy as np
     from mathutils import Matrix
@@ -115,6 +117,43 @@ def prepare(root, locomotion, sword_archive, source_cache, game_output=None,
         sword_clips['Recover A'] = 'A_MOD_SWD_Attack_LightCombo01A_ReturnToIdle_Neut'
     catalogue = json.loads((root / 'catalogue.json').read_text())
     preset = next(p for p in catalogue['presets'] if p['id'] == PRESET)
+    shaped_preview = dwarf_preview or halfling_preview or orc_preview
+    if shaped_preview:
+        from sidekick_dwarf import DEPTH, WIDTH, ground_feet, height_profile, reshape, retarget_translation
+
+        height_cut = .134 if halfling_preview else dwarf_height_cut
+        if orc_preview:
+            import sidekick_orc
+
+            height, width, depth = sidekick_orc.HEIGHT, sidekick_orc.WIDTH, sidekick_orc.DEPTH
+            preset = sidekick_orc.source_preset(catalogue)
+        else:
+            height, width, depth = height_profile(height_cut), WIDTH, DEPTH
+            human = next(p for p in catalogue['presets'] if p['id'] == 'SIDEKICK_Starter/HumanSpecies_03')
+            preset = dict(preset, parts=preset['parts'].copy())
+            # Expose the face and keep the shoulder silhouette visible during review.
+            for slot in ('22', '24', '29', '30'):
+                preset['parts'].pop(slot)
+            for slot in ('2', '9'):
+                preset['parts'][slot] = human['parts'][slot]
+            if halfling_preview:
+                preset.update(name='Dominion Halfling', species='Halfling', body=[0., 0., -1.])
+            else:
+                preset.update(name='Dwarf Prototype', species='Dwarf', body=[0., .45, .35])
+        if halfling_preview or orc_preview:
+            preset_id = sidekick_orc.PRESET if orc_preview else HALFLING_PRESET
+            pack_name = 'Orc' if orc_preview else 'Dominion'
+            pack_index = len(catalogue['packs'])
+            preset.update(id=preset_id, pack=pack_index)
+            catalogue['packs'].append(dict(name=pack_name, presets=[preset_id]))
+            catalogue['presets'].append(preset)
+            catalogue['combat_preset'] = preset_id
+            catalogue['fingerprint'] += '-orc' if orc_preview else '-dominion-halfling'
+            for part_id in preset['parts'].values():
+                catalogue['parts'][part_id]['packs'].append(pack_index)
+        else:
+            original_preset = next(p for p in catalogue['presets'] if p['id'] == PRESET)
+            original_preset.update(preset)
     jobs = {j['id']: j for j in json.loads((root / 'conversion-jobs.json').read_text())}
     resolved = {}
     if source_cache is not None:
@@ -129,9 +168,12 @@ def prepare(root, locomotion, sword_archive, source_cache, game_output=None,
     bind_error = 0.
     palette = bpy.data.materials.new('Sidekick palette')
     palette.diffuse_color = (1, 1, 1, 1)
-    body_morphs = dict(masculineFeminine=preset['body'][0], defaultBuff=preset['body'][1],
+    muscle = np.interp(preset['body'][1], (0., .5, 1.),
+                       (0., preset.get('muscle_midpoint', .5), preset.get('muscle_maximum', 1.)))
+    body_morphs = dict(masculineFeminine=preset['body'][0], defaultBuff=muscle,
                        defaultSkinny=max(-preset['body'][2], 0), defaultHeavy=max(preset['body'][2], 0))
-    for part_id in preset['parts'].values():
+    meshes_by_slot = []
+    for slot, part_id in preset['parts'].items():
         job = jobs[part_id]
         path = resolved.get(job['sha256'], Path(job['source']))
         if digest(path) != job['sha256']:
@@ -169,38 +211,52 @@ def prepare(root, locomotion, sword_archive, source_cache, game_output=None,
             mesh.data.materials.clear()
             mesh.data.materials.append(palette)
             meshes.append(mesh)
-            # Measure reduction under the preset's actual body morphs.
-            keys = mesh.data.shape_keys
-            if keys:
-                for key in list(keys.key_blocks)[1:]:
-                    key.value = body_morphs.get(key.name, 0.)
-            vertices = []
-            for v in mesh.data.vertices:
-                groups = sorted(((g.weight, mesh.vertex_groups[g.group].name)
-                                 for g in v.groups if g.weight > 1e-8), reverse=True)
-                if len(groups) <= 4:
-                    continue
-                point = v.co.copy()
-                if keys:
-                    for key in list(keys.key_blocks)[1:]:
-                        if key.value:
-                            point += key.value * (key.data[v.index].co - keys.reference_key.data[v.index].co)
-                vertices.append((groups, tuple(world @ point) + (1.,)))
-            if keys:
-                for key in list(keys.key_blocks)[1:]:
-                    key.value = 0.
-            if vertices:
-                names = sorted({name for groups, _ in vertices for _, name in groups})
-                index = {name: i for i, name in enumerate(names)}
-                difference = np.zeros((len(vertices), len(names)))
-                for i, (groups, _) in enumerate(vertices):
-                    total = sum(w for w, _ in groups)
-                    top = sum(w for w, _ in groups[:4])
-                    for j, (weight, name) in enumerate(groups):
-                        difference[i, index[name]] = weight / total - (weight / top if j < 4 else 0.)
-                samples.append((mesh.name, names, difference, np.array([p for _, p in vertices])))
+            if orc_preview:
+                meshes_by_slot.append((slot, mesh))
         if part_rig != rig:
             bpy.data.objects.remove(part_rig, do_unlink=True)
+
+    original_bind = reshape(bpy, rig, meshes, height, width, depth) if shaped_preview else None
+    if orc_preview:
+        sidekick_orc.add_leg_muscle(rig, meshes_by_slot)
+        sidekick_orc.add_elbow_muscle(rig, meshes_by_slot, muscle, preset['muscle_maximum'])
+        sidekick_orc.add_wrist_fit(rig, meshes_by_slot, preset['muscle_maximum'])
+        sidekick_orc.fit_elbow_join(rig, meshes_by_slot)
+    if shaped_preview:
+        pelvis = rig.data.bones['pelvis']
+        pelvis_joints = [b.name for b in [pelvis, *pelvis.children_recursive]]
+    # Measure reduction on the final rig under the preset's actual body morphs.
+    for mesh in meshes:
+        world = mesh.matrix_world
+        keys = mesh.data.shape_keys
+        if keys:
+            for key in list(keys.key_blocks)[1:]:
+                key.value = body_morphs.get(key.name, 0.)
+        vertices = []
+        for v in mesh.data.vertices:
+            groups = sorted(((g.weight, mesh.vertex_groups[g.group].name)
+                             for g in v.groups if g.weight > 1e-8), reverse=True)
+            if len(groups) <= 4:
+                continue
+            point = v.co.copy()
+            if keys:
+                for key in list(keys.key_blocks)[1:]:
+                    if key.value:
+                        point += key.value * (key.data[v.index].co - keys.reference_key.data[v.index].co)
+            vertices.append((groups, tuple(world @ point) + (1.,)))
+        if keys:
+            for key in list(keys.key_blocks)[1:]:
+                key.value = 0.
+        if vertices:
+            names = sorted({name for groups, _ in vertices for _, name in groups})
+            index = {name: i for i, name in enumerate(names)}
+            difference = np.zeros((len(vertices), len(names)))
+            for i, (groups, _) in enumerate(vertices):
+                total = sum(w for w, _ in groups)
+                top = sum(w for w, _ in groups[:4])
+                for j, (weight, name) in enumerate(groups):
+                    difference[i, index[name]] = weight / total - (weight / top if j < 4 else 0.)
+            samples.append((mesh.name, names, difference, np.array([p for _, p in vertices])))
 
     inverse_bind = {b.name: (rig.matrix_world @ b.matrix_local).inverted() for b in rig.data.bones}
     rig.animation_data_create()
@@ -284,6 +340,7 @@ def prepare(root, locomotion, sword_archive, source_cache, game_output=None,
             for frame in range(first, last + 1):
                 scene.frame_set(frame)
                 desired = {}
+                authored = {}
                 for b in rig.data.bones:
                     parent = b.parent
                     source_pose = source.pose.bones.get(b.name)
@@ -291,10 +348,22 @@ def prepare(root, locomotion, sword_archive, source_cache, game_output=None,
                         # Animation-only FBXs import with a posed rest rig. Copy the
                         # evaluated authored transforms, not deltas from that rest pose.
                         desired[b.name] = conversion @ source_pose.matrix
+                        if original_bind is not None:
+                            authored[b.name] = desired[b.name].copy()
+                            if parent is not None:
+                                desired[b.name].translation += retarget_translation(
+                                    b, parent, authored[parent.name], original_bind, desired[parent.name])
                     elif parent is not None:
                         desired[b.name] = desired[parent.name] @ parent.matrix_local.inverted() @ b.matrix_local
+                        if original_bind is not None:
+                            authored[b.name] = (authored[parent.name]
+                                @ original_bind[parent.name].inverted() @ original_bind[b.name])
                     else:
                         raise ValueError(f'Missing animation root in {name}')
+                if original_bind is not None:
+                    ground_feet(rig, authored, desired, pelvis_joints, height)
+                for b in rig.data.bones:
+                    parent = b.parent
                     kwargs = {} if parent is None else dict(parent_matrix=desired[parent.name],
                                                               parent_matrix_local=parent.matrix_local)
                     pose = rig.pose.bones[b.name]
@@ -382,12 +451,22 @@ def prepare(root, locomotion, sword_archive, source_cache, game_output=None,
             raise ValueError('SwordAttack frame count differs from the inspected swing and recovery')
         if clips['SwordCombo']['frames'] != 93:
             raise ValueError('SwordCombo frame count differs from the inspected source sequence')
-    report = dict(schema=1, preset=PRESET, parts=len(meshes), joints=len(rig.data.bones),
+    report = dict(schema=1, preset=preset['id'], parts=len(meshes), joints=len(rig.data.bones),
                   catalogue=catalogue['fingerprint'], max_part_bind_matrix_error=bind_error,
                   revised_vertices=sum(len(points) for _, _, _, points in samples), clips=clips,
                   locomotion_zip_sha256=digest(locomotion), sword_zip_sha256=digest(sword_archive),
                   sources=source_details, glb_sha256=digest(pending))
     pending.replace(output / ('character.glb' if game_output else 'fantasy-knight-combat.glb'))
+    if shaped_preview:
+        if orc_preview:
+            report['profile'] = 'orc'
+            catalogue['animation_height_profile'] = height
+        else:
+            report['profile'] = 'dominion-halfling' if halfling_preview else 'dwarf'
+            report['height_cut_metres'] = height_cut
+            catalogue['dwarf_height_cut_metres'] = height_cut
+        (output / 'parts').symlink_to(root / 'parts', target_is_directory=True)
+        (output / 'catalogue.json').write_text(json.dumps(catalogue, indent=2) + '\n')
     (output / ('sidekick-knight.json' if game_output else 'fantasy-knight-combat.json')).write_text(
         json.dumps(report, indent=2) + '\n')
 
@@ -402,8 +481,20 @@ if __name__ == '__main__':
     parser.add_argument('--game-output', type=Path, help='Prepare a separate --player-assets directory for Theia')
     parser.add_argument('--preview-output', type=Path, help='Write the lab GLB to another directory')
     parser.add_argument('--bow', type=Path, help='Include the Sidekick sword and bow character clip libraries in the lab')
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument('--dwarf-preview', action='store_true', help='Build the dwarf silhouette in a new lab directory')
+    profiles.add_argument('--halfling-preview', action='store_true', help='Build the Dominion Halfling in a new lab directory')
+    profiles.add_argument('--orc-preview', action='store_true', help='Build the Orc in a new lab directory')
+    parser.add_argument('--dwarf-height-cut', type=float, default=0.,
+                        help='Reduce the dwarf leg and torso height by this many metres')
     args = parser.parse_args()
     if args.game_output and (args.preview_output or args.bow):
         parser.error('--preview-output and --bow are for the separate lab')
+    if (args.dwarf_preview or args.halfling_preview or args.orc_preview) and (
+            not args.preview_output or args.preview_output.exists() or args.bow):
+        parser.error('Character profile previews require a new --preview-output directory and the core demo clips')
+    if args.dwarf_height_cut and not args.dwarf_preview:
+        parser.error('--dwarf-height-cut requires --dwarf-preview')
     prepare(args.assets.resolve(), args.locomotion, args.sword, args.source_cache,
-            args.game_output, args.preview_output, args.bow)
+            args.game_output, args.preview_output, args.bow, args.dwarf_preview, args.dwarf_height_cut,
+            args.halfling_preview, args.orc_preview)

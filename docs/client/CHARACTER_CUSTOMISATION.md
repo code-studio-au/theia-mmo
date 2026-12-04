@@ -1,5 +1,219 @@
 # Character customisation reference pass
 
+## Sidekick faction and race customiser
+
+The P2-08/P2-09/P2-14/P3-03 customiser runs as an offline mode of the native
+client. It uses the game’s navy-and-gold frame art, typefaces, courtyard,
+buttons and palette controls. The faction tabs use the crests from the
+Theia website. Choose Covenant for Human, Dwarf, Aelari, and Korrath, or
+Dominion for Orc, Halfling, Vaelari, and Vorrath. Each race has
+its own draft and live idle preview. Aelari and Vaelari reuse the Elf rig.
+Korrath and Vorrath reuse the Goblin Fighters rig. The Orc starts in the
+fitted plate outfit with the longer jaw, and the Halfling starts at the
+1.25 m profile.
+The backdrop follows the selected faction. Covenant shows its coastal
+capital and Dominion shows its terraced highland capital.
+Both display at their original brightness, with the character preview
+directly over the painted foreground.
+The full-body camera uses the same framing and zoom across race changes so
+their relative heights are visible. The camera stays level while rotating
+horizontally and zooming. Face close-up centres on each race's
+head and restores the previous full-body framing when closed.
+The current preview stays visible while a replacement loads. The replacement
+appears once its idle animation has moved the arms out of the bind pose.
+The Linux X11 viewer reproduced the flash before the fix. An equivalent
+Mesa llvmpipe Vulkan run captured 1,531 frames across 27 race and faction
+switches with no bind-pose flash.
+
+In the Player customiser, each race uses its assigned body base and wrap.
+Heads, teeth and tongues match the saved default looks. Eyes, noses, brows,
+ears and other separate features are grouped in the Face tab.
+Muscle and Skinny / Heavy use the values captured from the approved saved
+looks, including when loading older saves, resetting a look or opening a
+race for the first time. The Body section sits above Appearance in the left
+panel. Male and Female stay visible while browsing parts. Skin colour
+returns the palette to skin tones. Editor mode also shows the body blend
+sliders and provides a Skin / wrap button for the body-wrap picker. The
+category panel keeps slot buttons above a scrollable list of part thumbnails.
+Each slot numbers its choices Outfit 1, Outfit 2, and so on.
+Each thumbnail renders the actual fitted mesh as it scrolls into view, using
+the current body shape and colours. Select a tile to equip that part.
+In Player mode, **Reset Part** restores the selected slot to the race's default
+while keeping its colours. Older Player looks fill missing core body parts
+from the race preset. The Editor offers **Remove selected part**.
+Changing the primary Skin 01 colour also updates both ears and the nose.
+Those parts keep their separate controls for individual edits.
+Player skin, ear and nose colours use eight light-to-dark swatches per race,
+including its approved saved skin tone. Reset colour restores that tone for
+Skin 01, ears and nose. Existing saved colours load as entered. RGB sliders
+are available in Editor mode. Player hair, brows and facial hair use natural
+tones. Eyes use muted iris colours and neutral highlights. Armour and clothing
+use muted dyes, with a separate palette for metal.
+Selecting a torso prefers a clothing colour when the part has one.
+Male and Female set the body blend to 0 and 1. Older saved looks with an
+intermediate blend load with the nearest option, with 0.5 loading as Female.
+The Editor browser uses native Sidekick parts and the fitted POLYGON capes
+03–15. Editor looks keep those capes and their dyes. Other imported accessories
+are cleared, and imported body pieces are replaced with the corresponding
+race preset pieces.
+The source catalogue supplies one base head for Orc, Korrath, and Vorrath.
+Their separate ears, brows, hair and other features remain editable.
+
+From the checkout, prepare the owned assets and run the development client:
+
+```sh
+build/blender-tools/bin/python tools/prepare_sidekick_customiser.py \
+  --output build/sidekick-customiser/art
+target/release/theia-client --sidekick-customiser
+target/release/theia-client --sidekick-editor
+```
+
+The Editor uses the same preview and race catalogue for authoring NPC looks,
+with editable heads, teeth, tongues, body wraps, body blends and facial
+expressions. It saves to
+`build/sidekick-customiser/editor-look.json` by default. The Player customiser
+continues to use `build/sidekick-customiser/look.json`. Both entry points run
+offline. Integration with the game's Create Character flow is pending.
+
+Preparation reads the prepared Sidekick Lab bundles under `build/sidekick-lab`.
+Pass `--previous-catalogue <path>` to migrate saves from the catalogue being replaced.
+The approved POLYGON Cape 03–15 bundle lives under
+`build/sidekick-customiser/approved-capes`. Use `--cape-source <directory>` to
+load the fitted capes from another prepared bundle.
+It reuses the Human and Elf rigs, Dwarf and Halfling fits, and the fitted Orc
+head and armour. The catalogue verifies slot and race membership before
+applying a saved look. On launch, the customiser opens in Standard view and
+applies the saved race's colours, hair, face and body settings to that preview.
+Player edits are kept for the current session. The Editor has **Reset look**,
+**Load look** and **Save look**. **Load look** restores the saved set and shows
+the selected race's saved look in the current view. **Save look** writes the
+current and edited race drafts to the local wardrobe file and fills missing
+races with their source looks.
+**View with armour** shows each race's saved or current outfit. **Standard**
+previews its base body and underwear while keeping its face, hair, colours
+and body shape. Race changes keep the selected view. Saving in Standard
+still saves the complete outfit, and opening a gear category returns to the
+armoured view. Existing Elf and Troll saves retain
+their looks as Aelari and Korrath and seed any missing Vaelari and Vorrath
+drafts.
+Account admission continues to use the existing appearance catalogue.
+
+The Armour and Standard views were checked on all eight saved looks,
+including a save while Standard was selected, on Linux X11 with Mesa
+llvmpipe Vulkan. The armoured front and side lineups share the same
+camera distance and framing across both factions. Evidence is in
+`build/sidekick-customiser/standard-view-verification/` and
+`build/sidekick-customiser/armoured-race-shots/`.
+
+The initial asset check verified 20,512 race-specific choices. The initial native check
+edited hair, torso, Muscle and colour for every race, confirmed live idle,
+filtered the option list, and round-tripped all six drafts. It also verified
+that loading a part fitted to another race leaves the current look intact.
+Evidence is under `build/sidekick-customiser/native-qualified/` on Linux X11
+with Mesa llvmpipe Vulkan. Each outfit combination still has its own fit.
+
+The fantasy accessory selection applies to the Back, Front Belt, Back Belt,
+Left Hip and Right Hip slots across all eight races. The five accessory slots exclude Modern Police,
+Sci-Fi Civilian, Sci-Fi Soldier, Troll Fighter 01, 02, and 10, and Viking
+Warrior 01 and 10. Left Hip and Right Hip also exclude Viking Warrior 04
+and Apocalypse Outlaws 04.
+Editor mode provides the Headwear and Accessories sections. Player mode
+omits both buttons and clears equipped head coverings, face attachments, and
+all five accessory slots when opening or resetting a look.
+Each component picker shows one entry per base variant and side. The
+customiser prefers the Starter-pack copy when available. Existing saved looks
+keep their equipped copy, and the corresponding tile stays selected.
+The Hair slot excludes Sci-Fi Civilian 01 and 02. The Facial Hair slot
+excludes Sci-Fi Civilian 01 and Sci-Fi Soldier 02 and 04.
+The Player nose picker excludes Apocalypse Outlaw 01, 02, 04 and 06–10,
+Pirate Captain 01, 02 and 05–09, and Sci-Fi Soldier 01–05 and 07–09.
+Saved Player looks using those noses load the race's default nose. For
+Human, Dwarf and Halfling, that is the nose from the approved saved look.
+Saved looks load with retired parts removed and the other edits retained.
+The eyebrow slots exclude Sci-Fi Soldier
+02, 03, 05, and 09. Saved looks using these pieces fill missing eyebrows
+with the race preset's native defaults.
+Both Player ear pickers exclude Apocalypse Outlaw 03.
+The ear slots retain only variant 06 from the Sci-Fi Soldier ears.
+Saved looks fill missing ears with native defaults when a retired selection
+is loaded.
+
+The Outfit section's Torso and Hips slots exclude Apocalypse Outlaws 02,
+03, and 05–10, Apocalypse Survivors 01–03, 05, and 06, Modern Civilians
+06–09, 13, and 15–18, and all Modern Police variants.
+The Torso slot also excludes Apocalypse Survivors 04, Modern Thug 01,
+and every Sci-Fi Civilian and Sci-Fi Soldier variant.
+Player mode excludes Modern Thug 09, Sci-Fi Civilian 02 and 09, and
+Sci-Fi Soldier 01–04, 06, 09 and 10 from both leg slots. Both foot slots
+exclude all Sci-Fi Soldier, Modern Police and Modern Thug variants, plus Modern
+Civilian 01–03, 06, 08, 09 and 11–14. Both knee slots exclude all Sci-Fi
+Civilian and Sci-Fi Soldier variants. Saved looks replace excluded parts
+with the race preset's pieces.
+Both Player shoulder slots exclude Apocalypse Outlaw 04 and 05, Elven
+Warrior 03, Fantasy Sorcerer 01 and 04, Modern Civilian 01 and 02,
+Modern Police 02, all Pirate Captain variants, Sci-Fi Civilian 01, 03
+and 10, Sci-Fi Soldier 03–07, and Viking Warrior 03. Saved looks with
+these shoulders restore the race preset's selection for that slot.
+
+In the customiser's idle preview, front-belt and side-hip pieces keep their
+authored joint poses while following the animated hip mounts. This preserves
+the hanging orientation of pieces whose joints differ from the idle rig.
+Viking Warrior 02 Front Belt uses corrected model-space geometry.
+The reported Human hip pieces and Elf front belt were checked in the
+Linux X11 viewer with Mesa llvmpipe Vulkan.
+
+The Orc's left and right shoulder attachments now follow the upper arm's body
+shapes around the mount. The asset preparation step fills missing Muscle,
+Heavy, Skinny and body-type shapes, with bounded stretch for long ornaments.
+Saved looks use the same attachment IDs and the meshes keep their skin weights.
+When Elven Warrior 03 is equipped over Viking Warrior 03 on the same side,
+the upper arm uses its original skin geometry and the Elven piece provides
+the visible shoulder armour. The full Viking pauldron returns when that
+Elven attachment is removed or replaced.
+The Orc idle fit was checked from the front, side and rear on Linux X11 with
+Mesa llvmpipe Vulkan, including Elven Warrior 03 at full Muscle with both
+Heavy and Skinny.
+
+The Halfling's shoulder joints sit 41 mm farther inward than the original
+rig, with 34 mm taken out of each forearm. The default idle also tucks the
+upper arms inward by 3.5°. The meshes, shape keys and skin bindings follow
+the adjusted rig. The body height and hand grip offsets are preserved.
+Front and side views were checked at the Skinny endpoint in Standard and
+with the saved outfit on Linux X11 with Mesa llvmpipe Vulkan.
+The thighs and calves are up to 14% slimmer. At the hips, width is reduced
+by up to 10% and depth by 8%. The clothing fit tapers into the waist and
+ankles, and hip accessories follow their shifted mounts. Leg length and foot
+size are preserved.
+Both Halfling body options have fuller upper arms and forearms, with extra
+volume below the armpit and a gradual taper through the elbow to the wrist.
+The additional volume at Muscle 0 and maximum Skinny fades as Muscle or
+weight increases. Sleeves and guards follow the same shape. Matching base
+skin parts share shading normals at the shoulder, elbow and wrist joins.
+
+Cape 16 through Cape 20 use the authored mounts for Apocalypse Outlaws 04,
+Elven Warrior 02, Fantasy Knight 02 and 11, and Fantasy Sorcerer 04,
+respectively.
+Capes 03 through 15 reuse the POLYGON meshes fitted to the upper back and
+shoulders. All eight races offer the same 18 cape styles.
+
+Elven Warrior 01, Fantasy Villager 03, and Viking Warrior 03 hair use
+corrected model-space geometry on all six races. All fitted assets passed
+bind-pose validation. The three styles were also checked on the Human idle
+preview with Mesa llvmpipe Vulkan on Linux X11.
+The Fantasy Villager 03 and Viking Warrior 03 and 09 head coverings also use
+corrected model-space geometry, including the fitted Dwarf, Orc and Halfling
+versions. Troll Fighter 05 offers an additional helmet with the axe removed.
+The Viking Warrior 03 face attachment and Samurai Warrior 06 back attachment
+use corrected model-space geometry. The Viking Warrior 09 pack sits closer
+to the body and is scaled down for Dwarf and Halfling.
+
+The moved accessories have a zone-editor catalogue under
+`build/sidekick-customiser/art/asset-library/catalog.json`. It includes
+placeable static versions and links to the original skinned parts. The
+Fantasy Sorcerer 01 originals are retained under
+`build/sidekick-customiser/art/reserved-spells/fantasy-sorcerer-01/`
+for future spell work.
+
 ## Full modular catalogue — 28 November 2026
 
 P2-08/P2-09, P2-14 and P3-02/P3-03. The user requested every available part
@@ -37,9 +251,10 @@ the head and the entire covering inside the frame.
 Elbow thumbnails show the outside of the worn plate. Hip thumbnails use the
 attachment's worn position to show the outward-facing surface.
 Enclosed heads hide separate hair, eyebrows, beards, ears and head coverings.
-Base-hair hats use the pack's short base hair; face coverings hide beards and
-no-hair coverings hide hairstyles. Hidden selections remain saved and reappear
-when the covering is removed; their headings say "covered".
+Hats and hoods hide scalp hair, including the fallback hair that previously
+showed beneath hats. Face-only coverings hide beards and leave scalp hair visible.
+Hidden selections remain saved and reappear when the covering is removed.
+Their headings say "covered".
 
 Appearance JSON v3 retains the seven original fields and the 22 v2 part indices,
 then adds seven optional RGB colours. Null preserves that channel's original

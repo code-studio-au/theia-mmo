@@ -11,6 +11,7 @@ const ASSET_WEAPONS: [(&str, &str); 3] = [
 
 #[derive(Clone, Copy, Debug)]
 pub enum Group {
+    Clips,
     Sword,
     Bow,
     Longbow,
@@ -109,6 +110,7 @@ pub fn update(
             Input::Advance(_) => browser.group.unwrap_or(Group::Sword),
         };
         let names = match group {
+            Group::Clips => combat.named_nodes.keys().cloned().collect(),
             Group::Sword | Group::Bow => {
                 let prefix = if matches!(group, Group::Sword) {
                     "A_MOD_SWD_"
@@ -165,8 +167,11 @@ pub fn update(
         };
         let name = &names[index];
         let (body, weapon) = match group {
-            Group::Sword => (name.clone(), None),
-            Group::Bow => (name.clone(), Some(("polygon-bow.glb", None))),
+            Group::Clips | Group::Sword | Group::Bow => (
+                name.clone(),
+                name.starts_with("A_MOD_BOW_")
+                    .then_some(("polygon-bow.glb", None)),
+            ),
             Group::AssetPack => (
                 BOW_DOWN.into(),
                 Some((ASSET_WEAPONS[index].1, Some("Draw and release".into()))),

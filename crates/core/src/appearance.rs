@@ -345,10 +345,6 @@ impl Appearance {
                 result.push(name.clone());
             }
         }
-        // Base-hair hats are authored for the short base hairstyle.
-        if self.0[1] < 23 && (1..=11).contains(&self.0[18]) {
-            result.push("Chr_Hair_01".into());
-        }
         result
     }
 }
@@ -448,5 +444,25 @@ mod tests {
         assert_eq!(female.values()[7], 0);
         assert_eq!(female.values()[2], 38);
         assert_eq!(female.select(3, 1), female);
+    }
+    #[test]
+    fn hats_and_hoods_hide_all_hair_and_face_only_coverings_keep_it() {
+        for body in 0..=1 {
+            for hair in [0, 1, 38] {
+                let original = Appearance::default().select(0, body).select(2, hair);
+                for cover in 1..choice_count(body, 18) {
+                    let covered = original.select(18, cover);
+                    let face_only = (12..=15).contains(&cover);
+                    let parts = covered.parts();
+                    assert!(parts.iter().any(|p| p.starts_with("Chr_HeadCoverings_")));
+                    assert_eq!(
+                        parts.iter().any(|p| p.starts_with("Chr_Hair_")),
+                        face_only && hair != 0
+                    );
+                    assert_eq!(covered.values()[2], hair);
+                    assert_eq!(covered.select(18, 0).parts(), original.parts());
+                }
+            }
+        }
     }
 }

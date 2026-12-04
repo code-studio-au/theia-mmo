@@ -51,6 +51,9 @@ mod reference_smoke;
 mod runtime_materials;
 mod scene;
 mod shared_images;
+mod sidekick_customiser;
+#[path = "../examples/sidekick_lab.rs"]
+mod sidekick_lab;
 mod smoke;
 mod spell_feedback;
 mod status_effects;
@@ -84,6 +87,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     theia_network::simulation::population::configuration::validate_launch(&args)
         .map_err(|e| e.to_string())?;
     if !cfg!(feature = "public-client") {
+        if args.first().is_some_and(|a| a == "--sidekick-customiser") {
+            sidekick_lab::run(args.into_iter().skip(1), Some(sidekick_customiser::install));
+            return Ok(());
+        }
+        if args.first().is_some_and(|a| a == "--sidekick-editor") {
+            let defaults = [
+                "--save",
+                "build/sidekick-customiser/editor-look.json",
+                "--evidence",
+                "build/sidekick-customiser/editor-native",
+            ];
+            sidekick_lab::run(
+                defaults
+                    .into_iter()
+                    .map(String::from)
+                    .chain(args.into_iter().skip(1)),
+                Some(sidekick_customiser::install_editor),
+            );
+            return Ok(());
+        }
         if args.first().is_some_and(|a| a == "--preview-fantasy-ui") {
             return fantasy_ui::preview::run(&args);
         }
