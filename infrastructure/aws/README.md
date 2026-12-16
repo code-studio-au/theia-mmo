@@ -88,6 +88,42 @@ the game systemd unit, release deployment, Cognito and the wake/idle controller
 are separate steps. The game and account endpoints remain closed until remote
 admission and TLS have been qualified.
 
+## Prepare field patrols before deploying a realm
+
+For a schema 4 world with individual patrols, run the release server on the
+trusted build machine against a fresh copy of the server package. The command
+needs the same `world`, `population.json`, field homes, zone and navigation
+tiles as the authority. It opens no game ports and needs no database.
+
+```sh
+cargo build --release --locked -p theia-server
+strip --strip-all --remove-section=.debug_gdb_scripts --remove-section=.comment \
+  -o "$PACKAGE/theia-server" target/release/theia-server
+"$PACKAGE/theia-server" --prepare-field-routes "$PACKAGE"
+sha256sum "$PACKAGE/theia-server" "$PACKAGE/field-routes.bin"
+```
+
+The command verifies the terrain, collision, homes and every excursion,
+creates `field-routes.bin` beside `population.json` and prints
+`THEIA_FIELD_ROUTES_SHA256`. Record the printed value independently in the
+deployment configuration. Install the file read-only for the game service.
+Use a systemd service drop-in with `Environment=THEIA_FIELD_ROUTES_SHA256=<digest>`
+from the trusted build. Never take this pin from the incoming map or a client.
+
+On boot the server checks navigation, placement, spacing and the full
+population identity. For roaming groups it uses the successful access point
+from the offline run, checks access and placement again and verifies each
+restored excursion against the camp boundary and home radius. Fixed patrol
+paths, primary spawn and escort preparation still run on the server. A bad
+pin, changed input or inconsistent route aborts startup before admission.
+Without the environment variable the server computes all routes itself.
+Regenerate the file and pin on each release. Roll back the pin with its
+matching server package.
+
+Before switching the active release, check the reported world identity against
+the exported client and time startup with low CPU credits. Allow for instance
+boot time within the launcher's 300-second wake window.
+
 ## Validate the template
 
 With Node 26:

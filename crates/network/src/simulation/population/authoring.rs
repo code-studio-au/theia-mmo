@@ -170,7 +170,22 @@ pub fn prepare(
 ) -> Result<(spawn_preparation::Prepared, Binding)> {
     let group = group(zone, id)?;
     let checks = spawn_preparation::Checks::new(store, navigation)?;
-    prepare_group(zone, group, definition, &checks, spacing, access)
+    prepare_group(
+        zone,
+        group,
+        definition,
+        &checks,
+        spacing,
+        Access::From(access),
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Access {
+    From([f64; 3]),
+    /// Exact successful local anchor from a pinned supplemental patrol cache.
+    /// Only the excursions are restored after normal spawn validation.
+    Pinned([f64; 3]),
 }
 
 pub(super) struct GroupRequest<'a> {
@@ -178,7 +193,7 @@ pub(super) struct GroupRequest<'a> {
     pub definition: Definition,
     /// Earlier schemas have one mandatory player access point. Separated
     /// schema-4 sites use the local terrain under their boundary instead.
-    pub access: Option<[f64; 3]>,
+    pub access: Option<Access>,
 }
 
 /// Validate independent groups on bounded loader threads. A single verified
@@ -208,13 +223,13 @@ pub(super) fn prepare_groups(
         // Try at most three more authored boundary anchors. A retry must pass
         // the complete support, spacing, reachability and roaming checks for
         // every member of the group. Explicit player accesses never retry.
-        let first = attempt(local_access(zone, request.group)?);
+        let first = attempt(Access::From(local_access(zone, request.group)?));
         if first.is_err()
             && let Some(ground) = &zone.imported_terrain
         {
             for &[x, z] in request.group.volume.polygon().iter().skip(1).take(3) {
                 if let Ok(y) = ground.height([x, z])
-                    && let Ok(prepared) = attempt([x, f64::from(y), z])
+                    && let Ok(prepared) = attempt(Access::From([x, f64::from(y), z]))
                 {
                     return Ok(prepared);
                 }
@@ -257,10 +272,14 @@ pub(super) fn prepare_group(
     definition: Definition,
     checks: &spawn_preparation::Checks<'_>,
     spacing: f64,
-    access: [f64; 3],
+    access: Access,
 ) -> Result<(spawn_preparation::Prepared, Binding)> {
     let mut binding = group_binding(group, definition)?;
-    let request = group_request(group, spacing, access)?;
+    let (anchor, pinned) = match access {
+        Access::From(point) => (point, false),
+        Access::Pinned(point) => (point, true),
+    };
+    let request = group_request(group, spacing, anchor)?;
     let (checked, mut routes_for_group) = checks.group(&request)?;
     let prepared = checked.into_prepared()?;
     if let Some(path_id) = group.patrol_path {
@@ -308,6 +327,9 @@ pub(super) fn prepare_group(
             return Err(
                 "Roaming currently requires the ordinary pursuing creature definition".into(),
             );
+        }
+        if pinned {
+            return Ok((prepared, binding));
         }
         for (index, home) in prepared.points().iter().enumerate() {
             let mut routes = Vec::new();

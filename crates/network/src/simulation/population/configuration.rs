@@ -9,6 +9,7 @@ use theia_core::coordinates::GlobalPosition;
 const MAX_BYTES: u64 = 4096;
 
 mod field;
+mod field_cache;
 mod presentation;
 pub use field::read_field;
 pub use presentation::Presentation;
@@ -141,10 +142,41 @@ pub struct Loaded {
     query: std::sync::Arc<navigation::query::Query>,
     destinations: Vec<theia_zone::markers::Marker>,
     directory: PathBuf,
+    checked_groups: Option<Vec<field_cache::Group>>,
 }
 impl Loaded {
     pub fn open(path: &Path, source: &procedural::Source) -> Result<Self> {
-        Ok(Self::load(path, source, false)?.0)
+        Ok(Self::load(path, source, false, None)?.0)
+    }
+    /// Only for a trusted release pin supplied independently of the playtest
+    /// package. All homes and authored groups still receive live checks.
+    pub fn open_with_field_cache(
+        path: &Path,
+        source: &procedural::Source,
+        cache_path: &Path,
+        expected: [u8; 32],
+    ) -> Result<Self> {
+        let bytes = crate::content::read_bounded(cache_path, field_cache::MAX_BYTES)?;
+        let cache = field_cache::Cache::parse(&bytes, expected)?;
+        let loaded = Self::load(path, source, false, Some(cache))?.0;
+        if loaded.route_identity() != cache.routes {
+            return Err("Cached excursions disagree with the checked population identity".into());
+        }
+        Ok(loaded)
+    }
+    /// Produce a release artifact only after full, strict offline validation.
+    pub fn field_cache_bytes(&self) -> Result<Vec<u8>> {
+        let groups = self
+            .checked_groups
+            .as_deref()
+            .ok_or("Field cache requires a fully checked population with field homes")?;
+        field_cache::encode(
+            self.binding.inputs.ok_or("Missing field input identity")?,
+            self.route_identity(),
+            self.field_routes(),
+            groups,
+            &self.binding.roaming,
+        )
     }
     /// Editor-only admission of proposed homes in a staging directory.
     /// The world server rechecks every published home and refuses any failure.
@@ -152,12 +184,13 @@ impl Loaded {
         path: &Path,
         source: &procedural::Source,
     ) -> Result<(Self, FieldReport)> {
-        Self::load(path, source, true)
+        Self::load(path, source, true, None)
     }
     fn load(
         path: &Path,
         source: &procedural::Source,
         for_export: bool,
+        mut cache: Option<field_cache::Cache<'_>>,
     ) -> Result<(Self, FieldReport)> {
         let procedural::Source::Authored(store) = source else {
             return Err("Population configuration requires an authored world".into());
@@ -172,6 +205,13 @@ impl Loaded {
             mut digest,
             field,
         } = Inputs::open(path, store)?;
+        if let Some(cache) = cache
+            && (for_export
+                || digest != Some(cache.inputs)
+                || field.as_ref().is_none_or(|f| f.rows.is_empty()))
+        {
+            return Err("Field cache does not match population inputs".into());
+        }
         let checks = navigation::spawn_preparation::Checks::new(store, &nav)?;
         let (access, access_identity) = if let Some(path_id) = document.access_path {
             let waypoints =
@@ -202,7 +242,7 @@ impl Loaded {
             definition,
             &checks,
             document.minimum_spacing_metres,
-            access,
+            authoring::Access::From(access),
         )?;
         let extra_paths: Vec<_> = zone
             .paths
@@ -309,8 +349,14 @@ impl Loaded {
             requests.push(authoring::GroupRequest {
                 group,
                 definition,
-                access: (document.schema != 4).then_some(access),
+                access: (document.schema != 4).then_some(authoring::Access::From(access)),
             });
+        }
+        let mut checked_groups =
+            (!for_export && cache.is_none() && field.as_ref().is_some_and(|f| !f.rows.is_empty()))
+                .then(Vec::new);
+        if let Some(cache) = &mut cache {
+            cache.anchors(&zone, &mut requests)?;
         }
         let results =
             authoring::prepare_groups(&zone, &checks, document.minimum_spacing_metres, &requests)?;
@@ -318,10 +364,26 @@ impl Loaded {
             let group = request.group;
             let kind = Kind::wildlife(&group.creature);
             let definition = request.definition;
-            let (extra, behaviour) = result
+            let (extra, mut behaviour) = result
                 .map_err(|e| format!("Population group {} '{}': {e}", group.id, group.name))?;
             let respawn_ms = behaviour.respawn_ms();
+            let anchor = extra.request().access_from;
             let slots = prepared.append(extra)?;
+            if field_cache::roaming(group) {
+                if let Some(cache) = &mut cache {
+                    cache.restore_group(
+                        group,
+                        &prepared.points()[slots.clone()],
+                        &mut behaviour,
+                    )?;
+                } else if let Some(groups) = &mut checked_groups {
+                    groups.push(field_cache::Group {
+                        id: group.id,
+                        anchor,
+                        slots: slots.clone(),
+                    });
+                }
+            }
             binding.enemy_names.extend(behaviour.enemy_names);
             binding.ranks.extend(
                 behaviour
@@ -347,14 +409,16 @@ impl Loaded {
         let report = if let Some(homes) = field {
             let start = prepared.points().len();
             let report = checks.field(&mut prepared, &homes.rows, !for_export)?;
-            homes.bind(
-                &mut binding,
-                start,
-                &report,
-                &checks,
-                &zone,
-                prepared.points(),
-            )?;
+            let wanderers = homes.bind(&mut binding, start, &report, prepared.points())?;
+            if let Some(cache) = cache {
+                cache.restore(
+                    &mut binding,
+                    prepared.points(),
+                    document.field_enemy_patrols,
+                )?;
+            } else {
+                field::roam(&mut binding, &wanderers, &checks, &zone, prepared.points())?;
+            }
             if for_export && report.accepted.len() != homes.rows.len() {
                 digest = Some(homes.publish(&report)?);
             }
@@ -385,6 +449,7 @@ impl Loaded {
                 query: checks.query(),
                 destinations,
                 directory: root.to_path_buf(),
+                checked_groups,
             },
             report,
         ))
@@ -396,14 +461,16 @@ impl Loaded {
             .map_or(&[], |start| &self.binding.roaming[start..])
     }
     /// Optional client proof for a published regional package. Authority
-    /// never reads this report and always recomputes the checked routes.
+    /// never reads this report and always recomputes the route identity.
     pub fn input_digest(&self) -> Option<serde_json::Value> {
         let inputs = self.binding.inputs?;
-        let base = crate::targeting::profile_identity(self.prepared.source_identity());
-        let routes = self
-            .binding
-            .route_identity(self.prepared.profile_identity(base));
+        let routes = self.route_identity();
         Some(serde_json::json!({"inputs":inputs,"routes":routes}))
+    }
+    fn route_identity(&self) -> [u8; 32] {
+        let base = crate::targeting::profile_identity(self.prepared.source_identity());
+        self.binding
+            .route_identity(self.prepared.profile_identity(base))
     }
     pub fn profile_identity(&self, base: [u8; 32]) -> [u8; 32] {
         self.binding
