@@ -142,7 +142,7 @@ pub struct Loaded {
     query: std::sync::Arc<navigation::query::Query>,
     destinations: Vec<theia_zone::markers::Marker>,
     directory: PathBuf,
-    can_export_field_cache: bool,
+    checked_groups: Option<Vec<field_cache::Group>>,
 }
 impl Loaded {
     pub fn open(path: &Path, source: &procedural::Source) -> Result<Self> {
@@ -158,7 +158,7 @@ impl Loaded {
     ) -> Result<Self> {
         let bytes = crate::content::read_bounded(cache_path, field_cache::MAX_BYTES)?;
         let cache = field_cache::Cache::parse(&bytes, expected)?;
-        let loaded = Self::load(path, source, false, Some(&cache))?.0;
+        let loaded = Self::load(path, source, false, Some(cache))?.0;
         if loaded.route_identity() != cache.routes {
             return Err("Cached excursions disagree with the checked population identity".into());
         }
@@ -166,13 +166,16 @@ impl Loaded {
     }
     /// Produce a release artifact only after full, strict offline validation.
     pub fn field_cache_bytes(&self) -> Result<Vec<u8>> {
-        if !self.can_export_field_cache || self.field_routes().is_empty() {
-            return Err("Field cache requires a fully checked population with field homes".into());
-        }
+        let groups = self
+            .checked_groups
+            .as_deref()
+            .ok_or("Field cache requires a fully checked population with field homes")?;
         field_cache::encode(
             self.binding.inputs.ok_or("Missing field input identity")?,
             self.route_identity(),
             self.field_routes(),
+            groups,
+            &self.binding.roaming,
         )
     }
     /// Editor-only admission of proposed homes in a staging directory.
@@ -187,7 +190,7 @@ impl Loaded {
         path: &Path,
         source: &procedural::Source,
         for_export: bool,
-        cache: Option<&field_cache::Cache<'_>>,
+        mut cache: Option<field_cache::Cache<'_>>,
     ) -> Result<(Self, FieldReport)> {
         let procedural::Source::Authored(store) = source else {
             return Err("Population configuration requires an authored world".into());
@@ -239,7 +242,7 @@ impl Loaded {
             definition,
             &checks,
             document.minimum_spacing_metres,
-            access,
+            authoring::Access::From(access),
         )?;
         let extra_paths: Vec<_> = zone
             .paths
@@ -346,8 +349,14 @@ impl Loaded {
             requests.push(authoring::GroupRequest {
                 group,
                 definition,
-                access: (document.schema != 4).then_some(access),
+                access: (document.schema != 4).then_some(authoring::Access::From(access)),
             });
+        }
+        let mut checked_groups =
+            (!for_export && cache.is_none() && field.as_ref().is_some_and(|f| !f.rows.is_empty()))
+                .then(Vec::new);
+        if let Some(cache) = &mut cache {
+            cache.anchors(&zone, &mut requests)?;
         }
         let results =
             authoring::prepare_groups(&zone, &checks, document.minimum_spacing_metres, &requests)?;
@@ -355,10 +364,26 @@ impl Loaded {
             let group = request.group;
             let kind = Kind::wildlife(&group.creature);
             let definition = request.definition;
-            let (extra, behaviour) = result
+            let (extra, mut behaviour) = result
                 .map_err(|e| format!("Population group {} '{}': {e}", group.id, group.name))?;
             let respawn_ms = behaviour.respawn_ms();
+            let anchor = extra.request().access_from;
             let slots = prepared.append(extra)?;
+            if field_cache::roaming(group) {
+                if let Some(cache) = &mut cache {
+                    cache.restore_group(
+                        group,
+                        &prepared.points()[slots.clone()],
+                        &mut behaviour,
+                    )?;
+                } else if let Some(groups) = &mut checked_groups {
+                    groups.push(field_cache::Group {
+                        id: group.id,
+                        anchor,
+                        slots: slots.clone(),
+                    });
+                }
+            }
             binding.enemy_names.extend(behaviour.enemy_names);
             binding.ranks.extend(
                 behaviour
@@ -424,7 +449,7 @@ impl Loaded {
                 query: checks.query(),
                 destinations,
                 directory: root.to_path_buf(),
-                can_export_field_cache: !for_export && cache.is_none(),
+                checked_groups,
             },
             report,
         ))

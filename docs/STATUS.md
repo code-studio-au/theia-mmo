@@ -19,9 +19,12 @@ on the Sydney Standard-credit host. The [release server](../infrastructure/aws/R
 can prepare excursions offline and check them against an independent release
 pin on startup. The full R9 test compared every path for 53,874 individual
 homes, the complete authority identity and the client presentation proof.
-The first prepared server rehearsal reached account readiness in about 78
-seconds with a separate database. This measures service startup on an already
-running host. Instance boot and player sign-in take additional time.
+Preparing only field excursions took about 78 seconds to reach account
+readiness on the first rehearsal and 337 seconds on an immediate restart.
+The second format also carries the roaming groups' validated access points
+and excursions. It passed the same full-map comparison. These rehearsals use
+a separate database on an already running host. Instance boot and player
+sign-in take additional time.
 
 16 December 2026 — P3-06/07/09/14, P5-08/09/17/19 Covenant R9
 

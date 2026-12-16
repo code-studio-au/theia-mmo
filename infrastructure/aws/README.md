@@ -110,11 +110,15 @@ deployment configuration. Install the file read-only for the game service.
 Use a systemd service drop-in with `Environment=THEIA_FIELD_ROUTES_SHA256=<digest>`
 from the trusted build. Never take this pin from the incoming map or a client.
 
-On boot the server still checks the navigation, camp routes, spawn positions,
-spacing and population identity. A bad pin, changed input or inconsistent route
-aborts startup before admission. Without the environment variable the server
-computes all routes itself. Regenerate the file and pin on each release.
-Roll back the pin with its matching server package.
+On boot the server checks navigation, placement, spacing and the full
+population identity. For roaming groups it uses the successful access point
+from the offline run, checks access and placement again and verifies each
+restored excursion against the camp boundary and home radius. Fixed patrol
+paths, primary spawn and escort preparation still run on the server. A bad
+pin, changed input or inconsistent route aborts startup before admission.
+Without the environment variable the server computes all routes itself.
+Regenerate the file and pin on each release. Roll back the pin with its
+matching server package.
 
 Before switching the active release, check the reported world identity against
 the exported client and time startup with low CPU credits. Allow for instance
