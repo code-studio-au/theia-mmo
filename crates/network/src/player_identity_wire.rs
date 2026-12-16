@@ -2,12 +2,13 @@
 //! No account identity, credentials or gameplay stats.
 use crate::Result;
 use theia_core::{
+    appearance::{self, Appearance},
     character_name::{CharacterName, MAX_BYTES as NAME_BYTES},
     identity::{EntityId, EntityKey, WorldEpoch},
 };
-pub const STATE_TAG: &[u8; 4] = b"PN04";
+pub const STATE_TAG: &[u8; 4] = b"PN05";
 pub const HEADER_BYTES: usize = 53;
-pub const ROW_BYTES: usize = 9 + theia_core::appearance::BYTE_COUNT;
+pub const ROW_BYTES: usize = 9 + appearance::sidekick::BYTE_COUNT;
 pub const MAX_ACTORS: usize = crate::wire::MAX_PLAYERS;
 pub const MAX_BYTES: usize = HEADER_BYTES + MAX_ACTORS * (ROW_BYTES + NAME_BYTES);
 
@@ -85,9 +86,12 @@ impl State {
             if length > NAME_BYTES {
                 return Err("Player name exceeds its byte limit".into());
             }
-            let appearance = theia_core::appearance::Appearance::from_bytes(
-                take(bytes, &mut offset, theia_core::appearance::BYTE_COUNT)?.try_into()?,
-            )?;
+            let appearance_bytes = if bytes.get(offset) == Some(&appearance::sidekick::MARKER) {
+                appearance::sidekick::BYTE_COUNT
+            } else {
+                appearance::BYTE_COUNT
+            };
+            let appearance = Appearance::from_bytes(take(bytes, &mut offset, appearance_bytes)?)?;
             let name = if length == 0 {
                 None
             } else {
@@ -188,12 +192,50 @@ mod tests {
             assert_eq!(State::decode(&bytes).unwrap(), state);
             assert!(bytes.len() <= MAX_BYTES);
             if state.actors.len() == MAX_ACTORS {
-                assert_eq!(bytes.len(), MAX_BYTES);
+                assert_eq!(
+                    bytes.len(),
+                    HEADER_BYTES + MAX_ACTORS * (9 + appearance::BYTE_COUNT + NAME_BYTES)
+                );
             }
         }
-        assert_eq!(MAX_BYTES, 741);
+        assert_eq!(MAX_BYTES, 1061);
         const { assert!(MAX_BYTES <= crate::wire::MAX_BYTES) };
     }
+    #[test]
+    fn sidekick_and_legacy_looks_share_a_bounded_identity_frame() {
+        let looks: Vec<_> = appearance::sidekick::races()
+            .iter()
+            .enumerate()
+            .map(|(index, _)| {
+                let choices = appearance::sidekick::SLOTS
+                    .map(|slot| appearance::sidekick::parts(index, slot).len() as u8);
+                let colours = appearance::sidekick::palette()
+                    .iter()
+                    .map(|&property| (property, 7));
+                let look =
+                    appearance::sidekick::Look::new(index as u8, true, choices, colours).unwrap();
+                Appearance::from_sidekick(look)
+            })
+            .collect();
+        let mut state = view();
+        state.actors = looks
+            .into_iter()
+            .enumerate()
+            .map(|(i, appearance)| Actor {
+                appearance,
+                ..actor(i as u64 + 1, Some("Abcdefghijklmnopqrst"))
+            })
+            .collect();
+        let bytes = state.encode().unwrap();
+        assert_eq!(bytes.len(), MAX_BYTES);
+        assert_eq!(State::decode(&bytes).unwrap(), state);
+        state.actors[1].appearance = Appearance::default();
+        assert_eq!(State::decode(&state.encode().unwrap()).unwrap(), state);
+        let mut invalid = bytes.clone();
+        invalid[HEADER_BYTES + 9 + 2] = 2;
+        assert!(State::decode(&invalid).is_err());
+    }
+
     #[test]
     fn distinct_appearances_roundtrip_and_invalid_catalogue_bytes_reject() {
         let mut state = view();
@@ -242,7 +284,7 @@ mod tests {
             &[0xff, b'r', b'd', b'e', b'n'],
         ] {
             let mut bytes = valid.clone();
-            bytes[HEADER_BYTES + ROW_BYTES..].copy_from_slice(name);
+            bytes[HEADER_BYTES + 9 + appearance::BYTE_COUNT..].copy_from_slice(name);
             assert!(State::decode(&bytes).is_err());
         }
         for length in [1, 2, 21, 255] {
@@ -277,7 +319,7 @@ mod tests {
         }
         .encode()
         .unwrap();
-        bytes[HEADER_BYTES + ROW_BYTES..HEADER_BYTES + ROW_BYTES + 8]
+        bytes[HEADER_BYTES + 9 + appearance::BYTE_COUNT..][..8]
             .copy_from_slice(&1u64.to_le_bytes());
         assert!(State::decode(&bytes).is_err());
     }

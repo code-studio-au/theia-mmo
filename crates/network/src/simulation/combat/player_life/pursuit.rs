@@ -167,6 +167,11 @@ impl Runtime {
             // Chase/Attack share a target, but a phase change must not retain
             // movement from the preceding phase or an old return request.
             self.invalidate()?;
+            // A finished or blocked return will submit no further path until
+            // the next engagement. Reclaim its mailbox as players cross zones.
+            if matches!(directive.mode, policy::Mode::Patrol | policy::Mode::Blocked) {
+                navigation.retire(npc);
+            }
             if previous == policy::Mode::Patrol
                 && matches!(directive.mode, policy::Mode::Chase | policy::Mode::Attack)
             {
@@ -333,22 +338,13 @@ impl super::Combat {
         &self,
         npc: EntityKey,
     ) -> Option<theia_core::player_life::LifeKey> {
-        self.pve
-            .iter()
-            .chain(&self.retaliators)
-            .find(|p| p.npc == npc)?
-            .policy
-            .target()
+        self.retaliator(npc)?.policy.target()
     }
     pub(in crate::simulation::combat) fn threat_current_victim_for(
         &self,
         npc: EntityKey,
     ) -> Option<theia_core::player_life::LifeKey> {
-        let actor = self
-            .pve
-            .iter()
-            .chain(&self.retaliators)
-            .find(|p| p.npc == npc)?;
+        let actor = self.retaliator(npc)?;
         actor
             .pursuit
             .as_ref()
@@ -369,11 +365,7 @@ impl super::Combat {
         npc: EntityKey,
         life: theia_core::player_life::LifeKey,
     ) -> Option<policy::Target> {
-        let pve = self
-            .pve
-            .iter()
-            .chain(&self.retaliators)
-            .find(|p| p.npc == npc)?;
+        let pve = self.retaliator(npc)?;
         let runtime = pve.pursuit.as_ref()?;
         let directive = runtime.directive();
         let target = self.pursuit_target(
@@ -384,7 +376,7 @@ impl super::Combat {
             pve.profile.retaliation().reach_metres(),
         )?;
         let anchor = directive.anchor?;
-        let position = self.creatures.iter().find(|c| c.key == pve.npc)?.position;
+        let position = self.creature_at(world, pve.npc)?.position;
         (target.key == life
             && target.alive
             && (target.visible || directive.target == Some(life))
@@ -411,19 +403,15 @@ impl super::Combat {
         target: policy::Target,
     ) -> Result<ThreatTransfer> {
         let pve = self
-            .pve
-            .iter()
-            .chain(&self.retaliators)
-            .find(|p| p.npc == npc)
+            .retaliator(npc)
             .ok_or("Threat lost exact creature life")?;
         if pve.error.is_some() {
             return Err("Threat pursuit authority unavailable".into());
         }
         let runtime = pve.pursuit.as_ref().ok_or("Threat lost pursuit")?;
         let position = self
-            .creatures
-            .iter()
-            .find(|c| c.key == pve.npc && c.current > 0)
+            .creature_at(world, pve.npc)
+            .filter(|c| c.current > 0)
             .ok_or("Threat lost living NPC")?
             .position;
         let changed = runtime.directive().target != Some(target.key);
@@ -466,10 +454,7 @@ impl super::Combat {
         transfer: ThreatTransfer,
     ) {
         let pve = self
-            .pve
-            .iter_mut()
-            .chain(&mut self.retaliators)
-            .find(|p| p.npc == transfer.npc)
+            .retaliator_mut(transfer.npc)
             .expect("Prepared exact threat life authority");
         let runtime = pve.pursuit.as_mut().expect("Prepared threat pursuit");
         if transfer.revision != runtime.revision {
@@ -493,13 +478,23 @@ impl super::Combat {
             return;
         };
         let failure = navigation.pump(now).err();
-        for pve in self.pve.iter_mut().chain(&mut self.retaliators) {
+        let mut poll = |pve: &mut super::Authority| {
             if let Some(runtime) = &mut pve.pursuit {
                 if let Some(error) = failure {
                     pve.error = Some(format!("Pursuit navigation failed: {error:?}"));
-                } else if let Some(reply) = navigation.take_reply(pve.npc, now) {
+                } else if runtime.tag.is_some()
+                    && let Some(reply) = navigation.take_reply(pve.npc, now)
+                {
                     runtime.reply = Some(reply);
                 }
+            }
+        };
+        self.pve.iter_mut().for_each(&mut poll);
+        if self.field_retaliator_start == usize::MAX {
+            self.retaliators.iter_mut().for_each(poll);
+        } else {
+            for &slot in &self.awake_slots {
+                poll(&mut self.retaliators[slot]);
             }
         }
     }
@@ -517,7 +512,7 @@ impl super::Combat {
             return None;
         }
         let position = world.global_position(id)?;
-        let creature = self.creatures.iter().find(|c| c.key == npc)?;
+        let creature = self.creature_at(world, npc)?;
         let visible = self.reachable(world, npc, key, vision);
         Some(policy::Target {
             key,
@@ -538,11 +533,10 @@ impl super::Combat {
     ) -> Option<policy::Target> {
         world.creature_kind(prey).wildlife_id()?;
         let from = self
-            .creatures
-            .iter()
-            .find(|c| c.key == wolf && c.current > 0)?
+            .creature_at(world, wolf)
+            .filter(|c| c.current > 0)?
             .position;
-        let victim = self.creatures.iter().find(|c| c.key == prey)?;
+        let victim = self.creature_at(world, prey)?;
         let spacing = distance(from, victim.position);
         if spacing > sight {
             return None;
@@ -582,11 +576,37 @@ impl super::Combat {
         &mut self,
         world: &crate::simulation::World,
     ) -> Vec<(EntityKey, PursuitMotion)> {
+        if self.field_retaliator_start != usize::MAX {
+            self.awake_slots.truncate(self.field_retaliator_start);
+            self.awake_slots
+                .extend(world.awake_field_slots().filter_map(|slot| {
+                    let actor = &world.population_motion[slot];
+                    self.retaliator_slots
+                        .get(&actor.key.entity.value())
+                        .copied()
+                }));
+        }
+        let active: Vec<_> = self.active_retaliators().collect();
         let mut actors = std::mem::take(&mut self.retaliators);
-        let mut result = Vec::with_capacity(actors.len());
-        for pve in &mut actors {
+        let mut result = Vec::new();
+        for slot in active {
+            let pve = &mut actors[slot];
+            let body = world.population_actor(pve.npc);
+            if let Some(body) = body
+                && pve.policy.target().is_none()
+                && pve.pursuit.as_ref().is_some_and(|p| {
+                    let mode = p.directive().mode;
+                    mode == policy::Mode::Patrol
+                        && world.targets.contains_key(&pve.npc.entity.value())
+                        || mode == policy::Mode::Dead
+                })
+                && !world.awake_near(body.position())
+                && world.follow.wolf_target(pve.npc).is_none()
+            {
+                continue;
+            }
             if let Some(guide) = self.escort_victim(world, pve.npc)
-                && let Some(wolf) = self.creatures.iter().find(|actor| actor.key == pve.npc)
+                && let Some(wolf) = self.creature_at(world, pve.npc)
             {
                 let [x, y, z] = wolf.position.metres();
                 let [gx, gy, gz] = guide.position.metres();
@@ -607,11 +627,7 @@ impl super::Combat {
                 ));
                 continue;
             }
-            let blocked = world
-                .population_motion
-                .iter()
-                .find(|p| p.key == pve.npc)
-                .is_none_or(|p| p.blocked);
+            let blocked = body.is_none_or(|p| p.blocked);
             if let Some(motion) = self.advance_creature_pursuit(world, pve, blocked) {
                 result.push((pve.npc, motion));
             }
@@ -631,9 +647,7 @@ impl super::Combat {
                 return Err("Pursuit is halted after an authority error".into());
             }
             let (position, alive) = self
-                .creatures
-                .iter()
-                .find(|c| c.key == pve.npc)
+                .creature_at(world, pve.npc)
                 .map(|c| (c.position, c.current > 0))
                 // Explicit despawn ends engagement too. Position is unused by
                 // the dead policy; it must not turn a valid retirement fatal.
@@ -675,15 +689,16 @@ impl super::Combat {
                     })
                     .collect();
                 if self.wildlife_count != 0
+                    && world.creature_kind(pve.npc).hunts_wildlife()
                     && !candidates
                         .iter()
                         .any(|target| target.alive && target.visible)
                 {
-                    candidates.extend(self.creatures.iter().filter_map(|c| {
+                    candidates.extend(world.wildlife_keys().filter_map(|prey| {
                         self.prey_target(
                             world,
                             pve.npc,
-                            c.key,
+                            prey,
                             settings.perception_metres.min(8.),
                             reach,
                         )
@@ -741,7 +756,7 @@ impl super::Combat {
         if motion.mode == policy::Mode::Attack
             && self.wildlife_count != 0
             && let Some(target) = runtime.directive().target
-            && let Some(wolf) = self.creatures.iter().find(|c| c.key == pve.npc)
+            && let Some(wolf) = self.creature_at(world, pve.npc)
             && let Some(prey) = self.prey_target(
                 world,
                 pve.npc,
@@ -772,10 +787,7 @@ impl crate::simulation::World {
     pub fn creature_pursuit_directive_for(&self, npc: EntityKey) -> Option<policy::Directive> {
         let combat = self.combat.as_ref()?;
         combat
-            .pve
-            .iter()
-            .chain(&combat.retaliators)
-            .find(|p| p.npc == npc)?
+            .retaliator(npc)?
             .pursuit
             .as_ref()
             .map(Runtime::directive)

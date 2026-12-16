@@ -52,14 +52,20 @@ def run(args):
         cluster = services.enter_context(Cluster(output/'cluster', ROOT/'build/postgres-sdk',
                                                  isolate_process=True))
         env = environment(client_environment(os.environ), identity, cluster, output, 43200)
-        env['THEIA_WORLD_INPUT_OS_QUALIFY'] = str(output)
+        if getattr(args, 'trace', True):
+            env['THEIA_WORLD_INPUT_OS_QUALIFY'] = str(output)
         if args.map_directory:
             env['THEIA_ZONE_MAP_DIRECTORY'] = str(args.map_directory.resolve())
         command = [sys.executable, str(ROOT/'tools/account_population_playtest.py'),
                    '--package', str(package), '--players', str(args.players.resolve()),
                    '--binaries', str(binaries), '--output', str(output/'owned'),
                    '--gameplay-manifest', str(manifest), '--window-size', args.window_size,
-                   '--fantasy-ui', str(args.fantasy_ui.resolve()), '--developer-speed']
+                   '--fantasy-ui', str(args.fantasy_ui.resolve()), '--developer-speed',
+                   '--editor-character-picker']
+        if getattr(args, 'fullscreen', False):
+            command.append('--fullscreen')
+        if preferences := getattr(args,'ui_preferences',None):
+            command.extend(['--ui-preferences', str(preferences.resolve())])
         try:
             with (output/'launcher.log').open('w') as log:
                 launcher = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.PIPE,
@@ -76,10 +82,13 @@ def run(args):
                         if value['characters'] or not value['can_create']:
                             raise RuntimeError('Expected the fresh isolated playtest account')
                         pending = runtime/'selection.pending'
-                        pending.write_text(json.dumps({'schema':1, 'create_name':'Millhaven'}))
+                        choice = dict(schema=1, create_name=getattr(args, 'character_name', 'Millhaven'))
+                        if getattr(args, 'appearance', None) is not None:
+                            choice['appearance'] = args.appearance
+                        pending.write_text(json.dumps(choice))
                         pending.replace(runtime/'selection.json')
                         selected = True
-                        print('Starting Millhaven with village NPCs, wolves, minimap and menus...', flush=True)
+                        print(f"Entering {getattr(args, 'arrival', 'Millhaven')}...", flush=True)
                     if not selected and time.monotonic()>deadline:
                         raise RuntimeError('Local account startup timed out; see launcher.log')
                     time.sleep(.25)

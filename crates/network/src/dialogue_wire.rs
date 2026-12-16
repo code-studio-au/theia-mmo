@@ -15,7 +15,9 @@ pub const VIEW_TAG: &[u8; 4] = b"DV01";
 pub const GUIDE_TAG: &[u8; 4] = b"DG01";
 pub const CONTACTS_TAG: &[u8; 4] = b"DG02";
 pub const CONTACT_CUES_TAG: &[u8; 4] = b"DG03";
-pub const MAX_CONTACTS_BYTES: usize = 53 + 52 * theia_core::dialogue::catalog::MAX_CONTACTS;
+pub const MAX_VISIBLE_CONTACTS: usize = 16;
+pub const MAX_CONTACTS_BYTES: usize = 53 + 52 * MAX_VISIBLE_CONTACTS;
+const _: () = assert!(MAX_CONTACTS_BYTES <= crate::wire::MAX_BYTES);
 pub const REPLY_TAG: &[u8; 4] = b"DR01";
 pub const REPLY_BYTES: usize = 69;
 pub const MAX_REQUEST_BYTES: usize = 126;
@@ -231,9 +233,7 @@ pub fn decode_presence(bytes: &[u8], profile: &Profile, actor: EntityKey) -> Res
 }
 
 fn encode_contacts(presence: &Presence, profile: &Profile) -> Result<Vec<u8>> {
-    if presence.guide.is_some()
-        || presence.contacts.len() > theia_core::dialogue::catalog::MAX_CONTACTS
-    {
+    if presence.guide.is_some() || presence.contacts.len() > MAX_VISIBLE_CONTACTS {
         return Err("Invalid contact collection presence".into());
     }
     use crate::dialogue::ContactAction;
@@ -295,6 +295,7 @@ fn decode_contacts(bytes: &[u8], profile: &Profile, actor: EntityKey) -> Result<
         41
     };
     if !(53..=MAX_CONTACTS_BYTES).contains(&bytes.len())
+        || usize::from(bytes[52]) > MAX_VISIBLE_CONTACTS
         || (stride == 41 && !bytes.starts_with(CONTACTS_TAG))
         || bytes.len() != 53 + usize::from(bytes[52]) * stride
     {

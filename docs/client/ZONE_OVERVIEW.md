@@ -72,3 +72,19 @@ separate camera-navigation correction; strict Clippy/fmt and builds pass.
 forward movement on the rendered overview and minimap. Compact captured UI-only
 evidence is in `build/map-direction-small-native-v1/ui-qualification.json`;
 that process ended before its final terrain report. See STATUS for exact scope.
+
+## Covenant landmark list
+
+16 December 2026 — P2-14 and P3-15.
+
+Schema 2 accepts 1–96 landmarks. The metadata file stays within 64 KiB, with
+up to 64 UTF-8 bytes per name and 256 per description. The Covenant atlas marks
+seven hubs as major among 85 destinations. The additions include six outer
+wards of Valecrown and 42 outlying estates. Selecting a secondary site such as a boss camp reveals
+its pin without adding permanent labels to the overview.
+
+The mouse wheel scrolls the list while the map is open. The selected site’s
+name, coordinates, distance and description remain visible below it. The
+client test `maximum_landmarks_scroll_only_the_list_and_leave_details_visible`
+checks the limit, closed-map behavior, line and pixel scrolling at a scaled
+viewport, selection of the last entry and retention of that selection.

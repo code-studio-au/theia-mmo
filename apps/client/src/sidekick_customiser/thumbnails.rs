@@ -17,7 +17,6 @@ use bevy::{
 use std::{collections::BTreeMap, time::Instant};
 
 const LAYER: usize = 22;
-const SIZE: u32 = 160;
 
 #[derive(Component)]
 pub(super) struct PartImage {
@@ -95,6 +94,7 @@ type TileQuery<'w, 's> = Query<
 fn update(
     mut commands: Commands,
     mut queue: Local<Queue>,
+    game: Option<Res<super::player::Game>>,
     mut tiles: TileQuery,
     lab: Res<Lab>,
     cat: Res<Catalogue>,
@@ -147,6 +147,7 @@ fn update(
                         palette.material(tile.id.starts_with("POLYGON/")),
                         &lab,
                         cat.muscle_weight(&lab.look),
+                        node.size().max_element(),
                     )
                 });
                 if job.render.is_some() {
@@ -179,7 +180,11 @@ fn update(
     {
         queue.job = Some(Job {
             tile: entity,
-            mesh: server.load(format!("{}#Mesh0", cat.parts[&tile.id].glb)),
+            mesh: server.load(format!(
+                "{}{}#Mesh0",
+                if game.is_some() { "sidekick://" } else { "" },
+                cat.parts[&tile.id].glb
+            )),
             started: Instant::now(),
             render: None,
         });
@@ -196,6 +201,7 @@ fn capture(
     material: Handle<StandardMaterial>,
     lab: &Lab,
     muscle: f32,
+    tile_pixels: f32,
 ) -> Option<Capture> {
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
@@ -214,9 +220,11 @@ fn capture(
     let view_width = size.dot((camera.rotation * Vec3::X).abs());
     let view_height = size.dot((camera.rotation * Vec3::Y).abs());
     let scale = (view_width.max(view_height).max(size.max_element() * 0.35) * 1.14).recip();
+    // Render above the tile's physical size so the UI downsamples the silhouette.
+    let resolution = (tile_pixels * 2.).ceil().clamp(256., 768.) as u32;
     let target = images.add(Image::new_target_texture(
-        SIZE,
-        SIZE,
+        resolution,
+        resolution,
         TextureFormat::Rgba8UnormSrgb,
         None,
     ));
@@ -224,7 +232,9 @@ fn capture(
         .spawn((Transform::default(), Visibility::default()))
         .with_children(|preview| {
             preview.spawn((
+                crate::frontend::PreviewCamera,
                 Camera3d::default(),
+                Msaa::Sample4,
                 Camera {
                     order: -10,
                     clear_color: ClearColorConfig::Custom(Color::srgb(0.047, 0.076, 0.103)),

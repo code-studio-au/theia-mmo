@@ -1,0 +1,307 @@
+{
+  "roads": {
+    "Millhaven to Stoneford freight road": {
+      "straw": {"title":"Red Stook","crew":[
+        ["Pip","Straw binder","hand","Hold still. There's straw all up the back of your coat.","Is it ready to cut?","Break a stalk by your ear. If you hear a snap, we send for the carts."]]},
+      "gleaners": {"title":"Widow's Share","crew":[
+        ["Edda","Gleaner","maker","Leave the last row standing till the little ones get here.","Who gets that row?","The households who lent a hand in spring. Even the child who brought water earned a loaf."]]},
+      "ford": {"title":"The Dry Dipper","crew":[]},
+      "break": {"title":"Axle Bend","crew":[
+        ["Tuck","Carter","hand","Go gently round the bend. I've just collected my teeth.","What happened?","I took that rut too fast. I've lost three spokes and gained an excellent view of the sky."]]},
+      "woodcutters": {"title":"Spindle Copse","crew":[
+        ["Hazel","Coppicer","scout","You'll hear the woodpecker again once we go home.","Why leave those tall trees?","They're old enough to have hollows for the birds. The young ash is better for wheel spokes anyway."]]},
+      "ruined": {"title":"The Tollkeeper's Folly","crew":[]},
+      "yard": {"title":"Long Rein Yard","crew":[
+        ["Alric","Ostler","guide","One of the river teams has come all the way home alone.","Where's the driver?","Sitting in a ditch eating his dinner, I expect. He always gives them their heads when he smells onions."]]},
+      "post": {"title":"The Rattlepost","crew":[
+        ["Enna","Lane watch","guard","I want the numbers on the axles. Anyone can paint a name on a cart.","Why count the axles?","A stolen cart went through twice yesterday under different colours. Same bent pin, same squeak."]]},
+      "wheel": {"title":"Nine Nails","crew":[
+        ["Ansel","Wheelwright","hand","Don't lean on that wheel. It's the only round one left.","Can you save the wagon?","Yes. Tess taught me to keep a hoop for every size of hub that leaves Valecrown."]]},
+      "pyre": {"title":"The Cinder Gate","crew":[]},
+      "traders": {"title":"Second Weighing","crew":[
+        ["Orra","Grain factor","maker","See that damp line on the sacks? We bought six pounds of river water.","Who pays for the loss?","We hang the sacks till morning and try again. I'd sooner pay for a bed than argue about a weight."]]},
+      "ford-2": {"title":"The Sunken Chain","crew":[]}
+    },
+    "The Crownway": {
+      "first-king": {"title":"The King's Measure","crew":[
+        ["Emmet","Stone cleaner","hand","Someone has put a pie in his hand again.","Is that a custom?","Started with a baker from the city. He said a fellow who stood out here all winter deserved a hot meal."]]},
+      "ruined": {"title":"Foxglove Court","crew":[]},
+      "pilgrim": {"title":"The Pledged Mile","crew":[
+        ["Oriel","Pilgrim","scout","My sister and I take turns wearing the good boots.","How far are you going?","Valecrown. Our grandfather's name was on the old roll and we'd like to see if the new copy remembers him."]]},
+      "hunters": {"title":"Leveret Camp","crew":[
+        ["Nell","Game scout","scout","A rabbit ran through camp and a fox followed. Now both are asleep.","Together?","Under different bushes. We've had to carry breakfast the long way round."]]},
+      "post": {"title":"The Bell Rope","crew":[
+        ["Kit","Gate runner","guide","The ovens take their flour by night. That's when I earn my boots.","What do you carry?","A little slate with the number of wagons. Saves the bakers firing a cold room for an empty yard."]]},
+      "inn": {"title":"The Sleeping Stag","crew":[
+        ["Brice","Innkeeper","host","You're early for supper. You're just in time to settle a wager.","What's the wager?","My cook claims nobody can smell her onion broth from the road. I say that's why you stopped."]]},
+      "first-king-2": {"title":"The Petitioner's Step","crew":[
+        ["Una","Letter carrier","maker","People tuck petitions under the King's foot. The rain makes a mess of them.","Do they reach the city?","Every third morning I take what I can read to Halden. He's got a gift for guessing the rest."]]},
+      "court": {"title":"Lionwater","crew":[
+        ["Piers","Water keeper","host","Wait for the grit to settle before you fill that flask.","Does this feed the city?","Only the travellers going there. Tobin keeps the city fountains, and never lets me forget it."]]}
+    },
+    "The Copper Road": {
+      "gleaners": {"title":"Lark Field","crew":[
+        ["Huw","Reaper","hand","The miners want hard bread. If you can bend it, they send it back.","What do they do with it?","Drop it in hot broth at the end of a shift. Anything softer turns to crumbs in the pack."]]},
+      "wheel": {"title":"Rimfall","crew":[
+        ["Willa","Axle smith","maker","Ore downhill, grain uphill. Either way it's my hands that get dirty.","Why are the rims so bright?","We rub chalk on the high spots. One turn of the wheel tells me where it scrapes."]]},
+      "post": {"title":"Copper Count","crew":[
+        ["Erys","Road watch","guard","The empty carts have been coming back in pairs.","Is that unusual?","They used to race. Since the raiders started taking harnesses, the drivers prefer company."]]},
+      "woodcutters": {"title":"Bracewood","crew":[
+        ["Dun","Sawyer","hand","We put the straight timber aside for Orndal before we cut a single fence post.","Is there a shortage?","There's plenty of wood. Try finding a beam Torven will let you put over a man's head."]]},
+      "bronze": {"title":"The Elder's Rest","crew":[
+        ["Marla","Road keeper","scout","The old man gets a fresh garland every time a new crew takes the road.","Who puts it there?","The last crew home. They know what a long walk it is."]]},
+      "ford": {"title":"The Choked Sluice","crew":[]},
+      "winch": {"title":"Chainfoot","crew":[
+        ["Brol","Chain keeper","guide","There are two sounds like a bell up here. Only one means dinner.","What's the other?","The empty hook coming home. We used to hear that one every quarter hour."]]},
+      "ruined": {"title":"Broken Assay House","crew":[]}
+    },
+    "Upper haul road": {
+      "winch": {"title":"Widow's Lift","crew":[
+        ["Hilda","Hoist tender","maker","I've oiled every tooth on this wheel twice today.","Expecting a load?","A tool chest from the Old Mine. If Torven brings back my father's rule, he can keep the chest."]]}
+    },
+    "Embassy road": {
+      "inn": {"title":"The Open Ledger","crew":[
+        ["Aubrey","Host","host","Every guest gets a line in the book, even the ones who sleep in the hay.","What do you write?","The name they give me and where they're headed. Families come asking when a wagon runs late."]]},
+      "ruined": {"title":"The Ashen Embassy","crew":[]},
+      "break": {"title":"The Crooked Trace","crew":[
+        ["Marn","Harness mender","hand","This team pulled the cart right out of its traces.","What startled them?","Boots on the old embassy steps. Every driver heard them. None saw who wore them."]]},
+      "post": {"title":"The Blue Post","crew":[
+        ["Joan","Dispatch rider","guard","Letters for the pass go in my left bag. Bread in the right.","Ever get them mixed up?","One ambassador got a lovely crust. I ate a good inch of wax before I noticed."]]},
+      "wheel": {"title":"Spoke End","crew":[
+        ["Finn","Wagon hand","hand","Give me room to turn this cart. I've been trying since breakfast.","Can the team help?","The team is in Stoneford. The captain said the cart would be lighter without them."]]},
+      "beacon": {"title":"Lamp of Welcome","crew":[
+        ["Leda","Signal keeper","guard","If you see two lights hanging together on the road, send word to the pass.","What do they mean?","Someone needs help. Pell lends out those lamps and knows which crews are still on the road."]]},
+      "ford": {"title":"Drowned Accord","crew":[]}
+    },
+    "East boundary track": {
+      "pilgrim": {"title":"The Shared Fire","crew":[
+        ["Reed","Camp pilgrim","guide","I bring salt for the supper at Parley. My brother brings the pot.","Do you come together?","We live on opposite sides of the pass. Once a year we argue over the same stew."]]}
+    },
+    "The Glade Road": {
+      "post": {"title":"The Green Stamp","crew":[
+        ["Mina","Freight clerk","maker","If there's fruit under that canvas, let it breathe.","Is it a long wait?","Long enough to turn a good pear to jam. The bridge books have two entries for one load again."]]},
+      "break": {"title":"Apple Spill","crew":[
+        ["Ross","Fruit carter","hand","There goes the last apple. That boar has expensive tastes.","Did it overturn the cart?","I did that myself. The boar arrived for the clearing up."]]},
+      "ruined": {"title":"The Fractured Press","crew":[]},
+      "ford": {"title":"Well of White Stones","crew":[]},
+      "gatherers": {"title":"Sorrel Camp","crew":[
+        ["Elen","Gatherer","scout","Keep your shadow off the leaves a moment. I'm looking for the silver edges.","What are they for?","Tea for the game hall. The little ones say it tastes like summer, even on a wet night."]]},
+      "canopy": {"title":"Packers' Bower","crew":[
+        ["Falen","Pack master","guide","One dry place to put a bundle down is worth a hundred fine views.","What's in yours?","Bed linen for the hall. We've used up every spare blanket between here and Ridgewatch."]]},
+      "court": {"title":"The Listening Pool","crew":[
+        ["Sylva","Trail keeper","scout","Stand still and you'll hear the fountain over the leaves.","Is that how you find the path?","In thick mist, yes. We walk from running water to running water."]]},
+      "well": {"title":"The High Spout","crew":[
+        ["Teren","Water bearer","hand","I've marked the last full bucket for the infirmary.","Is the spring failing?","Only when the packers stop here all at once. Their animals drink more than a room full of patients."]]},
+      "garden": {"title":"Last Orchard","crew":[
+        ["Aven","Nursery keeper","host","The orchard starts here if you're going downhill. Uphill, this is our last tree.","Why stop here?","Higher up the cold settles in the buds. Maerin tried three kinds of plum before she let me call it."]]},
+      "root": {"title":"The Root Lantern","crew":[
+        ["Lirra","Ward watcher","scout","I found small tracks coming through the gap beside the old marker.","A boar?","Too round, too soft. I've asked Talan to walk this stretch before the next flock comes through."]]}
+    },
+    "Press lane": {
+      "garden": {"title":"Coppice Row","crew":[
+        ["Oren","Fruit sorter","hand","Pick the little apricots for the press. Leave the big ones for the tables.","Do the small ones taste better?","Worse, actually. A little sour fruit keeps a cask of ripe juice from tasting like syrup."]]}
+    },
+    "The Ridgewatch road": {
+      "canopy": {"title":"Leafshade","crew":[
+        ["Saeri","Basket mender","maker","The children bring me their split baskets. I give them back two smaller ones.","Why two?","They keep trying to carry the whole harvest at once."]]},
+      "hunters": {"title":"Talon Camp","crew":[
+        ["Iven","Apprentice tracker","guide","I've followed this set of prints round the same stump three times.","Whose are they?","Mine. I should have recognised that bad heel. Please don't tell Talan."]]},
+      "root": {"title":"Old Plum Ward","crew":[
+        ["Luma","Lane keeper","scout","The quickest way to the lower cottages was under that branch.","Was?","There's a family of bees there now. Nivelle takes the east footpath on her rounds."]]},
+      "well": {"title":"The Slate Cup","crew":[
+        ["Kael","Litter porter","hand","There used to be a cup beside this spring. We keep it tied to the litter now.","Where are you headed?","Up to the infirmary. Thaelis wants every porter to walk the return path in daylight first."]]},
+      "ruined": {"title":"The Fallen Perch","crew":[]},
+      "beacon": {"title":"The Long Look","crew":[
+        ["Vela","Lookout","guard","A light moved through the Fallen Perch before sunrise.","One of the patrols?","Our last pair came home at midnight. I counted both their lights myself."]]}
+    },
+    "Slate spur": {
+      "hunters": {"title":"The Forked Trail","crew":[
+        ["Iriel","Trail scout","scout","One mark points up the shelf, the next points down. Veyrien ought to see this.","Which way would you go?","Back to the hall with the others. I won't take a novice up there on a guess."]]}
+    },
+    "Salt and slate road": {
+      "miners": {"title":"Saltlick Dig","crew":[
+        ["Flint","Pit hand","hand","The sheep keep licking the samples clean.","Have you tried a fence?","The shepherd tried one. We found three ewes asleep in the ore cart next morning."]]},
+      "toll": {"title":"The Half Penny","crew":[
+        ["Dora","Toll keeper","guard","The slate wagons have already paid at the pit.","Who collects at the bend?","A man with a borrowed cap and a very fine voice. He's kept us busy all week."]]},
+      "bronze": {"title":"The Salt Father's Seat","crew":[
+        ["Earl","Polisher","host","See where the bronze shines? Every hauler touches the same spot.","For luck?","For a dry road. Luck won't save a cartload of salt in a downpour."]]},
+      "woodcutters": {"title":"Split Rail","crew":[
+        ["Bryn","Rail cutter","maker","Count the splits on that stump. Every one is a fence rail.","Where do the rails go?","Back to the pens at Millhaven. Something has been breaking the hurdles from inside."]]},
+      "winch": {"title":"The Salt Sling","crew":[
+        ["Milo","Sling tender","hand","I keep one sling for slate and one for salt.","Why separate them?","Slate dust in your porridge. Try it once and you'll see why."]]},
+      "post": {"title":"Oath Road Post","crew":[
+        ["Ruth","Way guard","guard","You can see the colour of a banner from here. Reading the seal takes a closer look.","Trouble with the seals?","We saw the same seal twice in one morning. The wagons were going opposite ways."]]},
+      "break": {"title":"The Bent Pin","crew":[
+        ["Orin","Repair hand","hand","Someone lent me a lamp and left before I caught his name.","How will you return it?","Pell knows every dent in every handle. He'll know who to thank."]]},
+      "beacon": {"title":"Low Flame","crew":[
+        ["Zella","Wick trimmer","maker","Trim a wick before it smokes and the glass will stay clear all night.","Is that your only round?","I take the low flame and my sister takes the high one. We can wave to each other on a clear night."]]},
+      "ford": {"title":"The Lost Crossing","crew":[]}
+    },
+    "The royal circuit": {
+      "pilgrim": {"title":"Inkfinger Rest","crew":[
+        ["Wren","Petition reader","guide","My hands used to be clean at the end of the day. Then I learned my letters.","Who comes here to read?","Anyone too shy to ask at the public index. I learned on somebody else's doorstep too."]]}
+    }
+  },
+  "estates": {
+    "1": {
+      "grange": {"title":"Thimble Farm","crew":[
+        ["Edwin","Tenant farmer","host","We owe Millhaven six sacks of seed. At this rate we'll have to count the ones the crows took.","Crows took whole sacks?","My daughter saw a pair of green hands lifting one over the fence. We've been calling them crows for the little ones' sake."],
+        ["Jess","Seed keeper","maker","The yellow grain is ours. I'd recognise it on the far side of the valley.","How can you tell?","A handful of red oats in every sack. Grandmother said we could always prove where it came from."],
+        ["Otto","Scarecrow maker","hand","I've made the new one exactly your height.","Why my height?","The last one was taller. The hens moved in under his coat, and then he was no good to anybody."]]},
+      "salvage": {"title":"Tallow Yard","crew":[
+        ["Fenn","Yard master","guide","A broken cart pays twice. Once for the oak and once for the iron.","Who buys the oak?","The mill takes the straight lengths. Thimble Farm buys the rest for patching bins."],
+        ["Ida","Rivet smith","maker","I found a brass thimble wedged under a cart rim.","Have you found the owner?","Jess calls it her grandmother's. Her brother wants me to set it into the gatepost."],
+        ["Gil","Cart stripper","hand","I leave the names painted on the tailboards.","Why save the names?","A woman recognised her father's cart last week. She sat here all afternoon telling us where it had been."]]},
+      "barrows": {"title":"Nine Sheaves","crew":[]},
+      "presshouse": {"title":"Honeycroft Press","crew":[
+        ["Amos","Press keeper","host","The blossom came early this year. We had to bring the hives down by moonlight.","Where did you bring them from?","Bluewick. One trip was enough. The hives we left behind are as loud as a storm now."],
+        ["Rose","Cask marker","scout","One circle for juice, two for vinegar. Three means we had an argument.","Who won?","The cook. It's all vinegar if you leave it on the shelf long enough."],
+        ["Lem","Orchard hand","hand","Our sweetest apples grow by the old boundary stones.","Does anyone pick them?","I used to. Something rattled after me all the way home from Nine Sheaves last autumn."]]},
+      "muster": {"title":"The Sickle Watch","crew":[
+        ["Mabel","Muster leader","guard","We borrowed farmhands from three fields. Ask them their names before you ask their rank.","How long have they served?","Since the sacks started vanishing. Half of them need to be home before the cows come in."],
+        ["Hob","Roll keeper","guide","Seven names this morning and eight bowls missing.","Who's the eighth?","Our scarecrow maker. He can smell a pot of stew from Thimble Farm."],
+        ["Nessa","Field cook","maker","I thicken this with barley from last year's tithe.","Is the tithe still collected?","No collector has set foot in the old abbey for years. Somebody still turns the pages in there."]]},
+      "abbey": {"title":"Abbey of the Last Loaf","crew":[]}
+    },
+    "2": {
+      "salvage": {"title":"The Stray Cargo","crew":[
+        ["York","Salvage factor","host","If the river took it, there's a fair chance it came to us.","How do I claim a parcel?","Tell me the mark on the bottom. Plenty of folk have seen the one on the lid."],
+        ["Esme","Rope worker","maker","This cord came in with three customs seals and no box.","Which seal is real?","The old Stoneford stamp has a chip in the arch. Only one of these has it."],
+        ["Hale","Packing hand","hand","Every bucket we recover gets a turn bailing out the next one.","What's the strangest thing you've found?","A clock that ran backwards. The merchant swore it worked before it went overboard."]]},
+      "quarry": {"title":"Mason's Reach","crew":[
+        ["Sibyl","Stone grader","guard","For bridge work the stone has to hold an edge through a winter in water.","Who takes the rest?","Pavers in Stoneford. Joss sends back a tally once the last load reaches Greyfall."],
+        ["Jem","Chalk hand","hand","I draw the cut and my sister decides whether to believe me.","Has she ever refused one?","This morning. The whole face rang hollow and a little wind came out of the crack."],
+        ["Addy","Stone cutter","maker","My brother can draw a line straighter than I can walk.","What was behind that crack?","Old steps, going down. We heard a pick striking stone after the last shift came out."]]},
+      "abbey": {"title":"The Abbey of Lost Cargo","crew":[]},
+      "grange": {"title":"Reedbed Grange","crew":[
+        ["Giles","Flood farmer","guide","We take a cutting for hay before we risk a crop for market.","Is there much flood damage?","You can count the bad years on the barn door. I put my height beside each water mark as a boy."],
+        ["Tansy","Seed dryer","scout","Wind and a little patience. That's all this seed needs.","Why dry it here?","In Stoneford every loft smells of fish. Try selling flour after a month of that."],
+        ["Noel","Ditch hand","hand","The old field drains still run clear under the stones.","Who laid them?","The folk under the Keel Mounds. I wish they'd stay there when I'm out checking the ditches."]]},
+      "muster": {"title":"The Ferry Roll","crew":[
+        ["Hester","Ferry sergeant","guard","No one chases a lost crate past the last mooring. Say it with me.","Have you lost a crew?","Nearly. A crate looks like a fine thing to hold until you remember it's full of stone."],
+        ["Saul","Roster clerk","host","The town pays us by the crossing. We count the return as well.","Does the watch object?","They did until we offered to leave them on the other bank."],
+        ["Ira","Bank scout","scout","There are boot prints under the old arches again. Bare heel bones behind them.","Which arches?","The ones at the Abbey of Lost Cargo. Leave anything you see washed up among those stones."]]},
+      "barrows": {"title":"The Keel Mounds","crew":[]}
+    },
+    "3": {
+      "grange": {"title":"Wheatseal Grange","crew":[
+        ["Crispin","Granary keeper","host","The seal on this year's rent sack is older than the farm.","How can that be?","We took the land on a lease from the abbey. The lease has outlived everyone who signed it."],
+        ["Dinah","Flour inspector","maker","Rub a pinch between your fingers. Feel that?","Is that grit?","Black glass. The night bakers sent the whole batch back. We're going through every bin."],
+        ["Alf","Threshing hand","hand","If a sack carries two dates, turn it over.","Why two dates?","The day we filled it and the day it left. The index in Valecrown keeps losing one or the other."]]},
+      "muster": {"title":"The Petitioners' Guard","crew":[
+        ["Iona","Escort captain","guard","The court paid for six escorts. It never occurred to them to pay for the walk home.","Who needs an escort?","Families bringing a claim to the city. The gilded toll collectors have a taste for folded paper."],
+        ["Rufus","Petition clerk","guide","I copy a name twice. Once for the gate, once for the coat lining.","Why hide a copy?","You try proving whose coat it is after the rain takes the ink off your petition."],
+        ["Merle","Courier","scout","My last letter was addressed to a man in the old abbey.","Did you deliver it?","I called his name through the gap. Three voices answered from the empty choir."]]},
+      "abbey": {"title":"Abbey of the Blank Seal","crew":[]},
+      "presshouse": {"title":"Quince Court","crew":[
+        ["Hugh","Orchard steward","host","We send one tray of fruit to the court and eighty casks of juice to the streets.","Who chooses the tray?","The children. They're ruthless about bruises and they know every good tree."],
+        ["Effie","Preserve maker","maker","My quince paste is firm enough to post with a letter.","Does anyone do that?","The night bakers. They send it home with the extra crusts after a long shift."],
+        ["Perry","Basket porter","hand","Take a basket by both handles. The bottom of that one has a mind of its own.","What happened to it?","A court hound discovered the preserves. We've both been barred from the kitchens."]]},
+      "quarry": {"title":"Lettercut Bank","crew":[
+        ["Rilla","Inscription cutter","maker","The finest slabs go to the public index. The rough ones stay here to teach the apprentices.","What are they carving?","Their own names first. A boy is less likely to rush the last letter of his own name."],
+        ["Walden","Rubbing keeper","guide","I take a rubbing of each slab before the wagon leaves.","Has a slab ever vanished?","One turned up at the Witness Cairns. Someone had added the names of three men still working here."],
+        ["Tam","Apprentice","hand","Three letters. I've had the best start of anybody here.","What comes next?","My mother's full name. I might be here until winter."]]},
+      "barrows": {"title":"The Witness Cairns","crew":[]}
+    },
+    "4": {
+      "quarry": {"title":"Halfbell Cut","crew":[
+        ["Harl","Cut foreman","host","The bell cracked the winter the second shift went south.","How do you call them in?","Hit the sound half. With so few of us now, a half bell does the job."],
+        ["Greta","Ore grader","maker","A dark stone doesn't earn a special name till Dagna has tried it in the forge.","What do you do till then?","Keep one piece with the mark of the cut and send its mate to Orndal."],
+        ["Dorr","Truck runner","hand","The little trucks take this turn better than the big ones.","Why keep the big ones?","Borin still orders a full shift on paper. We're keeping ready for it."]]},
+      "salvage": {"title":"The Returned Tools","crew":[
+        ["Helmi","Tool keeper","maker","Put a hand on the bench and tell me how wide the handle used to be.","Can you really tell whose tool it was?","I can match a grip to its owner. Finding where they've gone is Torven's problem."],
+        ["Vorn","Iron sorter","guide","Most of this steel has been a hook, a rail and a hinge in its time.","What will it be next?","A latch for the tool chest. Some clever soul melted the old one down for nails."],
+        ["Ulric","Lamp mender","hand","Each lamp has a hook number on the base.","Is that one yours?","My brother's. His hook in Orndal has been empty for a year."]]},
+      "barrows": {"title":"The Quiet Shift","crew":[]},
+      "grange": {"title":"Stonebarley Farm","crew":[
+        ["Rurik","Hill farmer","host","Barley will take root in a boot up here if you leave it long enough.","Even in the frost?","It waits. So do we. The first green blade buys the whole family an extra supper."],
+        ["Otti","Malt dryer","maker","The gallery cooks want half this batch a little scorched.","Is that a local taste?","It covers the taste of the water they boil it in."],
+        ["Dag","Fodder hand","hand","Oats for the teams, barley for the crews. This sack is for both.","Who gets it first?","The goats, if I take my eyes off it long enough."]]},
+      "muster": {"title":"Lantern Recall","crew":[
+        ["Sigrid","Relief captain","guard","Please step clear of the roll. I need to see every face when the names are called.","Do you count the lamps too?","Twice. A missing lamp might mean a missing hand, even when everyone on the list is here."],
+        ["Orrik","Route reader","guide","The quickest path to the workings used to run through Bellstone Abbey.","Why go round?","The old choir comes out when the bell rings. No flesh on any of them."],
+        ["Runa","Shift nurse","scout","I keep broth hot until the last crew sits down.","How late does that get?","Once I fed the evening crew breakfast. No one complained."]]},
+      "abbey": {"title":"Bellstone Abbey","crew":[]}
+    },
+    "10": {
+      "presshouse": {"title":"The Bent Bough","crew":[
+        ["Aelis","Press keeper","maker","That sweet smell means the second basket is ready.","What's in the first?","Windfalls for the vinegar crock. Maerin wants everything through the frame before the next rain."],
+        ["Thiel","Cooper","hand","Every hoop on these casks came off an old fruit tree.","Does the tree mind?","I ask before I cut. So far only the bees have objected."],
+        ["Liora","Juice taster","scout","Try a mouthful before you tell me where it was picked.","Can you taste the difference?","Fruit from the lower cottages has a little honey in it. The glade fruit makes your eyes water."]]},
+      "muster": {"title":"The Orchard Round","crew":[
+        ["Yara","Lane captain","guard","We walk the cottage lane at dawn and the east footpath at dusk.","What about midday?","That's when Nivelle comes through. We clear the way ahead of her and walk the slow ones home."],
+        ["Nilo","Ward recorder","guide","I draw the tracks beside each stone before the packers trample them.","What have you found?","Boar on the outside of the old fence. Something much smaller on the inside."],
+        ["Elva","Flock scout","scout","A sheep always looks guilty. It makes an inquiry terribly difficult.","Did you find the missing flock?","We found the bells. The sound carries a long way from the hollow at Lambsleep."]]},
+      "barrows": {"title":"Lambsleep Hollow","crew":[]},
+      "grange": {"title":"The Seven Grafts","crew":[
+        ["Thane","Croft keeper","host","Three families brought a cutting each when they moved here. Now there are seven.","Seven families?","Seven kinds of plum. Still three families, all arguing over the same ladder."],
+        ["Veila","Grafting hand","maker","The blue plums come first, then the yellow. The red ones ripen only when you're looking away.","Do the birds get them?","Just one side. I hang the washing on the other."],
+        ["Arlen","Seedling tender","hand","I keep a little patch for the lower cottages.","What grows there?","Tall grain for thatching and the sweetest peas I know. The peas are mostly for me."]]},
+      "salvage": {"title":"The Fallen Beam","crew":[
+        ["Olin","Frame wright","guide","We take the cracked beams from the presses and cut them down for stools.","Do they hold?","As long as you sit still. Our first customer plays the fiddle. We learned a great deal."],
+        ["Ilya","Pegs and pins","maker","I've spent all morning picking apple pips out of these joints.","Do you plant them?","One for every frame that comes back. By now I should have an orchard of my own."],
+        ["Seren","Wood finder","scout","Nobody brings back a beam from the old abbey.","Why leave good timber there?","The last time we tried, a hand came with it. It kept tapping on the cart all the way home."]]},
+      "abbey": {"title":"Applethorn Abbey","crew":[]}
+    },
+    "11": {
+      "presshouse": {"title":"The Blue Pippin","crew":[
+        ["Rielle","Fruit factor","maker","Those sour little apples keep better than anything else on the ridge.","Who buys them?","The packers. One apple in a dry mouth makes the next climb bearable."],
+        ["Eon","Press hand","hand","I used to sleep through a whole pressing. Then we changed the beam.","Is it louder?","Quieter. Now I wake up wondering if it's stopped."],
+        ["Syl","Hall provisioner","scout","We set aside one cask for the people sleeping at the game hall.","Is there room for all of them?","Barely. We take the empty casks straight back so the children have somewhere to sit."]]},
+      "salvage": {"title":"Spare Wheel Lodge","crew":[
+        ["Leth","Axle keeper","guide","I know every broken wheel on the lower path. This one came from farther up.","How can you tell?","The rim still carries slate dust. Ask Veyrien who took a cart above the shelf."],
+        ["Veyla","Harness stitcher","maker","There's a place on every strap where the stitches give first.","Can you save this one?","The leather's sound. Someone cut through it in a hurry and left the buckle behind."],
+        ["Aerin","Trail searcher","scout","I bring in anything with a household mark, even if it's just a scrap of canvas.","Who claims it?","People staying at the hall. Sometimes a scrap tells them which way a neighbour went."]]},
+      "abbey": {"title":"Choir of Bent Pines","crew":[]},
+      "quarry": {"title":"Blue Slate Yard","crew":[
+        ["Kier","Slate master","host","Hold a slate up to the light and look along the edge.","Why along the edge?","One thin line of pale grit can split a whole roof tile when the frost comes."],
+        ["Anwen","Spur marker","guard","Every load gets a chalk stroke and every driver gets the same mark.","What if it rains?","Then I get a very long walk to the hall to count them all again."],
+        ["Ren","Sample carrier","hand","We found old tally cuts under the new face. They match the ones above the cairns.","Who made them?","Ask the old cutters if you can catch one standing still. They've been dead a long time."]]},
+      "muster": {"title":"The Litter Watch","crew":[
+        ["Orielis","Relief leader","guard","If you can carry a full bucket on the slope, you can take a turn at a litter.","Where do you take the injured?","Down to Thaelis. The upper trail is shorter, but the lower one gives us room to turn."],
+        ["Aro","Hall runner","guide","A bedroll counts as a bed this week.","How many are left?","Two dry ones and a damp one by the door. I've put my name on the damp one."],
+        ["Nira","Track reader","scout","The old choir catches every gust coming up the shelf.","Is that what's singing?","I used to think so. Then one night the wind dropped and the singing went on."]]},
+      "barrows": {"title":"The Cutters' Cairns","crew":[]}
+    },
+    "14": {
+      "quarry": {"title":"The Common Cut","crew":[
+        ["Marda","Stone assessor","maker","Every block here carries two marks. One from each crew.","Why two crews?","It saves us weighing the same stone twice at the pass. They even share a lunch pot now."],
+        ["Lew","Road mason","hand","A chipped edge will still sit flat if you turn it towards the bank.","Who taught you that?","A hauler from the other side. We don't share a language, so he stole my stone and set it himself."],
+        ["Tilda","Wagon marshal","guard","Leave room for the empty teams. They come back faster than you think.","What's the hurry?","The last team into Parley washes the bowls."]]},
+      "muster": {"title":"The Loaned Light","crew":[
+        ["Berit","Pass sergeant","guard","Two lamps together mean a crew needs help. Remember that when you leave.","Who answers the call?","Whoever sees it first. We settle the cost of the oil over supper."],
+        ["Arno","Tally hand","host","I take the number off the handle before the driver goes.","Who checks it?","Pell at the gate. We had a whole wagon of loaned lights go missing before we started comparing notes."],
+        ["Eira","Night runner","scout","There's a light in the abbey that never moves, even when the weather turns.","Have you checked it?","Once. A man with an empty skull held it out to me quite politely."]]},
+      "abbey": {"title":"Abbey of the Still Flame","crew":[]},
+      "grange": {"title":"Saltwind Farm","crew":[
+        ["Otis","Farm holder","host","Wheat grows thin up here. Barley makes a better bargain.","What do you trade it for?","Lamp oil in winter and salt in summer. Either way we send half the bread to the gate."],
+        ["Fia","Bread carrier","scout","Two bundles for the gate and one for Parley, still warm in the middle.","Why split them here?","The gate crew have a habit of taking the top crust off every loaf."],
+        ["Benno","Hay hand","hand","I weigh a bale by the length of time I can hold it over my head.","What's a good weight?","Long enough for someone to open the barn door."]]},
+      "salvage": {"title":"The Unclaimed Yard","crew":[
+        ["Odell","Impound clerk","guide","We keep a cart for a full season before we sell a single nail.","Who makes the claim?","Driver, porter or kin. Isen can read them the entry from the camp book."],
+        ["Anja","Lamp restorer","maker","A dented handle tells you more about a lamp than a fresh stamp.","How so?","Pell recognises the old dents by touch. When I straighten a handle I leave the little ones alone."],
+        ["Seth","Ridge porter","hand","I've carried a wheel all the way back from the boundary stones and I'm in no mood to fetch its mate.","What happened out there?","The barrow keepers asked me for a toll. I'd have paid if they'd had skin on their hands."]]},
+      "barrows": {"title":"The Unsworn Barrows","crew":[]}
+    }
+  },
+  "capital": {
+    "Westgate Exchange": [
+      ["Gareth","Stable master","host","Pick a stall with a dry floor. We've enough wet straw to fill the gatehouse.","Whose teams come through here?","Flour wagons at night and the public couriers before dawn. After that I might find time to sleep."],
+      ["Opal","Dispatch clerk","maker","Please fold your letters with the name facing out. I'm a clerk, not a fortune teller.","Where do public letters go?","I take them to the index. Lysa keeps the ones that arrive without a return address."]],
+    "Coppersmith Row": [
+      ["Artin","Coppersmith","hand","You'll know a good pan by the way the handle sits in your palm.","Who orders the large ones?","Netta at the night ovens. She sent back the first batch with a loaf baked in each to show me where they warped."],
+      ["Della","Glass worker","maker","I can tell you what went into a piece of glass if you show me the broken edge.","Have you seen black glass?","A little, in a sack of flour. The edge is full of bubbles. Our furnaces don't turn out anything like it."]],
+    "The Weighhouse": [
+      ["Peter","Ration clerk","guide","If a loaf comes up light, we weigh the whole tray before we trouble the baker.","What happens to the short ones?","Cut up for broth at the barracks. The cook insists that's his finest dish."],
+      ["Lyra","Cloth factor","scout","You can hide a lot of loose thread in a folded bolt.","How do you check it?","I unroll the end against the light. If I can count the buttons on your coat through it, it goes back."]],
+    "Court of Petitions": [
+      ["Dane","Court usher","host","A petition needs two names. Your own and someone who can find you again.","What if I know no one here?","Give the name of your host. The innkeepers know the court steps better than most applicants."],
+      ["Elsin","Warrant clerk","guard","Every warrant leaves a second impression in the day's book.","Can I check one?","Take its date to the public index. Lysa can find the right page even if the rain has made a mess of the name."]],
+    "The Collegium": [
+      ["Basil","Copyist","hand","I've copied the same paragraph four times today. The letters seem to breed in the margins.","Why so many copies?","A wet bundle came back from the index. Each reader sees a different word under the stain."],
+      ["Talia","Archive examiner","maker","Hold the sheet sideways. There, just above the seal.","What am I looking for?","The pressure of a pen on the sheet that used to lie above it. Sometimes it gives us a date when the ink is gone."]],
+    "Garrison Green": [
+      ["Kelda","Drill leader","guard","We start the morning walk well before the gate opens.","Why so early?","By noon the city knows every late arrival by name. I'd like the new recruits to have a quiet first week."],
+      ["Alwin","Mess clerk","guide","If every bowl is full and one name goes uncalled, my work starts.","Where do you look first?","Westgate. The relief crews eat with the stable hands more often than they eat with us."]]
+  }
+}

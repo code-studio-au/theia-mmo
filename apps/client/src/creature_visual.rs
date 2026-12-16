@@ -1,19 +1,18 @@
-//! Opt-in wolf art. Authority remains in the existing creature/combat protocols.
+//! Bounded presentation of server-owned creatures. Display names are bound
+//! to the validated population. Neither the rig nor the portrait grants stats.
 mod loot;
+mod models;
+mod nameplates;
+use models::{Catalog, load};
+pub(crate) use models::{Library, Portraits};
 #[cfg(test)]
 mod population_tests;
 pub(crate) mod wildlife;
-use bevy::{
-    asset::{
-        AssetApp, LoadState,
-        io::{AssetSourceBuilder, file::FileAssetReader},
-    },
-    camera::primitives::Aabb,
-    prelude::*,
-};
-use std::{path::PathBuf, time::Instant};
+use bevy::{camera::primitives::Aabb, prelude::*};
+use std::{collections::BTreeMap, time::Instant};
 use theia_core::{coordinates::GlobalPosition, identity::EntityKey};
 use theia_network::simulation::combat::Event;
+use theia_network::targeting::Kind;
 
 #[derive(Clone, Copy)]
 struct AttackCue {
@@ -98,22 +97,9 @@ fn attack_cue(state: &theia_network::client::State, creature: EntityKey) -> Opti
     })
 }
 
-use crate::creature_asset::NAMES;
 const LIMIT: usize = theia_network::targeting::MAX_TARGETS;
 const CORPSE_SECONDS: f64 = 15.;
 
-#[derive(Resource)]
-struct Loading {
-    model: Handle<Gltf>,
-    started: Instant,
-}
-#[derive(Resource)]
-struct Catalog {
-    scene: Handle<WorldAsset>,
-    graph: Handle<AnimationGraph>,
-    nodes: Vec<AnimationNodeIndex>,
-    durations: Vec<f32>,
-}
 #[derive(Clone, Copy)]
 struct Cue {
     key: EntityKey,
@@ -126,6 +112,9 @@ struct Cue {
 pub(crate) struct Pending {
     started: Instant,
     cues: Vec<Cue>,
+    names: BTreeMap<Kind, String>,
+    // Keep the species for a private loot source after its live target leaves.
+    observed: Vec<(EntityKey, Kind)>,
     serial: u64,
     pub metrics: Metrics,
 }
@@ -149,12 +138,28 @@ impl Default for Pending {
         Self {
             started: Instant::now(),
             cues: Vec::new(),
+            names: BTreeMap::new(),
+            observed: Vec::new(),
             serial: 0,
             metrics: Metrics::default(),
         }
     }
 }
 impl Pending {
+    pub(crate) fn name(&self, kind: Kind) -> &str {
+        self.names
+            .get(&kind)
+            .map(String::as_str)
+            .or_else(|| kind.enemy_name())
+            .or_else(|| kind.wildlife_name())
+            .unwrap_or("Wolf")
+    }
+    pub(crate) fn observed(&self, key: EntityKey) -> Option<Kind> {
+        self.observed
+            .iter()
+            .find(|(seen, _)| *seen == key)
+            .map(|(_, kind)| *kind)
+    }
     fn now(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
     }
@@ -275,6 +280,7 @@ impl Locomotion {
 #[derive(Component)]
 struct Visual {
     owner: Entity,
+    kind: Kind,
     previous: GlobalPosition,
     locomotion: Locomotion,
     players: Vec<Entity>,
@@ -299,13 +305,15 @@ pub(crate) fn diagnostics(
             let forward = world.get::<Transform>(visual.owner)?.forward();
             let cue = attack_cue(state, key);
             let animation = visual.active.and_then(|(clip, _)| {
-                let node = *world.get_resource::<Catalog>()?.nodes.get(clip)?;
+                let node = *world.get_resource::<Catalog>()?.get(visual.kind)?.nodes.get(clip)?;
                 let player = world.get::<AnimationPlayer>(*visual.players.first()?)?;
                 let active = player.animation(node)?;
                 Some(serde_json::json!({"seek":active.seek_time(),"elapsed":active.elapsed(),"finished":active.is_finished()}))
             });
             Some(serde_json::json!({
                 "entity":key.entity.value(), "epoch":key.epoch.value(),
+                "species":visual.kind.enemy_name(),"group":visual.kind.enemy_group(),
+                "boss":visual.kind.boss(),"level":visual.kind.authored_level(),
                 "clip":visual.active.map(|(clip, _)| clip),
                 "serial":visual.active.map(|(_, serial)| serial),
                 "position":visual.previous.metres(), "forward":forward.to_array(),
@@ -317,130 +325,55 @@ pub(crate) fn diagnostics(
         .collect()
 }
 
-pub(crate) fn parse(
-    args: &mut Vec<String>,
-    enabled: bool,
-) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
-    let Some(i) = args.iter().position(|s| s == "--creature-asset") else {
-        return Ok(None);
-    };
-    args.remove(i);
-    if i >= args.len() || !enabled {
-        return Err("--creature-asset needs a GLB and predicted creature combat".into());
-    }
-    let path = PathBuf::from(args.remove(i)).canonicalize()?;
-    if path.file_name().and_then(|s| s.to_str()).is_none()
-        || path.extension().and_then(|s| s.to_str()) != Some("glb")
-        || !path.is_file()
-        || path.metadata()?.len() > 8 * 1024 * 1024
-    {
-        return Err("Creature asset must be a GLB of at most 8 MiB".into());
-    }
-    crate::creature_asset::read(&path)?;
-    Ok(Some(path))
-}
-
-/// Called before DefaultPlugins so the explicitly selected local asset source exists.
-pub(crate) fn install(app: &mut App, path: PathBuf) {
-    let directory = path.parent().unwrap().to_owned();
-    let filename = path.file_name().unwrap().to_str().unwrap().to_owned();
-    app.register_asset_source(
-        "creature",
-        AssetSourceBuilder::new(move || Box::new(FileAssetReader::new(directory.clone()))),
-    );
-    app.init_resource::<Pending>()
-        .add_systems(
-            Startup,
-            move |mut commands: Commands, server: Res<AssetServer>| {
-                commands.insert_resource(Loading {
-                    model: server.load(format!("creature://{filename}")),
-                    started: Instant::now(),
-                });
-            },
-        )
-        .add_systems(
-            Update,
-            prepare
-                .after(crate::combat::Presentation)
-                .before(crate::targeting::Presentation),
-        )
-        .add_systems(
-            Update,
-            (update, loot::animate)
-                .chain()
-                .after(crate::targeting::Presentation),
-        );
-}
 fn prepare(mut pending: ResMut<Pending>, network: Res<crate::network::Network>) {
     let state = network.state();
     let epoch = state.targeting.as_ref().map(|s| s.epoch);
     let now = pending.now();
     if !network.connected() || state.error.is_some() {
         pending.cues.clear();
+        pending.observed.clear();
     } else {
         pending
             .cues
             .retain(|c| c.until > now && Some(c.key.epoch.value()) == epoch);
+        // Bounded by the target frame, recent hits/deaths and available claims.
+        let Pending { observed, cues, .. } = &mut *pending;
+        observed.retain(|(key, _)| {
+            cues.iter().any(|c| c.key == *key)
+                || state
+                    .rewards
+                    .iter()
+                    .flat_map(|r| &r.available)
+                    .any(|r| r.corpse.is_some_and(|c| c.life.victim() == *key))
+        });
+        if let Some(view) = &state.targeting {
+            for target in &view.targets {
+                if !observed.iter().any(|(key, _)| *key == target.key) {
+                    observed.push((target.key, target.kind));
+                }
+            }
+        }
     }
 }
 pub(crate) fn initial_assets_ready(world: &World) -> bool {
-    (!world.contains_resource::<Loading>() || world.contains_resource::<Catalog>())
-        && wildlife::ready(world)
+    models::ready(world)
 }
-fn load(world: &mut World) -> Result<bool, String> {
-    if world.contains_resource::<Catalog>() {
-        return Ok(true);
-    }
-    let loading = world.resource::<Loading>();
-    let server = world.resource::<AssetServer>();
-    if matches!(server.load_state(loading.model.id()), LoadState::Failed(_))
-        || loading.started.elapsed().as_secs() > 60
-    {
-        return Err("Wolf asset failed to load within 60 seconds".into());
-    }
-    if !server.is_loaded_with_dependencies(loading.model.id()) {
-        return Ok(false);
-    }
-    let gltf = world
-        .resource::<Assets<Gltf>>()
-        .get(&loading.model)
-        .ok_or("Missing loaded wolf")?;
-    if gltf.skins.len() != 1
-        || gltf.meshes.len() != 1
-        || gltf.materials.len() != 1
-        || gltf.named_animations.len() != 6
-    {
-        return Err("Unexpected wolf skin/mesh/material/animation contract".into());
-    }
-    let scene = gltf.default_scene.clone().ok_or("Missing wolf scene")?;
-    let mut clips = Vec::new();
-    let mut durations = Vec::new();
-    for name in NAMES {
-        let handle = gltf
-            .named_animations
-            .get(name)
-            .ok_or_else(|| format!("Missing wolf clip {name}"))?
-            .clone();
-        let duration = world
-            .resource::<Assets<AnimationClip>>()
-            .get(&handle)
-            .ok_or("Missing wolf clip data")?
-            .duration();
-        if !duration.is_finite() || duration <= 0. || duration > 6. {
-            return Err("Invalid wolf clip duration".into());
-        }
-        clips.push(handle);
-        durations.push(duration);
-    }
-    let (graph, nodes) = AnimationGraph::from_clips(clips);
-    let graph = world.resource_mut::<Assets<AnimationGraph>>().add(graph);
-    world.insert_resource(Catalog {
-        scene,
-        graph,
-        nodes,
-        durations,
-    });
-    Ok(true)
+fn scale(kind: Kind) -> f32 {
+    if kind.boss() { 1.2 } else { 1. }
+}
+
+// An entire group often enters the view in one snapshot. Spread their loop
+// phases across a cycle. Only locomotion uses this offset, never combat cues.
+fn loop_offset(key: EntityKey, duration: f32) -> f32 {
+    let hash = key.entity.value().wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    duration * ((hash >> 48) as f32 / 65_536.)
+}
+
+fn pose(kind: Kind) -> Transform {
+    // Source fronts are +Z. Keep feet planted as larger bosses turn.
+    Transform::from_xyz(0., -theia_network::world::PAWN_Y, 0.)
+        .with_rotation(Quat::from_rotation_y(std::f32::consts::PI))
+        .with_scale(Vec3::splat(scale(kind)))
 }
 fn update(world: &mut World) {
     if crate::loading::failed(world) {
@@ -456,6 +389,7 @@ fn update(world: &mut World) {
         Ok(true) => (),
     }
     let state = world.resource::<crate::network::Network>().state();
+    wildlife::update(world, &state);
     loot::reconcile(world, &state);
     let targets = state
         .targeting
@@ -466,9 +400,9 @@ fn update(world: &mut World) {
         .query_filtered::<(Entity, &crate::targeting::TargetVisual), Without<Attached>>()
         .iter(world)
         .filter(|(_, target)| target.kind.wildlife_id().is_none())
-        .map(|(e, t)| (e, t.key))
+        .map(|(e, t)| (e, t.key, t.kind))
         .collect();
-    for (owner, key) in owners {
+    for (owner, key, kind) in owners {
         let position = targets
             .iter()
             .find(|t| t.key == key)
@@ -477,25 +411,26 @@ fn update(world: &mut World) {
         let Some(position) = position else {
             continue;
         };
-        let scene = world.resource::<Catalog>().scene.clone();
-        // The source faces +Z. Our characters face -Z; feet remain at authority ground.
+        let catalog = world.resource::<Catalog>();
+        let Some(model) = catalog.get(kind) else {
+            continue;
+        };
+        let scene = model.scene.clone();
+        let mesh = catalog.ring.clone();
         world.entity_mut(owner).remove::<Mesh3d>().insert(Attached);
         world.spawn((
             WorldAssetRoot(scene),
             ChildOf(owner),
-            Transform::from_xyz(0., -theia_network::world::PAWN_Y, 0.)
-                .with_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
+            pose(kind),
             Visual {
                 owner,
+                kind,
                 previous: position,
                 locomotion: Locomotion::default(),
                 players: Vec::new(),
                 active: None,
             },
         ));
-        let mesh = world
-            .resource_mut::<Assets<Mesh>>()
-            .add(Annulus::new(0.72, 0.78));
         let material = world
             .get::<MeshMaterial3d<StandardMaterial>>(owner)
             .unwrap()
@@ -506,7 +441,8 @@ fn update(world: &mut World) {
             Mesh3d(mesh),
             material,
             Transform::from_xyz(0., -theia_network::world::PAWN_Y + 0.015, 0.)
-                .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+                .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
+                .with_scale(Vec3::splat(scale(kind))),
             Visibility::Hidden,
         ));
         world.resource_mut::<Pending>().metrics.attached += 1;
@@ -549,7 +485,9 @@ fn update(world: &mut World) {
         pending.metrics.max_visuals = pending.metrics.max_visuals.max(count);
     }
     for root in roots {
-        let owner = world.get::<Visual>(root).unwrap().owner;
+        let visual = world.get::<Visual>(root).unwrap();
+        let owner = visual.owner;
+        let kind = visual.kind;
         let corpse = world.get::<crate::loot::CorpseVisual>(owner).copied();
         let Some(key) = world
             .get::<crate::targeting::TargetVisual>(owner)
@@ -569,11 +507,11 @@ fn update(world: &mut World) {
                 continue;
             }
             if players.len() != 1 {
-                error!("Wolf has multiple animation players");
+                error!("Creature {kind:?} has multiple animation players");
                 crate::loading::fail_or_exit(world, "Creature assets could not be prepared.");
                 return;
             }
-            let graph = world.resource::<Catalog>().graph.clone();
+            let graph = world.resource::<Catalog>().get(kind).unwrap().graph.clone();
             for e in &players {
                 world
                     .entity_mut(*e)
@@ -581,11 +519,13 @@ fn update(world: &mut World) {
             }
             for e in descendants {
                 if world.get::<Mesh3d>(e).is_some() {
-                    // Conservative union of independently verified six-clip bounds.
-                    world.entity_mut(e).insert(Aabb::from_min_max(
-                        Vec3::new(-0.6, -0.1, -1.2),
-                        Vec3::new(0.4, 1.1, 1.4),
-                    ));
+                    let bounds = if kind.enemy_file().is_some() {
+                        // Accommodate the wings, long tails and fallen poses.
+                        Aabb::from_min_max(Vec3::splat(-8.), Vec3::splat(8.))
+                    } else {
+                        Aabb::from_min_max(Vec3::new(-0.6, -0.1, -1.2), Vec3::new(0.4, 1.1, 1.4))
+                    };
+                    world.entity_mut(e).insert(bounds);
                 }
             }
             world.resource_mut::<Pending>().metrics.players += players.len() as u64;
@@ -639,7 +579,7 @@ fn update(world: &mut World) {
             (
                 3,
                 attack.serial,
-                world.resource::<Catalog>().durations[3] / attack.remaining,
+                world.resource::<Catalog>().get(kind).unwrap().durations[3] / attack.remaining,
             )
         } else if let Some(cue) = cue {
             (4, cue.serial, 1.)
@@ -666,20 +606,39 @@ fn update(world: &mut World) {
                 Quat::from_rotation_y((-facing.x).atan2(-facing.y));
         }
         if world.get::<Visual>(root).unwrap().active != Some((clip, serial)) {
-            let node = world.resource::<Catalog>().nodes[clip];
-            let death_duration = world.resource::<Catalog>().durations[5];
+            let model = world.resource::<Catalog>().get(kind).unwrap();
+            // Wildlife has no attack/death clips. Private loot keeps the same
+            // frozen, fallen pose as the public animal.
+            let index = if kind.wildlife_id().is_some() {
+                0
+            } else {
+                clip
+            };
+            let node = model.nodes[index];
+            let loop_start = loop_offset(key, model.durations[index]);
+            let death_duration = model.durations.get(5).copied().unwrap_or_default();
+            let pending = world.resource::<Pending>();
+            let death_elapsed = pending
+                .cues
+                .iter()
+                .find(|c| c.key == key && c.dead && kind.enemy_file().is_some())
+                .map(|c| (pending.now() - c.until + CORPSE_SECONDS).max(0.) as f32);
             let players = world.get::<Visual>(root).unwrap().players.clone();
             for e in players {
                 let mut player = world.get_mut::<AnimationPlayer>(e).unwrap();
                 let active = player.stop_all().play(node);
                 active.set_speed(rate.clamp(0.1, 12.));
                 if corpse.is_some() {
-                    active
-                        .seek_to((death_duration - 0.001).max(0.))
-                        .set_speed(0.);
+                    if let Some(elapsed) = death_elapsed.filter(|t| *t < death_duration) {
+                        active.seek_to(elapsed);
+                    } else {
+                        active
+                            .seek_to((death_duration - 0.001).max(0.))
+                            .set_speed(0.);
+                    }
                 }
                 if clip < 3 {
-                    active.repeat();
+                    active.repeat().seek_to(loop_start);
                 }
             }
             world.get_mut::<Visual>(root).unwrap().active = Some((clip, serial));
@@ -712,6 +671,17 @@ mod tests {
         content::ContentId,
         identity::{EntityId, WorldEpoch},
     };
+    #[test]
+    fn neighbouring_lives_enter_the_same_loop_at_different_phases() {
+        let mut offsets = std::collections::BTreeSet::new();
+        for id in 1..=16 {
+            let start = loop_offset(key(id), 1.);
+            assert!((0.0..1.0).contains(&start));
+            assert_eq!(loop_offset(key(id), 2.), 2. * start);
+            offsets.insert((start * 1_000.) as u16);
+        }
+        assert_eq!(offsets.len(), 16);
+    }
     #[test]
     fn public_windup_faces_actual_remote_victim_and_expires_without_private_life_all_rates() {
         use std::sync::Arc;

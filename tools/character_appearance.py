@@ -27,12 +27,43 @@ FIELD_COUNT = len(FULL_COUNTS)
 DYE_COUNT = 7
 
 
+def validate_sidekick(value):
+    if set(value) != {'schema', 'race', 'female', 'parts', 'colours'}:
+        raise ValueError('Invalid Sidekick character appearance')
+    path = Path(__file__).resolve().with_name('sidekick-v1.json')
+    if not path.is_file():
+        path = Path(__file__).resolve().parents[1] / 'crates/core/src/appearance/sidekick-v1.json'
+    catalogue = json.loads(path.read_text())
+    race = value['race']
+    if type(race) is not int or not 0 <= race < len(catalogue['races']) or type(value['female']) is not bool:
+        raise ValueError('Invalid Sidekick race or body')
+    limits = catalogue['parts'][catalogue['races'][race]['parts']]
+    slots = sorted(limits, key=int)
+    parts = value['parts']
+    if not isinstance(parts, list) or len(parts) != len(slots) or any(
+        type(choice) is not int or not 0 <= choice <= len(limits[slot])
+        for choice, slot in zip(parts, slots)
+    ):
+        raise ValueError('Invalid Sidekick parts')
+    colours = value['colours']
+    if not isinstance(colours, list) or len(colours) != 67 or any(
+        type(byte) is not int or not 0 <= byte <= 255 for byte in colours
+    ):
+        raise ValueError('Invalid Sidekick colours')
+    if any(code > (8 if i < len(catalogue['palette']) else 0)
+           for i, code in enumerate(code for byte in colours for code in (byte & 15, byte >> 4))):
+        raise ValueError('Invalid Sidekick swatches')
+    return dict(value)
+
+
 def validate(value):
     if isinstance(value, dict) and value.get('schema') == 1:
         return validate_legacy(value)
     if not isinstance(value, dict):
         raise ValueError('Invalid character appearance')
     schema = value.get('schema')
+    if type(schema) is int and schema == 4:
+        return validate_sidekick(value)
     expected = {'schema', 'parts', *FIELDS} | ({'dyes'} if schema == 3 else set())
     if set(value) != expected:
         raise ValueError('Invalid character appearance')

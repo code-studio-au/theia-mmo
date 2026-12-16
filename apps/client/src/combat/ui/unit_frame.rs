@@ -105,7 +105,9 @@ pub(super) enum Level {
 }
 
 #[derive(Component)]
-pub(super) struct WolfPortrait;
+pub(super) struct TargetPortrait(pub Handle<Image>);
+#[derive(Component)]
+pub(super) struct BossBadge;
 
 #[derive(Component)]
 pub(crate) struct PlayerPortrait;
@@ -173,7 +175,7 @@ pub(in crate::combat) fn portrait(
                 if player {
                     picture.insert(PlayerPortrait);
                 } else {
-                    picture.insert(WolfPortrait);
+                    picture.insert(TargetPortrait(image));
                 }
             }
             portrait.spawn((
@@ -185,6 +187,32 @@ pub(in crate::combat) fn portrait(
                 },
                 Pickable::IGNORE,
             ));
+            if !player {
+                portrait
+                    .spawn((
+                        BossBadge,
+                        Visibility::Hidden,
+                        Node {
+                            position_type: PositionType::Absolute,
+                            top: px(0),
+                            left: px(0),
+                            border: UiRect::all(px(1)),
+                            border_radius: BorderRadius::all(px(4)),
+                            padding: UiRect::axes(px(4), px(1)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.21, 0.06, 0.03)),
+                        BorderColor::all(crate::fantasy_ui::GOLD),
+                        Pickable::IGNORE,
+                    ))
+                    .with_child((
+                        Text::new("BOSS"),
+                        TextFont::from_font_size(12.)
+                            .with_font_weight(bevy::text::FontWeight::BOLD),
+                        TextColor(crate::fantasy_ui::GOLD),
+                        Pickable::IGNORE,
+                    ));
+            }
             portrait
                 .spawn((
                     if player { Level::Player } else { Level::Target },

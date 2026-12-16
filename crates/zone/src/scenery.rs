@@ -7,7 +7,7 @@ use theia_core::content::ContentId;
 
 use super::{Result, Zone, label, require};
 
-pub const MAX_SCENERY_PLACEMENTS: usize = 320;
+pub const MAX_SCENERY_PLACEMENTS: usize = 1_536;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +63,37 @@ mod tests {
             scale: 1.,
         }
     }
+    #[test]
+    fn dense_scenery_drafts_roundtrip_and_refuse_overflow_atomically() {
+        let mut editor = Editor::new(Zone::default()).unwrap();
+        let edits = (1..=MAX_SCENERY_PLACEMENTS)
+            .map(|id| Edit::PutScenery {
+                scenery: SceneryPlacement {
+                    id: id as u64,
+                    ..placement()
+                },
+            })
+            .collect();
+        apply(&mut editor, edits).unwrap();
+        let draft = Zone::from_json(&serde_json::to_vec(editor.zone()).unwrap()).unwrap();
+        assert_eq!(draft.scenery.len(), MAX_SCENERY_PLACEMENTS);
+
+        assert!(
+            apply(
+                &mut editor,
+                vec![Edit::PutScenery {
+                    scenery: SceneryPlacement {
+                        id: MAX_SCENERY_PLACEMENTS as u64 + 1,
+                        ..placement()
+                    },
+                }],
+            )
+            .is_err()
+        );
+        assert_eq!(editor.zone(), &draft);
+        assert_eq!(editor.revision(), 1);
+    }
+
     #[test]
     fn model_references_roundtrip_share_ids_history_and_exact_far_offsets() {
         let origin = [128_000_000_000., 0., -128_000_000_000.];

@@ -112,15 +112,7 @@ impl World {
     }
     pub fn creature_threat_entries_for(&self, npc: EntityKey) -> Option<&[Entry]> {
         let combat = self.combat.as_ref()?;
-        Some(
-            combat
-                .threat
-                .iter()
-                .chain(&combat.population_threat)
-                .find(|t| t.npc == npc)?
-                .table
-                .entries(),
-        )
+        Some(combat.threat_for(npc)?.table.entries())
     }
     pub fn creature_threat_metrics(&self) -> Option<Metrics> {
         let combat = self.combat.as_ref()?;
@@ -141,7 +133,11 @@ impl World {
         combat
             .threat
             .iter()
-            .chain(&combat.population_threat)
+            .chain(
+                combat
+                    .active_retaliators()
+                    .filter_map(|slot| combat.population_threat.get(slot)),
+            )
             .find_map(|t| t.error.as_deref())
     }
     pub(in crate::simulation) fn advance_creature_threat(&mut self) {
@@ -159,6 +155,12 @@ impl World {
     }
 }
 impl Authority {
+    pub(super) fn threat_for(&self, npc: EntityKey) -> Option<&Runtime> {
+        self.threat.as_ref().filter(|t| t.npc == npc).or_else(|| {
+            let slot = *self.retaliator_slots.get(&npc.entity.value())?;
+            self.population_threat.get(slot).filter(|t| t.npc == npc)
+        })
+    }
     pub(super) fn prepare_threat(
         &self,
         npc: EntityKey,
@@ -169,12 +171,15 @@ impl Authority {
             return Ok(None);
         }
         let runtime = self
-            .threat
-            .iter()
-            .chain(&self.population_threat)
-            .find(|t| t.npc == npc)
+            .threat_for(npc)
             .ok_or("Threat victim encounter unavailable")?;
-        if !runtime.ready() || !self.checked_reset_encounters()?.iter().any(|e| e.0 == npc) {
+        let checked = if self.field_retaliator_start == usize::MAX {
+            self.checked_reset_encounters()?.iter().any(|e| e.0 == npc)
+        } else {
+            self.population_encounter(npc)
+                .is_some_and(|(mode, _)| matches!(mode, Mode::Patrol | Mode::Chase | Mode::Attack))
+        };
+        if !runtime.ready() || !checked {
             return Err("Threat authority unavailable".into());
         }
         let mut table = runtime.table.clone();
@@ -204,9 +209,11 @@ impl Authority {
         if let Some(plan) = plan {
             let runtime = self
                 .threat
-                .iter_mut()
-                .chain(&mut self.population_threat)
-                .find(|t| t.npc == plan.npc)
+                .as_mut()
+                .or_else(|| {
+                    let slot = *self.retaliator_slots.get(&plan.npc.entity.value())?;
+                    self.population_threat.get_mut(slot)
+                })
                 .expect("Prepared threat authority");
             assert_eq!(runtime.npc, plan.npc, "Prepared exact threat encounter");
             runtime.table = plan.table;
@@ -216,61 +223,89 @@ impl Authority {
     /// Lifecycle-only cleanup after pursuit/reset/death. Never select or transfer
     /// here: retaliation may already have evaluated this tick. Early-frame
     /// selection still owns victim changes and their prepared path invalidation.
-    pub(super) fn retire_threat_encounter(&mut self) {
+    pub(super) fn retire_threat_encounter(&mut self, world: &World) {
         if self.threat.is_none() && self.population_threat.is_empty() {
             return;
         }
-        let encounters = self.checked_reset_encounters();
-        for runtime in self
-            .threat
-            .iter_mut()
-            .chain(&mut self.population_threat)
-            .filter(|r| r.ready())
-        {
-            match &encounters {
-                Ok(encounters) => {
-                    if let Some((npc, mode, _)) = encounters.iter().find(|e| e.0 == runtime.npc) {
-                        runtime.sync_encounter(
-                            *npc,
-                            *mode,
-                            self.creatures
-                                .iter()
-                                .any(|c| c.key == *npc && c.current > 0),
-                        );
-                    } else {
-                        runtime.table.clear();
-                    }
+        let encounters = match self.checked_awake_encounters(world) {
+            Ok(checked) => checked,
+            Err(error) => {
+                self.fail_threat(error.to_string());
+                return;
+            }
+        };
+        for (slot, (npc, mode, _)) in encounters {
+            let Some(runtime) = self
+                .threat
+                .as_mut()
+                .or_else(|| self.population_threat.get_mut(slot))
+            else {
+                self.fail_threat("Missing active threat encounter".into());
+                return;
+            };
+            if runtime.ready() && !runtime.table.entries().is_empty() {
+                if runtime.npc == npc {
+                    runtime.sync_encounter(
+                        npc,
+                        mode,
+                        world
+                            .creature_health(&self.creatures, npc)
+                            .is_some_and(|c| c.current > 0),
+                    );
+                } else {
+                    runtime.table.clear();
                 }
-                Err(error) => runtime.error = Some(error.to_string()),
             }
         }
     }
-    pub(in crate::simulation::combat) fn sync_threat(&mut self, world: &World) {
-        if let Some(mut runtime) = self.threat.take() {
-            let npc = self.pve.as_ref().map_or(runtime.npc, |p| p.npc);
-            self.sync_one_threat(world, &mut runtime, npc);
-            self.threat = Some(runtime);
+    fn fail_threat(&mut self, error: String) {
+        for runtime in self.threat.iter_mut().chain(&mut self.population_threat) {
+            runtime.error = Some(error.clone());
         }
-        let mut population = std::mem::take(&mut self.population_threat);
-        for runtime in &mut population {
-            self.sync_one_threat(world, runtime, runtime.npc);
-        }
-        self.population_threat = population;
     }
-    fn sync_one_threat(&mut self, world: &World, runtime: &mut Runtime, npc: EntityKey) {
+    pub(in crate::simulation::combat) fn sync_threat(&mut self, world: &World) {
+        let encounters = match self.checked_awake_encounters(world) {
+            Ok(checked) => checked,
+            Err(error) => {
+                self.fail_threat(error.to_string());
+                return;
+            }
+        };
+        let mut singleton = self.threat.take();
+        let mut population = std::mem::take(&mut self.population_threat);
+        let mut missing = false;
+        for (slot, (npc, mode, current)) in encounters {
+            let Some(runtime) = singleton.as_mut().or_else(|| population.get_mut(slot)) else {
+                missing = true;
+                break;
+            };
+            if runtime.npc == npc && mode == Mode::Patrol && runtime.table.entries().is_empty() {
+                continue;
+            }
+            self.sync_one_threat(world, runtime, npc, mode, current);
+        }
+        self.threat = singleton;
+        self.population_threat = population;
+        if missing {
+            self.fail_threat("Missing active threat encounter".into());
+        }
+    }
+    fn sync_one_threat(
+        &mut self,
+        world: &World,
+        runtime: &mut Runtime,
+        npc: EntityKey,
+        mode: Mode,
+        current: Option<LifeKey>,
+    ) {
         let result = (|| -> Result<()> {
             if !runtime.ready() {
                 return Ok(());
             }
-            let (_, mode, current) = self
-                .checked_reset_encounters()?
-                .into_iter()
-                .find(|e| e.0 == npc)
-                .ok_or("Threat lost exact encounter")?;
             if !runtime.sync_encounter(
                 npc,
                 mode,
-                self.creatures.iter().any(|c| c.key == npc && c.current > 0),
+                self.creature_at(world, npc).is_some_and(|c| c.current > 0),
             ) {
                 return Ok(());
             }

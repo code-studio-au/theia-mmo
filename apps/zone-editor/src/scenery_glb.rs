@@ -2,7 +2,8 @@
 //! Preserve embedded image bytes and standard material indices; no renderer fork.
 use super::*;
 use serde_json::{Value, json};
-const LIMIT: usize = 64 * 1024 * 1024;
+use std::collections::BTreeMap;
+const LIMIT: usize = theia_network::authored_world::MAX_AUTHORED_GLB_BYTES;
 const TABLES: [&str; 7] = [
     "accessors",
     "bufferViews",
@@ -43,6 +44,20 @@ fn word(bytes: &[u8], index: usize) -> Result<usize, String> {
     let word = bytes.get(index..index + 4).ok_or("Truncated GLB")?;
     Ok(u32::from_le_bytes(word.try_into().unwrap()) as usize)
 }
+
+fn view_bytes<'a>(view: &Value, binary: &'a [u8]) -> Result<(usize, &'a [u8]), String> {
+    let start = view.get("byteOffset").map(number).transpose()?.unwrap_or(0);
+    let length = number(&view["byteLength"])?;
+    if view["buffer"].as_u64().unwrap_or(0) != 0 || length == 0 {
+        return Err("glTF view outside buffer".into());
+    }
+    let data = start
+        .checked_add(length)
+        .and_then(|end| binary.get(start..end))
+        .ok_or("glTF view outside buffer")?;
+    Ok((start, data))
+}
+
 impl Glb {
     pub fn check_static(bytes: &[u8]) -> Result<(), String> {
         Self {
@@ -130,8 +145,8 @@ impl Glb {
         {
             return Err("Scenery export needs one canonical static standard-material mesh".into());
         }
-        let mut offsets = std::collections::BTreeMap::new();
-        let mut counts = std::collections::BTreeMap::new();
+        let mut offsets = BTreeMap::new();
+        let mut counts = BTreeMap::new();
         for key in TABLES {
             let destination = self
                 .document
@@ -157,19 +172,6 @@ impl Glb {
             }
             counts.insert(key, entries.len());
         }
-        for view in doc["bufferViews"].as_array_mut().unwrap() {
-            let start = view.get("byteOffset").map(number).transpose()?.unwrap_or(0);
-            let length = number(&view["byteLength"])?;
-            if view["buffer"].as_u64().unwrap_or(0) != 0
-                || length == 0
-                || start
-                    .checked_add(length)
-                    .is_none_or(|end| end > source.binary.len())
-            {
-                return Err("glTF view outside buffer".into());
-            }
-            view["byteOffset"] = json!(start + self.binary.len());
-        }
         for accessor in doc["accessors"].as_array_mut().unwrap() {
             if accessor.get("sparse").is_some() {
                 return Err("Sparse scenery accessors unsupported".into());
@@ -180,18 +182,34 @@ impl Glb {
                 counts["bufferViews"],
             )?;
         }
-        for image in doc["images"].as_array_mut().unwrap() {
+        let images = std::mem::take(doc["images"].as_array_mut().unwrap());
+        let mut image_indices = Vec::with_capacity(images.len());
+        let mut new_images = Vec::new();
+        let mut reused_views = BTreeMap::new();
+        for mut image in images {
             if image.get("uri").is_some() {
                 return Err("External scenery images unsupported".into());
             }
-            shift(
-                &mut image["bufferView"],
-                offsets["bufferViews"],
-                counts["bufferViews"],
-            )?;
+            let view_index = number(&image["bufferView"])?;
+            let view = doc["bufferViews"]
+                .get(view_index)
+                .ok_or("Unbound glTF reference")?;
+            let (_, bytes) = view_bytes(view, &source.binary)?;
+            if let Some((index, offset)) = self.existing_image(&image["mimeType"], bytes) {
+                image_indices.push(index);
+                reused_views.insert(view_index, offset);
+            } else {
+                image_indices.push(offsets["images"] + new_images.len());
+                image["bufferView"] = json!(offsets["bufferViews"] + view_index);
+                new_images.push(image);
+            }
         }
+        doc["images"] = Value::Array(new_images);
         for texture in doc["textures"].as_array_mut().unwrap() {
-            shift(&mut texture["source"], offsets["images"], counts["images"])?;
+            let index = image_indices
+                .get(number(&texture["source"])?)
+                .ok_or("Unbound glTF reference")?;
+            texture["source"] = json!(index);
             if let Some(sampler) = texture.get_mut("sampler") {
                 shift(sampler, offsets["samplers"], counts["samplers"])?;
             }
@@ -254,13 +272,26 @@ impl Glb {
                 }
             }
         }
-        if self
-            .binary
-            .len()
-            .checked_add(source.binary.len())
-            .is_none_or(|n| n > LIMIT)
+        let mut binary = Vec::new();
+        for (index, view) in doc["bufferViews"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
         {
-            return Err("Scenery export exceeds GLB byte budget".into());
+            let (_, data) = view_bytes(view, &source.binary)?;
+            let offset = if let Some(offset) = reused_views.get(&index) {
+                *offset
+            } else {
+                let offset = self.binary.len() + binary.len();
+                if offset + data.len().next_multiple_of(4) > LIMIT {
+                    return Err("Scenery export exceeds GLB byte budget".into());
+                }
+                binary.extend_from_slice(data);
+                binary.resize(binary.len().next_multiple_of(4), 0);
+                offset
+            };
+            view["byteOffset"] = json!(offset);
         }
         for key in TABLES {
             self.document[key]
@@ -268,8 +299,23 @@ impl Glb {
                 .unwrap()
                 .append(doc[key].as_array_mut().unwrap());
         }
-        self.binary.extend(source.binary);
+        self.binary.extend(binary);
         Ok(offsets["meshes"])
+    }
+
+    fn existing_image(&self, mime: &Value, bytes: &[u8]) -> Option<(usize, usize)> {
+        self.document["images"]
+            .as_array()?
+            .iter()
+            .enumerate()
+            .find_map(|(index, image)| {
+                if &image["mimeType"] != mime {
+                    return None;
+                }
+                let view = self.document["bufferViews"].get(number(&image["bufferView"]).ok()?)?;
+                let (offset, candidate) = view_bytes(view, &self.binary).ok()?;
+                (candidate == bytes).then_some((index, offset))
+            })
     }
     pub fn instance(
         &mut self,
@@ -332,7 +378,9 @@ mod tests {
     #[test]
     fn static_scenery_merge_preserves_image_bytes_and_rebases_all_references() {
         let mut base = fixture();
-        let source = fixture().finish().unwrap();
+        let mut source = fixture();
+        source.binary[12..16].copy_from_slice(&[21, 22, 23, 24]);
+        let source = source.finish().unwrap();
         let mesh = base.append(&source).unwrap();
         assert_eq!(mesh, 1);
         let transform = Transform::from_xyz(0.125, 3., -4.).with_scale(Vec3::splat(2.));
@@ -358,8 +406,24 @@ mod tests {
         );
         assert_eq!(doc["materials"][1]["normalTexture"]["index"], 1);
         assert_eq!(doc["bufferViews"][3]["byteOffset"], 28);
-        assert_eq!(&result.binary[28..32], &[12, 13, 14, 15]);
+        assert_eq!(&result.binary[28..32], &[21, 22, 23, 24]);
         assert_eq!(doc["nodes"][1]["translation"], json!([0.125, 3.0, -4.0]));
+    }
+    #[test]
+    fn scenery_merge_reuses_identical_images_without_sharing_materials_or_samplers() {
+        let source = fixture().finish().unwrap();
+        let mut base = fixture();
+        assert_eq!(base.append(&source).unwrap(), 1);
+        let result = Glb::read(&base.finish().unwrap()).unwrap();
+        let doc = result.document;
+        assert_eq!(doc["images"].as_array().unwrap().len(), 1);
+        assert_eq!(doc["textures"][1], json!({"source":0,"sampler":1}));
+        assert_eq!(doc["materials"][1]["normalTexture"]["index"], 1);
+        assert_eq!(doc["accessors"][1]["bufferView"], 2);
+        assert_eq!(doc["bufferViews"][2]["byteOffset"], 16);
+        assert_eq!(doc["bufferViews"][3]["byteOffset"], 12);
+        assert_eq!(&result.binary[12..16], &[12, 13, 14, 15]);
+        assert_eq!(&result.binary[16..28], &(0u8..12).collect::<Vec<_>>());
     }
     #[test]
     fn scenery_glb_rejects_truncation_unbound_refs_noncanonical_and_extended_assets() {

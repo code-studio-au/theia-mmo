@@ -138,6 +138,65 @@ fn departure_during_chase_clears_attack_and_returns_without_following_old_jobs()
     assert_eq!(directive.mode, Mode::Patrol);
     assert_eq!(world.creature_pursuit_metrics().unwrap().arrivals, 1);
     assert_eq!(world.player_life_metrics().unwrap().strikes, 0);
+    let combat = world.combat.as_ref().unwrap();
+    assert_eq!(combat.pursuit_navigation.as_ref().unwrap().registered(), 0);
+}
+
+#[test]
+fn blocked_return_releases_its_mailbox_even_without_a_worker_reply() {
+    let rate = TickRate::Hz30;
+    let (mut world, npc) = fixture(rate);
+    let player = join(&mut world, 8018.);
+    let anchor = GlobalPosition::new(world.patrol_snapshot().unwrap().position).unwrap();
+    let mut position = anchor.metres();
+    position[0] += 1.;
+    let away = GlobalPosition::new(position).unwrap();
+    let mut combat = world.combat.take().unwrap();
+    let target = policy::Target {
+        key: combat.actors[&player].life.as_ref().unwrap().state.key(),
+        position: world.global_position(player).unwrap(),
+        alive: true,
+        visible: true,
+        in_melee: false,
+    };
+    let runtime = combat.pve.as_mut().unwrap().pursuit.as_mut().unwrap();
+    let scheduler = combat.pursuit_navigation.as_mut().unwrap();
+    // Stop pumping after acquiring a target, then simulate a failed return.
+    let observation = policy::Observation {
+        position: away,
+        alive: true,
+        candidates: &[],
+        target: None,
+        provoked: None,
+        blocked: false,
+    };
+    let chase = runtime
+        .advance(
+            1,
+            npc,
+            scheduler,
+            policy::Observation {
+                position: anchor,
+                candidates: &[target],
+                ..observation
+            },
+        )
+        .unwrap();
+    assert_eq!(chase.mode, Mode::Chase);
+    assert_eq!(scheduler.registered(), 1);
+    assert_eq!(
+        runtime
+            .advance(2, npc, scheduler, observation)
+            .unwrap()
+            .mode,
+        Mode::Return
+    );
+    let stalled = runtime
+        .advance(2 + 31 * u64::from(rate.hz()), npc, scheduler, observation)
+        .unwrap();
+    assert_eq!(stalled.mode, Mode::Blocked);
+    assert_eq!(scheduler.registered(), 0);
+    assert!(scheduler.pending(npc).is_none());
 }
 
 #[test]
@@ -666,6 +725,9 @@ fn threat_transfer_follows_exact_creature_authority_when_it_moves_into_pool() {
             ),
         };
         combat.retaliators = vec![idle, original];
+        // Match the slot index built by enable_population_player_life.
+        // The transferred authority is deliberately not in the first slot.
+        combat.retaliator_slots = [(other_key.entity.value(), 0), (npc.entity.value(), 1)].into();
         let old = combat.actors[&a].life.as_ref().unwrap().state.key();
         let next = combat.actors[&b].life.as_ref().unwrap().state.key();
         assert_eq!(combat.threat_policy_target_for(npc), Some(old));

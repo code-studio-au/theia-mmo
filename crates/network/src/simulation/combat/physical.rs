@@ -325,6 +325,11 @@ impl World {
                 .population_binding
                 .as_ref()
                 .ok_or("Physical damage requires a bound creature type")?;
+            let default_health = combat
+                .creatures
+                .iter()
+                .find(|c| self.creature_kind(c.key) == crate::targeting::Kind::Creature)
+                .map_or(super::DEVELOPMENT_HEALTH, |c| c.maximum);
             if self.population.is_none()
                 || combat.pve.is_some()
                 || combat.creatures.is_empty()
@@ -335,16 +340,10 @@ impl World {
                     .filter(|c| self.creature_kind(c.key).wildlife_id().is_none())
                     .any(|creature| {
                         creature.maximum
-                            != self.creature_kind(creature.key).maximum_health().unwrap_or(
-                                combat
-                                    .creatures
-                                    .iter()
-                                    .find(|c| {
-                                        self.creature_kind(c.key)
-                                            == crate::targeting::Kind::Creature
-                                    })
-                                    .map_or(super::DEVELOPMENT_HEALTH, |c| c.maximum),
-                            )
+                            != self
+                                .creature_kind(creature.key)
+                                .maximum_health()
+                                .unwrap_or(default_health)
                             || self.creature_definition(creature.key) != Some(binding.definition())
                     })
             {
@@ -407,7 +406,7 @@ impl Authority {
             && self.pve.is_none()
             && self.lives.as_ref().is_some_and(|lives| lives.ready())
             && self.reset.as_ref().is_none_or(|reset| reset.ready())
-            && self.population_threat.iter().all(|threat| threat.ready())
+            && self.threats_ready()
             && self
                 .physical
                 .as_ref()
@@ -464,10 +463,9 @@ impl Authority {
         if life.actor != actor {
             return Err("Physical attacker life is stale".into());
         }
-        let victim = self
-            .creatures
-            .iter()
-            .find(|c| c.key == target && c.current > 0)
+        let victim = world
+            .creature_health(&self.creatures, target)
+            .filter(|c| c.current > 0)
             .ok_or("Missing physical victim")?;
         let plan = self
             .physical
@@ -538,7 +536,9 @@ impl Authority {
             || !player.state.alive()
             || world.entity_key(target.actor.entity.value()) != Some(target.actor)
             || world.creature_definition(npc).is_none()
-            || !self.creatures.iter().any(|c| c.key == npc && c.current > 0)
+            || world
+                .creature_health(&self.creatures, npc)
+                .is_none_or(|c| c.current == 0)
         {
             return Ok(None);
         }

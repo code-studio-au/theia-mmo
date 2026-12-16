@@ -234,9 +234,8 @@ impl Authority {
         attacker: EntityKey,
     ) -> Result<DefenderState> {
         let creature = self
-            .creatures
-            .iter()
-            .find(|c| c.key == npc && c.current > 0)
+            .creature_at(world, npc)
+            .filter(|c| c.current > 0)
             .ok_or("Missing ordinary creature")?;
         let position = world
             .global_position(attacker.entity.value())
@@ -258,9 +257,8 @@ impl Authority {
         target: LifeKey,
     ) -> Result<DefenderState> {
         let creature = self
-            .creatures
-            .iter()
-            .find(|c| c.key == npc && c.current > 0)
+            .creature_at(world, npc)
+            .filter(|c| c.current > 0)
             .ok_or("Missing ordinary creature")?;
         let id = target.actor.entity.value();
         let actor = self.actors.get(&id).ok_or("Missing ordinary player")?;
@@ -311,9 +309,8 @@ impl Authority {
             return Err("Ordinary attacker life is stale".into());
         }
         let victim = self
-            .creatures
-            .iter()
-            .find(|c| c.key == target && c.current > 0)
+            .creature_at(world, target)
+            .filter(|c| c.current > 0)
             .ok_or("Missing ordinary victim")?;
         let health = victim.current;
         let state = self.ordinary_creature_state(world, target, actor)?;
@@ -414,7 +411,7 @@ impl Authority {
             || !player.state.alive()
             || world.entity_key(target.actor.entity.value()) != Some(target.actor)
             || world.creature_definition(npc).is_none()
-            || !self.creatures.iter().any(|c| c.key == npc && c.current > 0)
+            || self.creature_at(world, npc).is_none_or(|c| c.current == 0)
         {
             return Ok(None);
         }

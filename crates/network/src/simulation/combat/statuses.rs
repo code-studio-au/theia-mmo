@@ -118,6 +118,7 @@ impl Registry {
     }
     pub(super) fn views(
         &self,
+        world: &World,
         owner: Option<EntityKey>,
         focus: GlobalPosition,
         creatures: &[Health],
@@ -126,10 +127,8 @@ impl Registry {
             .values()
             .filter(|s| {
                 Some(s.target) == owner
-                    || creatures.iter().any(|c| {
-                        c.key == s.target
-                            && c.current > 0
-                            && crate::targeting::relevant(focus, c.position)
+                    || world.creature_health(creatures, s.target).is_some_and(|c| {
+                        c.current > 0 && crate::targeting::relevant(focus, c.position)
                     })
             })
             .map(|s| Status {
@@ -158,9 +157,8 @@ impl Authority {
             };
             let effect = statuses.effect(&instance);
             let target_alive = if effect.periodic() {
-                self.creatures
-                    .iter()
-                    .any(|c| c.key == instance.target && c.current > 0)
+                self.creature_at(world, instance.target)
+                    .is_some_and(|c| c.current > 0)
             } else {
                 self.player_alive(instance.target.entity.value())
             };
@@ -189,10 +187,9 @@ impl Authority {
                 );
             }
             if effect.periodic()
-                && !self
-                    .creatures
-                    .iter()
-                    .any(|c| c.key == instance.target && c.current > 0)
+                && world
+                    .creature_health(&self.creatures, instance.target)
+                    .is_none_or(|c| c.current == 0)
             {
                 statuses.remove_target(instance.target);
             } else if !step.expired {

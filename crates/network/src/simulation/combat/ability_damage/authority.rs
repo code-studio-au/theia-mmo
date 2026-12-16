@@ -221,10 +221,9 @@ impl Authority {
         if life.actor != hit.actor {
             return Err("Ability-damage source incarnation is stale".into());
         }
-        let victim = self
-            .creatures
-            .iter()
-            .find(|c| c.key == hit.target && c.current > 0)
+        let victim = world
+            .creature_health(&self.creatures, hit.target)
+            .filter(|c| c.current > 0)
             .ok_or("Ability-damage target is unavailable")?;
         let health = victim.current;
         let state = self.ordinary_creature_state(world, hit.target, hit.actor)?;

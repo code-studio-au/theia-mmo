@@ -85,6 +85,9 @@ impl Worker {
         Self::spawn(Query::new(&tiles)?, store.identity())
     }
     pub fn spawn(query: Query, navigation: [u8; 32]) -> Result<Self> {
+        Self::from_shared(std::sync::Arc::new(query), navigation)
+    }
+    pub(crate) fn from_shared(query: std::sync::Arc<Query>, navigation: [u8; 32]) -> Result<Self> {
         let (sender, jobs) = mpsc::sync_channel::<Request>(1);
         let (results, receiver) = mpsc::sync_channel(1);
         std::thread::Builder::new()

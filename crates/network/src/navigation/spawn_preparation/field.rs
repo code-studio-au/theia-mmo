@@ -1,0 +1,261 @@
+//! Single homes use their local navmesh as their access point. They do not
+//! inherit the camp polygon or the road to their template group's camp.
+use super::{Checks, INTER_GROUP_SPACING, Prepared};
+use crate::{Result, procedural, targeting};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use theia_core::coordinates::GlobalPosition;
+
+type Proposal = (u64, f64, f64, f64);
+type Admission = std::result::Result<GlobalPosition, &'static str>;
+
+#[derive(Default)]
+pub struct FieldReport {
+    /// Preserve the original metres for exactly one projection on every load.
+    /// Only the checked feet in Prepared enter the simulation.
+    pub accepted: Vec<Proposal>,
+    pub rejected: BTreeMap<&'static str, usize>,
+}
+
+impl Checks<'_> {
+    pub(crate) fn field(
+        &self,
+        prepared: &mut Prepared,
+        proposals: &[Proposal],
+        strict: bool,
+    ) -> Result<FieldReport> {
+        if prepared.source != self.store.identity()
+            || prepared.navigation != self.navigation
+            || proposals.len() > targeting::MAX_FIELD_HOMES
+            || prepared.points.len() + proposals.len() > targeting::MAX_POPULATION
+        {
+            return Err("Field population exceeds its checked world or capacity".into());
+        }
+        let mut report = FieldReport::default();
+        if proposals.is_empty() {
+            return Ok(report);
+        }
+        let mut spacing = Spacing::new(
+            prepared
+                .request
+                .minimum_spacing_metres
+                .max(INTER_GROUP_SPACING),
+        );
+        for &point in &prepared.points {
+            spacing.insert(point);
+        }
+        let mut owners = prepared
+            .patches
+            .iter()
+            .map(|p| p.owner)
+            .collect::<BTreeSet<_>>();
+        let mut extra = self.grounding_shared();
+        let mut feet = Vec::with_capacity(proposals.len());
+        // Check geometry in parallel, then arbitrate spacing in input order.
+        // Neither thread scheduling nor an editor rejection can shift the
+        // authority's effective priority among the rows which were published.
+        for (i, (&row, result)) in proposals
+            .iter()
+            .zip(self.check_homes(proposals)?)
+            .enumerate()
+        {
+            let result = result.and_then(|point| {
+                if spacing.overlaps(point) {
+                    Err("spacing")
+                } else {
+                    Ok(point)
+                }
+            });
+            match result {
+                Ok(point) => {
+                    spacing.insert(point);
+                    let owner = procedural::owner(point).ok_or("Invalid checked field owner")?;
+                    if owners.insert(owner) {
+                        extra.patch(owner)?;
+                    }
+                    feet.push(point);
+                    report.accepted.push(row);
+                }
+                Err(reason) if strict => {
+                    return Err(
+                        format!("Field home {i} from group {} failed {reason}", row.0).into(),
+                    );
+                }
+                Err(reason) => *report.rejected.entry(reason).or_default() += 1,
+            }
+        }
+        prepared.points.extend(feet);
+        prepared.patches.extend(extra.patches());
+        Ok(report)
+    }
+
+    fn check_homes(&self, proposals: &[Proposal]) -> Result<Vec<Admission>> {
+        let check = |rows: &[Proposal]| -> Result<Vec<Admission>> {
+            let mut ground = self.grounding_shared();
+            let mut results = Vec::with_capacity(rows.len());
+            for &(_, x, y, z) in rows {
+                let Some(point) =
+                    GlobalPosition::new([x, y, z]).filter(|p| procedural::owner(*p).is_some())
+                else {
+                    results.push(Err("outside_world"));
+                    continue;
+                };
+                let Ok(sampled) = self.query.sample(point) else {
+                    results.push(Err("navigation"));
+                    continue;
+                };
+                let Some(id) = procedural::owner(sampled) else {
+                    results.push(Err("outside_world"));
+                    continue;
+                };
+                // A broken collision package must fail export, even when the
+                // editor is authorized to discard individual unsuitable homes.
+                ground.patch(id)?;
+                results.push(ground.at(sampled).map_err(|_| "support_or_clearance"));
+            }
+            Ok(results)
+        };
+        if proposals.len() < 256 {
+            return check(proposals);
+        }
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(8);
+        std::thread::scope(|scope| {
+            let handles = proposals
+                .chunks(proposals.len().div_ceil(workers))
+                .map(|rows| {
+                    std::thread::Builder::new()
+                        .name("field-check".into())
+                        .spawn_scoped(scope, move || check(rows))
+                })
+                .collect::<std::io::Result<Vec<_>>>()?;
+            let mut results = Vec::with_capacity(proposals.len());
+            for handle in handles {
+                results.extend(
+                    handle
+                        .join()
+                        .map_err(|_| "Field validation worker failed")??,
+                );
+            }
+            Ok(results)
+        })
+    }
+}
+
+/// Same horizontal distance test as Prepared::append. A cell covers one
+/// separation distance, so all possible neighbours lie within a 3×3 stencil.
+struct Spacing {
+    distance: f64,
+    cells: HashMap<(i64, i64), Vec<[f64; 2]>>,
+}
+
+impl Spacing {
+    fn new(distance: f64) -> Self {
+        Self {
+            distance,
+            cells: HashMap::new(),
+        }
+    }
+    fn cell(&self, x: f64, z: f64) -> (i64, i64) {
+        (
+            (x / self.distance).floor() as i64,
+            (z / self.distance).floor() as i64,
+        )
+    }
+    fn insert(&mut self, point: GlobalPosition) {
+        let [x, _, z] = point.metres();
+        self.cells.entry(self.cell(x, z)).or_default().push([x, z]);
+    }
+    fn overlaps(&self, point: GlobalPosition) -> bool {
+        let [x, _, z] = point.metres();
+        let (cx, cz) = self.cell(x, z);
+        (cx - 1..=cx + 1).any(|a| {
+            (cz - 1..=cz + 1).any(|b| {
+                self.cells.get(&(a, b)).is_some_and(|others| {
+                    others
+                        .iter()
+                        .any(|[ox, oz]| (x - ox).hypot(z - oz) < self.distance)
+                })
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn checked_home_separation_includes_camps_and_diagonal_neighbours() {
+        let point = |x, z| GlobalPosition::new([x, 0., z]).unwrap();
+        let mut spacing = Spacing::new(2.5);
+        spacing.insert(point(12., 12.));
+        assert!(spacing.overlaps(point(12., 12.)));
+        assert!(spacing.overlaps(point(13., 13.)));
+        assert!(spacing.overlaps(point(9.51, 12.)));
+        assert!(!spacing.overlaps(point(9.5, 12.)));
+        assert!(!spacing.overlaps(point(10., 10.)));
+    }
+
+    #[test]
+    #[ignore = "requires THEIA_COVENANT_PACKAGE with imported terrain and regional navigation"]
+    fn publishing_filtered_homes_and_strict_admission_agree_on_feet_and_identity() {
+        use crate::{authored_world, navigation, simulation::population::authoring};
+        let root = std::path::PathBuf::from(std::env::var_os("THEIA_COVENANT_PACKAGE").unwrap());
+        let store = authored_world::Store::open(&root.join("world")).unwrap();
+        let nav = navigation::Store::open(&root.join("navigation"), store.identity()).unwrap();
+        let zone = theia_zone::Zone::load_with_ground(
+            &root.join("zone.json"),
+            store.imported().map(|s| &***s),
+        )
+        .unwrap();
+        let first = zone.spawn_groups.iter().find(|g| g.enabled).unwrap();
+        let access = authoring::local_access(&zone, first).unwrap();
+        let request = authoring::request(&zone, first.id, 3., access).unwrap();
+        let checks = Checks::new(&store, &nav).unwrap();
+        let prepare = || checks.group(&request).unwrap().0.into_prepared().unwrap();
+        let mut export = prepare();
+        let mut authority = prepare();
+        assert!(std::sync::Arc::ptr_eq(
+            &export.patches[0],
+            &authority.patches[0]
+        ));
+        let [x, y, z] = export.points[0].metres();
+        let mut rows = vec![
+            (first.id, x, y, z),
+            (first.id, x, y + 40., z),
+            (first.id, -1., y, z),
+        ];
+        for dx in -9..=9 {
+            for dz in -9..=9 {
+                let [x, y, z] = zone
+                    .surface_position([x + f64::from(dx) * 3.5, z + f64::from(dz) * 3.5])
+                    .unwrap();
+                rows.push((first.id, x, y, z));
+            }
+        }
+        let report = checks.field(&mut export, &rows, false).unwrap();
+        assert!(!report.accepted.is_empty());
+        assert!(report.rejected["spacing"] >= 1);
+        assert!(report.rejected["navigation"] >= 1);
+        assert_eq!(report.rejected["outside_world"], 1);
+        assert_eq!(
+            report.accepted.len() + report.rejected.values().sum::<usize>(),
+            rows.len()
+        );
+        let mut invalid = report.accepted.clone();
+        invalid.push(rows[0]);
+        assert!(checks.field(&mut authority, &invalid, true).is_err());
+        assert_eq!(authority.points.len(), request.count);
+        let accepted = checks
+            .field(&mut authority, &report.accepted, true)
+            .unwrap();
+        assert_eq!(accepted.accepted, report.accepted);
+        assert_eq!(export.points, authority.points);
+        assert_eq!(
+            export.profile_identity([0; 32]),
+            authority.profile_identity([0; 32])
+        );
+        let distinct: BTreeSet<_> = authority.patches.iter().map(|p| p.owner).collect();
+        assert_eq!(distinct.len(), authority.patches.len());
+    }
+}

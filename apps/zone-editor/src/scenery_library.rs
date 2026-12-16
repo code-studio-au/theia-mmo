@@ -17,8 +17,8 @@ use std::{
 };
 
 pub(super) const MAX_LIBRARY_BYTES: usize = 256 * 1024 * 1024;
-const MAX_CATALOG_BYTES: usize = 512 * 1024;
-const MAX_CATALOG_ASSETS: usize = 512;
+const MAX_CATALOG_BYTES: usize = 768 * 1024;
+pub(super) const MAX_CATALOG_ASSETS: usize = 512;
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Entry {
@@ -115,6 +115,7 @@ struct Catalog {
     schema: u32,
     id: String,
     assets: Vec<Entry>,
+    regional_layer: Option<regional_layer::Binding>,
 }
 #[derive(Clone)]
 pub(super) struct Asset {
@@ -155,6 +156,7 @@ impl Entry {
 pub(super) struct Library {
     pub assets: BTreeMap<String, Asset>,
     pub restrictions: BTreeMap<String, Restriction>,
+    pub regional_layer: Option<Arc<regional_layer::Layer>>,
     root: Option<std::path::PathBuf>,
 }
 
@@ -385,28 +387,101 @@ impl Library {
                 return Err("Duplicate scenery asset ID".into());
             }
         }
+        let regional_layer = catalog
+            .regional_layer
+            .map(|binding| binding.load(root, total).map(Arc::new))
+            .transpose()?;
         Ok(Self {
             assets,
             restrictions: BTreeMap::new(),
+            regional_layer,
             root: Some(root.to_path_buf()),
         })
     }
 
-    pub fn wildlife(&self, kind: theia_network::targeting::Kind) -> Result<Vec<u8>, String> {
+    /// Optional companions to an imported regional scenery catalogue.
+    pub fn field_file(&self) -> Result<Option<PathBuf>, String> {
+        let Some(root) = &self.root else {
+            return Ok(None);
+        };
+        let file = root.join("field-enemies.json");
+        if !file.try_exists().map_err(|e| e.to_string())? {
+            return Ok(None);
+        }
+        let path = file.canonicalize().map_err(|e| e.to_string())?;
+        if path.parent() != Some(root.as_path()) || !path.is_file() {
+            return Err("Field homes must be a file alongside the scenery catalogue".into());
+        }
+        Ok(Some(path))
+    }
+
+    pub fn wildlife(
+        &self,
+        kind: theia_network::targeting::Kind,
+    ) -> Result<Vec<(String, Vec<u8>)>, String> {
+        let file = kind.wildlife_file().ok_or("Unknown wildlife model")?;
+        self.creature_files(
+            "wildlife",
+            file,
+            crate::creature_asset::wildlife_clips(kind),
+        )
+    }
+
+    pub fn enemy_assets(
+        &self,
+        enemy: theia_network::targeting::Enemy,
+    ) -> Result<Vec<(String, Vec<u8>)>, String> {
+        self.creature_files("enemies", enemy.file(), &crate::creature_asset::NAMES)
+    }
+
+    /// Accept only files from the species catalogue. Validate animation
+    /// envelopes before publishing any directory.
+    fn creature_files(
+        &self,
+        folder: &str,
+        file: &str,
+        clips: &[&str],
+    ) -> Result<Vec<(String, Vec<u8>)>, String> {
         let root = self
             .root
             .as_ref()
-            .ok_or("Load the biome scenery catalogue to include animal models")?;
-        let file = kind.wildlife_file().ok_or("Unknown wildlife model")?;
-        let path = root
-            .join("wildlife")
-            .join(file)
-            .canonicalize()
-            .map_err(|e| format!("Loading {file}: {e}"))?;
-        if !path.starts_with(root) {
-            return Err("Wildlife model escapes the local asset library".into());
+            .ok_or("Creature models require a scenery library")?;
+        let directory = root.join(folder);
+        let checked = |path: std::path::PathBuf| {
+            let file = path
+                .canonicalize()
+                .map_err(|e| format!("Loading {}: {e}", path.display()))?;
+            if !file.starts_with(root) {
+                return Err("Creature art escapes the local asset library".to_string());
+            }
+            Ok(file)
+        };
+        let model = checked(directory.join(file))?;
+        let mut assets = vec![(
+            file.to_owned(),
+            crate::creature_asset::read_with_clips(&model, clips)?,
+        )];
+        let portrait = format!(
+            "{}.png",
+            file.strip_suffix(".glb").ok_or("Expected creature GLB")?
+        );
+        let file = directory.join(&portrait);
+        if file.try_exists().map_err(|e| e.to_string())? {
+            let mut data = Vec::new();
+            std::fs::File::open(checked(file)?)
+                .map_err(|e| e.to_string())?
+                .take(256 * 1024 + 1)
+                .read_to_end(&mut data)
+                .map_err(|e| e.to_string())?;
+            if data.len() > 256 * 1024
+                || !data.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+                || data.get(16..24) != Some(&[0, 0, 0, 192, 0, 0, 0, 192][..])
+            {
+                return Err(format!("Invalid 192 px creature portrait {portrait}"));
+            }
+            assets.push((portrait, data));
         }
-        crate::creature_asset::read_with_clips(&path, crate::creature_asset::wildlife_clips(kind))
+        Ok(assets)
     }
 
     /// Register before DefaultPlugins. The reader only serves catalogued GLBs.

@@ -87,7 +87,20 @@ fn reconcile_observation(world: &mut World, state: &theia_network::client::State
         if existing.iter().any(|(_, life)| *life == source.life) {
             continue;
         }
-        let scene = world.resource::<Catalog>().scene.clone();
+        // A newly admitted client can receive a committed claim without ever
+        // seeing its live creature. Keep the loot motes and pick target in that
+        // case. A mixed population cannot assume the missing species was a wolf.
+        let kind = world
+            .get_resource::<Pending>()
+            .and_then(|p| p.observed(source.life.victim()))
+            .or_else(|| {
+                (world
+                    .get_resource::<Pending>()
+                    .is_none_or(|p| p.names.is_empty()))
+                .then_some(Kind::Creature)
+            });
+        let model = kind
+            .and_then(|kind| Some((kind, world.resource::<Catalog>().get(kind)?.scene.clone())));
         let owner = world
             .spawn((
                 CorpseVisual(*source),
@@ -98,7 +111,7 @@ fn reconcile_observation(world: &mut World, state: &theia_network::client::State
             ))
             .id();
         // Mesh picking reads the unskinned CPU positions in Bevy 0.20. This
-        // bounded dead-body pick surface follows the rendered wolf pose instead
+        // bounded dead-body pick surface follows the body on the ground instead
         // of exposing an invisible standing/bind-pose silhouette. No collider.
         let pick = world.resource::<PickAssets>();
         let mesh = pick.mesh.clone();
@@ -108,7 +121,8 @@ fn reconcile_observation(world: &mut World, state: &theia_network::client::State
             ChildOf(owner),
             Mesh3d(mesh),
             MeshMaterial3d(material),
-            Transform::from_xyz(0.1, -theia_network::world::PAWN_Y + 0.25, -0.1),
+            Transform::from_xyz(0.1, -theia_network::world::PAWN_Y + 0.25, -0.1)
+                .with_scale(Vec3::splat(kind.map_or(1., scale))),
             bevy::light::NotShadowCaster,
             bevy::light::NotShadowReceiver,
         ));
@@ -129,13 +143,20 @@ fn reconcile_observation(world: &mut World, state: &theia_network::client::State
                 bevy::light::NotShadowReceiver,
             ));
         }
+        let Some((kind, scene)) = model else {
+            continue;
+        };
         world.spawn((
             WorldAssetRoot(scene),
             ChildOf(owner),
-            Transform::from_xyz(0., -theia_network::world::PAWN_Y, 0.)
-                .with_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
+            if kind.wildlife_id().is_some() {
+                wildlife::pose(kind, true)
+            } else {
+                pose(kind)
+            },
             Visual {
                 owner,
+                kind,
                 previous: source.position,
                 locomotion: Locomotion::default(),
                 players: Vec::new(),
@@ -190,10 +211,8 @@ mod tests {
         world.init_resource::<Assets<StandardMaterial>>();
         world.init_resource::<crate::floating_origin::Frame>();
         world.insert_resource(Catalog {
-            scene: default(),
-            graph: default(),
-            nodes: vec![],
-            durations: vec![],
+            models: BTreeMap::from([("creature.glb", default())]),
+            ..default()
         });
         let (mut state, _) = crate::quest_journal::tests::fixture();
         let actor = state.quest_journal.as_ref().unwrap().actor;

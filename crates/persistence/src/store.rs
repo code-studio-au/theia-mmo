@@ -22,7 +22,7 @@ mod vendors;
 pub const MAX_BATCH: usize = 8;
 const TIMEOUT: Duration = Duration::from_secs(3);
 const MIGRATION_LOCK: i64 = -0x5448_4549_4100_0001;
-const MIGRATIONS: [&str; 17] = [
+const MIGRATIONS: [&str; 18] = [
     include_str!("../migrations/0001_characters.sql"),
     include_str!("../migrations/0002_development_bindings.sql"),
     include_str!("../migrations/0003_accounts.sql"),
@@ -40,6 +40,7 @@ const MIGRATIONS: [&str; 17] = [
     include_str!("../migrations/0015_character_appearance.sql"),
     include_str!("../migrations/0016_full_character_appearance.sql"),
     include_str!("../migrations/0017_character_dyes.sql"),
+    include_str!("../migrations/0018_sidekick_appearance.sql"),
 ];
 async fn bounded<T>(
     future: impl Future<Output = std::result::Result<T, tokio_postgres::Error>>,
@@ -495,8 +496,5 @@ pub(crate) fn validate_identity(issuer: &str, subject: &str) -> Result<()> {
 }
 
 fn decode_appearance(bytes: Vec<u8>) -> Result<theia_core::appearance::Appearance> {
-    let values: [u8; theia_core::appearance::BYTE_COUNT] = bytes
-        .try_into()
-        .map_err(|_| Error::Invalid("Invalid stored appearance length"))?;
-    theia_core::appearance::Appearance::from_bytes(values).map_err(Error::Invalid)
+    theia_core::appearance::Appearance::from_bytes(bytes).map_err(Error::Invalid)
 }

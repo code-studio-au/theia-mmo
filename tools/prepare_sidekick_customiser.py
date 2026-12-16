@@ -13,6 +13,7 @@ import numpy as np
 from convert_polygon_sidekick import Buffer, Geometry, dense_vec3, rig_template
 from curate_sidekick_accessories import curate
 from fit_polygon_headwear import DEMO, read, world
+from prepare_sidekick_combat import GAME_LOCOMOTION, LOCOMOTION
 from prepare_sidekick_lab import digest
 from rebake_sidekick_dwarf_animations import hierarchy, write_glb
 from sidekick_dwarf import DEPTH, WIDTH, height_profile, shape_positions
@@ -96,30 +97,75 @@ class Rig:
         self.names = {self.seed['nodes'][node]['name']: i for i, node in enumerate(self.joints)}
 
     def idle(self, path):
+        self.motion(path, {'Idle': 'Idle'})
+
+    def motion(self, path, clips, weapon=None, additional=None):
         driver = Buffer(self.seed)
         doc = driver.doc
         ids = {n['name']: i for i, n in enumerate(doc['nodes'])}
-        idle = next(a for a in self.source['animations'] if a['name'] == 'Idle')
-        samplers, channels = [], []
+        sources = [(self.source, self.binary, clips)]
+        if additional is not None:
+            sources.append(additional)
 
         @cache
-        def transfer(index):
-            kind = self.source['accessors'][index]['type']
-            return driver.array(accessor(self.source, self.binary, index), kind,
+        def transfer(source_id, index):
+            source, binary, _ = sources[source_id]
+            kind = source['accessors'][index]['type']
+            return driver.array(accessor(source, binary, index), kind,
                                 bounds=kind == 'SCALAR', target=None)
 
-        for channel in idle['channels']:
-            name = self.source['nodes'][channel['target']['node']]['name']
-            if name not in ids or channel['target']['path'] == 'weights':
-                continue
-            sampler = copy.copy(idle['samplers'][channel['sampler']])
-            for key in ('input', 'output'):
-                sampler[key] = transfer(sampler[key])
-            channels.append(dict(sampler=len(samplers),
-                                 target=dict(node=ids[name], path=channel['target']['path'])))
-            samplers.append(sampler)
-        doc['animations'] = [dict(name='Idle', samplers=samplers, channels=channels)]
+        animations = []
+        for source_id, (source, _, names) in enumerate(sources):
+            source_clips = {animation['name']: animation for animation in source['animations']}
+            for name, source_name in names.items():
+                if source_name not in source_clips:
+                    raise ValueError(f'Missing Sidekick source clip {source_name} for {path}')
+                clip = source_clips[source_name]
+                samplers, channels = [], []
+                for channel in clip['channels']:
+                    joint = source['nodes'][channel['target']['node']]['name']
+                    if joint not in ids or channel['target']['path'] == 'weights':
+                        continue
+                    sampler = copy.copy(clip['samplers'][channel['sampler']])
+                    for key in ('input', 'output'):
+                        sampler[key] = transfer(source_id, sampler[key])
+                    channels.append(dict(sampler=len(samplers),
+                                         target=dict(node=ids[joint], path=channel['target']['path'])))
+                    samplers.append(sampler)
+                animations.append(dict(name=name, samplers=samplers, channels=channels))
+        doc['animations'] = animations
+        if weapon is not None:
+            self.mount_sword(driver, ids['prop_r'], *weapon)
         write_glb(path, doc, driver.bytes)
+
+    def mount_sword(self, driver, socket, source, binary):
+        _, node = next((i, node) for i, node in enumerate(source['nodes'])
+                       if node['name'] == 'SidekickDemoSword')
+        if 'skin' in node or node.get('children'):
+            raise ValueError('Expected a rigid Sidekick sword')
+        _, prop = next((i, bone) for i, bone in enumerate(source['nodes']) if bone['name'] == 'prop_r')
+        if source['nodes'].index(node) not in prop.get('children', []):
+            raise ValueError('Expected the Sidekick sword below prop_r')
+        doc = driver.doc
+        mesh = copy.deepcopy(source['meshes'][node['mesh']])
+        for primitive in mesh['primitives']:
+            for key, index in primitive['attributes'].items():
+                primitive['attributes'][key] = driver.array(
+                    accessor(source, binary, index), source['accessors'][index]['type'],
+                    bounds=key == 'POSITION')
+            primitive['indices'] = driver.array(accessor(source, binary, primitive['indices']),
+                                                'SCALAR', '<u4', target=34963)
+        for key in ('materials', 'textures', 'samplers'):
+            if key in source:
+                doc[key] = copy.deepcopy(source[key])
+        for image in source.get('images', []):
+            view = source['bufferViews'][image['bufferView']]
+            start = view.get('byteOffset', 0)
+            image_view = driver.view(binary[start:start + view['byteLength']])
+            doc.setdefault('images', []).append(dict(image, bufferView=image_view))
+        doc['meshes'] = [mesh]
+        doc['nodes'][socket].setdefault('children', []).append(len(doc['nodes']))
+        doc['nodes'].append(dict(node, mesh=0))
 
     def part(self, source, binary, node, path, warp=None):
         source_mesh = source['meshes'][node['mesh']]
@@ -671,6 +717,50 @@ def build(lab, output, selected=(), previous_catalogue=None, cape_source=None):
         path.write_text(json.dumps(catalogue, indent=2) + '\n')
 
 
+def prepare_player_motion(lab, output):
+    """Use native Sidekick base locomotion on the same proportions as the wardrobe."""
+    catalogue = json.loads((output / 'catalogue.json').read_text())
+    folders = {Path(race['idle']).parent for race in catalogue['races']}
+    movement = {name: clip for name, clip in GAME_LOCOMOTION.items() if name not in LOCOMOTION}
+    stock_motion = None
+    for folder in sorted(folders):
+        race = folder.name
+        source = {
+            'dwarf': 'dwarf-all-animations',
+            'orc': 'orc-long-jaw-all-animations',
+            'halfling': 'dominion-halfling-all-animations',
+        }.get(race, 'art')
+        rig = Rig(lab / source / DEMO)
+        clips = {name: name for name in ('Idle', 'Walk', 'Run', 'Ready',
+                                         'Combo A', 'Combo B', 'Combo C', 'Recover')}
+        additional = None
+        if source == 'art':
+            if stock_motion is None:
+                stock_motion = read(lab / 'game-player' / 'character.glb')
+            additional = (*stock_motion, {name: name for name in movement})
+        else:
+            clips.update(movement)
+        weapon = (rig.source, rig.binary)
+        if race == 'halfling':
+            weapon = read(lab / 'dominion-halfling-arm-fit' / DEMO)
+        names = {clip['name'] for clip in rig.source['animations']}
+        death = next((name for name in ('Death', 'A_MOD_BL_Death_Head_F_Masc') if name in names), None)
+        if death:
+            clips['Death'] = death
+        destination = output / folder / 'player-motion.glb'
+        pending = destination.with_suffix('.pending.glb')
+        if race == 'halfling':
+            temporary = destination.with_suffix('.unfitted.glb')
+            try:
+                rig.motion(temporary, clips, weapon, additional)
+                fit_sidekick_halfling_arms.fit(temporary, pending)
+            finally:
+                temporary.unlink(missing_ok=True)
+        else:
+            rig.motion(pending, clips, weapon, additional)
+        pending.replace(destination)
+
+
 def repair_halfling_proportions(output):
     path = output / 'catalogue.json'
     catalogue = json.loads(path.read_text())
@@ -710,10 +800,14 @@ if __name__ == '__main__':
     parser.add_argument('--lab', type=Path, default=Path('build/sidekick-lab'))
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--race', action='append', choices=[r[0] for r in RACES])
+    parser.add_argument('--player-motion-only', action='store_true',
+                        help='Prepare the game animation drivers in an existing wardrobe')
     parser.add_argument('--previous-catalogue', type=Path, help='Catalogue used by existing saved looks')
     parser.add_argument('--cape-source', type=Path,
                         help='Prepared catalogue containing the approved POLYGON capes')
     args = parser.parse_args()
     approved = Path('build/sidekick-customiser/approved-capes')
     cape_source = args.cape_source or (approved if approved.is_dir() else None)
-    build(args.lab, args.output, args.race, args.previous_catalogue, cape_source)
+    if not args.player_motion_only:
+        build(args.lab, args.output, args.race, args.previous_catalogue, cape_source)
+    prepare_player_motion(args.lab, args.output)

@@ -144,7 +144,7 @@ fn membership_identity_count_boolean_and_nonfinite_coordinate_faults_fail_closed
         })
         .collect();
     let bytes = full.encode().unwrap();
-    assert_eq!(bytes.len(), 574);
+    assert_eq!(bytes.len(), 734); // TG04, 46-byte header and 16 × 43-byte targets.
     assert!(bytes.len() < MAX_BYTES);
     assert_eq!(State::decode(&bytes).unwrap(), full);
     full.targets.push(Target {
@@ -156,6 +156,31 @@ fn membership_identity_count_boolean_and_nonfinite_coordinate_faults_fail_closed
     let mut bad = bytes;
     bad[45] = (MAX_TARGETS + 1) as u8;
     assert!(State::decode(&bad).is_err());
+}
+
+#[test]
+fn regional_target_distinguishes_group_life_rank_and_neutrality_on_wire() {
+    let mut value = state();
+    value.targets[0].kind = Kind::Enemy {
+        enemy: targeting::Enemy::from_model("theia.foe.dragon.20.boss").unwrap(),
+        group: 110_007,
+        neutral: true,
+    };
+    let bytes = value.encode().unwrap();
+    assert_eq!(&bytes[..4], b"TG04");
+    assert_eq!(State::decode(&bytes).unwrap(), value);
+    let mut stale = bytes.clone();
+    stale[..4].copy_from_slice(b"TG03");
+    assert!(State::decode(&stale).is_err());
+    let mut wrong = bytes.clone();
+    wrong[81..89].fill(0);
+    assert!(State::decode(&wrong).is_err());
+    wrong = bytes.clone();
+    wrong[78] = 1; // Wildlife cannot smuggle a group identity.
+    assert!(State::decode(&wrong).is_err());
+    wrong = bytes;
+    wrong[81] ^= 1;
+    assert!(!value.same_view(&State::decode(&wrong).unwrap()));
 }
 #[test]
 fn profile_binding_rejects_baseline_world_identity_and_survives_target_removal() {

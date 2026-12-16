@@ -14,6 +14,8 @@ use ring::digest::{SHA256, digest};
 use serde::Deserialize;
 use std::path::Path;
 
+mod trunks;
+
 pub const GRAYBOX_ID: [u8; 32] = [0; 32];
 const MAX_PROFILE_BYTES: u64 = MAX_COLLISION_BYTES;
 const CELL_SIZE: f32 = 8.;
@@ -46,6 +48,9 @@ struct Profile {
     spawns: Vec<[f32; 3]>,
     #[serde(default)]
     static_shapes: Option<ShapeSet>,
+    /// Local X, base Y, Z, radius and height in metres. Imported regions only.
+    #[serde(default)]
+    trunks: Vec<[f32; 5]>,
 }
 
 /// Static conservative box for movement and camera clearance. Schema-1 fixtures
@@ -66,6 +71,7 @@ pub struct Terrain {
     pub package: Option<Manifest>,
     pub solids: Vec<Solid>,
     pub physics: StaticScene,
+    pub(crate) trunks: trunks::Index,
     object_collider_count: usize,
     ground_ceiling: f32,
     step_height: f32,
@@ -347,6 +353,7 @@ impl Terrain {
                 },
             });
         }
+        let trunks = trunks::Index::compile(profile.trunks, profile.regional, bounds)?;
         let mut terrain = Self {
             schema: profile.schema,
             regional: profile.regional,
@@ -356,6 +363,7 @@ impl Terrain {
             package: None,
             solids: profile.solids,
             physics: StaticScene::new(colliders),
+            trunks,
             object_collider_count,
             ground_ceiling,
             step_height: profile.step_height,

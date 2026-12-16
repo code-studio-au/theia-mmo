@@ -4,6 +4,280 @@ Dated implementation and verification evidence. Historical next steps and permis
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+16 December 2026 — P3-06/07/09/14, P5-08/09/17/19 Covenant R9
+
+The local [Seven Roads playtest](../content/zones/covenant/README.md) now
+defaults to `build/covenant-realm/seven-roads-r9`. Run
+`python3 tools/play_covenant.py --start crowsack-yard --fullscreen --window-size 3440x1440`
+to watch the pickets from the gate. R8 remains available through
+`--realm build/covenant-realm/seven-roads-r8`. The hosted launcher is unchanged.
+
+The nine starts share 47,692 enemies, half the previous roster. Of these,
+47,323 are solitary, including one scout per wilderness clearing. Each
+region has three bosses with ten guards each. Another 138 enemies defend
+ruins. The 32 existing quest wolves are separate. All 7,263 animal homes
+match R8. The visual world, collision, camera list and overview also match,
+so the gallery reuses 132 scenery views. Two new connected captures show
+the same camp at different stages of a patrol.
+
+The previous 91,833 supplemental enemies could pursue a player but lacked
+idle routes. The editor now exports measured radii. The survey removes
+blocked candidates and checks tree clearance after projection. The final
+46,852 supplemental enemies have terrain-checked excursions up to 4.5 m
+from home. Their median distance to the nearest hostile home rose from
+13.11 m to 20.87 m. During idle patrols guards stay in their own areas,
+with 4 m or 5 m limits. The guide shows all four areas per camp.
+
+All 210 guard routes were checked for containment. The [server and observer
+checks](client/PUBLIC_CREATURE_ATTACKS.md) exercised both roaming and combat.
+A private Linux Xvfb session using Vulkan llvmpipe at 960×600 showed all
+ten Crowsack guards changing position, a stationary boss and a ready Sidekick
+with the three-hit Sword Slash profile. The player stayed at the approach.
+The local server readiness allowance for population packages increased
+from 90 to 150 seconds after an 80-second load during editor exports.
+The subsequent native Linux launch used the AMD Radeon RX 7900 XTX
+(RADV NAVI31). X11 reported a focused 3440×1440 fullscreen window and
+the client enabled player controls at Crowsack Yard. This was a startup
+check. The connected patrol measurements came from the private session.
+
+16 December 2026 — P1-09/P2-04/07/09/14/P3-06/07/09/11/12/14/15/P5-08/09/17/19 Covenant R8
+
+The local [Seven Roads playtest](../content/zones/covenant/README.md) now
+defaults to `build/covenant-realm/seven-roads-r8`. To enter the capital, run
+`python3 tools/play_covenant.py --start valecrown --fullscreen --window-size 3440x1440`.
+The shared launcher feed and hosted game remain unchanged. The earlier
+world packages are preserved. The new export uses Zone Studio sculpt and
+paint operations, 277 placed scenery models across 28 pack families and
+347,294 placements. The [source guide](../content/zones/covenant/IMPORTS.md)
+documents 31 roadside imports and the Alpine material repair. All 36
+stone-related models sampled had texture bindings. Both formerly white
+cliffs now use Alpine rock textures across 1,800 placements.
+
+Six new Valecrown wards surround the original palace quarter. They add
+80 buildings, nine streets and 12 residents. The seven regions have 42
+large stops, 65 smaller stops, 212 interactive residents, 32 quests and
+85 atlas destinations. The field guide lists crews and guards. The Bevy
+gallery links each major work site, ruin, outer ward and camp to its map.
+All 132 offscreen views reached scene readiness without retractions on
+Linux with AMD Radeon RX 7900 XTX, RADV NAVI31, Mesa 26.3.2 and Vulkan.
+These scenery captures omit actors and the interface.
+
+The admission pass accepted 98,855 of 100,820 individual homes. The
+combined population has 95,384 enemies including 21 bosses, 7,263 neutral
+animals and 32 existing wolves. Of 91,833 solitary enemy homes, 91,667
+have a nearest hostile 10–20 m away. All additional homes clear road edges
+by at least 12 m and town centres by at least 62 m. Among 7,022 individual
+animals, 7,013 have a measured patrol, with a median radius of 33 m.
+The nine without an open route stay at home. All nine starting packages
+passed checks for shared art, population and distinct authored sources,
+with 2,089 navigation tiles each.
+
+An earlier export exhausted memory when a degenerate navigation portal
+repeated two endpoints. The [Landmass change](../third_party/landmass/THEIA.md)
+bounds that loop. Avian patch queries now use the immutable collider data
+without constructing a separate Bevy application per patch. The bounded
+R8 export completed with a 2,491,192 KiB maximum resident set. The
+[eight-observer test](client/PUBLIC_CREATURE_ATTACKS.md) verified targeting,
+attack timing, credit and respawn. Its quieter run measured 7.07 ms median,
+8.43 ms p95 and a 48.18 ms maximum across 240 steps. Some steps exceeded
+the 30 Hz budget. This is a short simulation with at most 16 visible
+targets per observer.
+
+The offline controller walked all 123 road guides, 31,632.7 m each way,
+and approached all 212 residents, six quest markers and an escort path.
+The [Stoneford regressions](world/KINEMATIC_CONTROLLER.md) passed on R8.
+In the connected Crowsack Yard test on Xvfb and software Vulkan, reset
+restored the starting XYZ on both peers after movement. Equipping the
+Valley Iron Sword on the Human Sidekick and pressing 2 once played the
+three combo clips and recovery. Three hits took a Sack Snatcher from 60 to
+11 HP. Evidence is in `build/covenant-realm/r8-live.log` and the local
+gallery. A separate native Radeon session entered Valecrown at 3440 × 1440
+fullscreen with developer settings enabled. Windows execution, long
+multiplayer sessions and remote delivery remain unverified.
+
+15 December 2026 — P1-10/P3-07/11/12/13/14/15/P4-08/P5-04/08/09/17/19 Covenant • The Seven Roads
+
+Run `python3 tools/play_covenant.py` from this checkout. The
+[Covenant guide](../content/zones/covenant/README.md) lists nine starting
+points and the Zone Studio shortcut. Under `build/covenant-realm/seven-roads-r5`,
+open `reviews/index.html` for the illustrated tour, `biomes.html` for each
+region’s art inventory and `field-guide.html` to filter the home positions
+by region, camp and species. The originals and earlier drafts remain local.
+
+The empty base matched the v4 heightfield and region mask. Zone Studio
+sculpted 102 of 3,648 tiles and applied 11,221 paint stamps. The
+[source inventory](../content/zones/covenant/IMPORTS.md) covers 146 Synty
+archives. The landscape uses 228 scenery models from 24 pack families in
+342,809 placements. All fall inside named regions. The five Nature Biomes
+packs account for 38,429 placements, including 20,274 canopy pieces.
+The full landscape includes 130,343 collision trunks, 65 wayside stops,
+seven settlements, a stone crossing and a covered mine gallery.
+
+The atlas shows 37 destinations. The server has 64 dialogue contacts and
+32 quests. Stories draw on the sibling atlas and campaigns, with local
+additions for residents, sites and bounties. Each region has three named
+leaders with ten guards apiece, plus field groups. The export admits 463
+to 493 new enemies per region, 3,413 in total including the 21 leaders.
+Together with 221 neutral animals and 32 wolves including escort attackers,
+this accounts for 3,666 lives. The server selects up to 16 nearby actors per
+observer and sleeps distant populations. The [client guide](client/ENEMY_PRESENTATION.md)
+describes visual selection, combat cues and limits.
+
+Eight packages have 884 baked navigation tiles each. The Crowsack Yard
+start adds three more. The offline controller traversed 72 road guides
+totalling 22.8 km in each direction. Tests checked 64 contact approaches,
+six quest markers, one escort route, both ways over Stoneford bridge
+and third-person camera clearance in the mine. All 3,634 new enemy and
+animal homes passed clearance checks against regional boxes and trunks.
+The Linux Bevy review produced 80 ready offscreen scenery views on an AMD
+Radeon RX 7900 XTX with RADV NAVI31 and Vulkan, Mesa 26.3.2. Zone Studio
+opened a private draft framing Millhaven.
+
+Connected Linux sessions used Xvfb with llvmpipe, LLVM 21.1.8 and Vulkan,
+Mesa 26.3.2. At each of the nine starts a new character entered the world,
+walked more than a metre and opened the map. All sessions stopped cleanly.
+The enemy home lists match across all nine exports. The server accepted
+Vessa’s *The Yellow Trail* and credited
+the first dialogue objective of Lysa’s *A Bird’s Foot in Flour*. At Crowsack
+Yard, equipping a wand and casting Arcane Bolt reduced a Sack Snatcher’s
+health from 60 to 39. The client showed the guards’ response.
+
+In a separate [eight-observer simulation](client/PUBLIC_CREATURE_ATTACKS.md)
+the median fixed step with snapshots took 7.74 ms across 240 steps, with
+10.27 ms at p95 and 11.26 ms maximum. The authority check verified enemy
+rank, credit and return to the home position with a new life after 30 seconds.
+
+Formatting, workspace Clippy with warnings denied, focused client, editor,
+network, baker and travel tests passed. The 38 Python checks include the import,
+population, biome and chart tests and motion checks on 27 rigs, 141 clips
+and 27 portraits. The Linux client rejected altered examples of a model,
+portrait, wildlife mesh, zone, navigation tile and route digest.
+Most buildings are exterior sets. Regional copies are read-only in Zone
+Studio. The mine has a roof over the existing surface. Full quest
+completion, native Windows play, live multiplayer load and persistent
+public play remain unverified. Local characters expire with their session.
+
+13 December 2026 — P1-10/P3-15/P5-19 Fantasy Village demo collision
+
+The local demo now carries static collision on 3,829 scenery placements.
+The bake binds the shipped prefab shapes and hierarchy to the existing visual
+placements. Solid hedges and large crops use fitted shapes where the source
+lacks blockers. Small dressing, flowers, vines and water remain passable.
+Five landscape mesh types use reduced collision geometry to fit the existing
+budgets. The heightfield tiles and visual GLB match revision 3 byte for byte.
+
+The shared Avian controller walked 9 m across each of the four bridge decks
+without losing ground contact. Capsule sweeps cleared a sampled open doorway
+and arch and stopped at a wall, fence, tree trunk and barrel. Revision 4
+loaded in the native Linux client and admitted a player to the local server.
+The bake, package, launcher and checks are under
+`build/fantasy-village-ingame/vendor-demo`.
+
+13 December 2026 — P1-10/P5-19 Fantasy Village demo visibility
+
+The static importer uses the Synty Generic Standard shader's authored alpha
+cutoff. A zero cutoff becomes an opaque glTF pass, which restores surfaces on
+the atlas even when the Unity tint alpha is zero. A fully covering layer
+replaces earlier passes on the same submesh. Transparent thatch fringes
+retain their separate pass.
+
+The shipped Fantasy Village demo review restores 3,104 mesh sections,
+including 177 roof sections and 1,571 prop sections. It retains all 5,385
+source placements from the previous review package. Fresh conversions of
+the wavey roof, barrel and large door confirmed textured opaque surfaces and
+preserved thatch and glass transparency. Fixed-camera renders show the roofs,
+fences and yard props. Revision 3 admitted the player in the native Linux
+client on the AMD Navi 31 renderer. The package and evidence are local under
+`build/fantasy-village-ingame/vendor-demo`. The review uses prefab material
+defaults and static approximations of the Unity scene.
+
+13 December 2026 — P1-10/P3-15/P5-17 Millhaven V3 atlas review
+
+The local atlas review uses the full 4,096 × 3,072 m V3 terrain with +Z north
+and −X east. It places 1,300 scenery instances, records 20 location markers,
+and traces roads and watercourses from the source terrain and atlas. The
+village service sites, both southern farms and the cave terrace have initial
+scenery. Crossings and quest markers are still authoring references.
+
+The imported-terrain exporter uses at most 64 cells per tile for its legacy
+spawn-support mesh. It publishes the full source terrain for streamed
+collision and rendering. The regression check covers both 1 m and 2 m
+exports and verifies a collision sample between the coarser mesh vertices.
+All 768 height tiles in the V3 review export match the source byte for byte.
+The export reached scene readiness with 1,399 authored meshes on Linux
+using Mesa 26.3.2 llvmpipe Vulkan without a window. The draft, placement
+map and export are under `build/millhaven-atlas-v3`.
+
+13 December 2026 — P1-10/P5-17/P5-19 Millhaven scenery review
+
+The local review draft adds 1,170 scenery placements across all 12 sectors
+of Millhaven's 4.58 km² region. It includes a furnished village green and
+working yards, farm equipment and crops, woodland trails, five field barns
+with static collision, and groves and waypoints across the countryside.
+The draft retains the 304 original placements and the authored terrain,
+roads, quest areas and population configuration. The matching catalogue
+includes 25 newly converted Synty models, 14 of which appear in the draft.
+
+The editor admits up to 1,536 scenery placements. Imported-terrain exports
+admit up to 1,048,576 combined visual triangles, enforce the existing
+solid-geometry and package budgets, and reuse identical embedded images.
+The 1,474-placement review export produced a 25.75 MiB visual GLB. The
+authoritative route test passed 5,698 capsule samples along the freight
+road, bridge and work lanes. Windowless rendering used Linux on Mesa
+26.3.2 llvmpipe Vulkan. Some original buildings still use greybox art.
+The local draft, exported package, editor launcher, map and verification
+logs are under `build/millhaven-dressing-20261213`. A connected player
+walkthrough remains outstanding.
+
+6 December 2026 — P2-09/P2-14/P3-14 Sidekick creation and sword run
+
+New character creation uses a closer shared camera across races and places the
+face higher in close-up. Face controls pair eyes, brows and ears before Nose.
+Component previews render above their onscreen size on the tested display.
+The sword run keeps the running motion through the torso and free arm and
+blends the sword arm toward its ready grip.
+
+Linux X11 with Mesa llvmpipe Vulkan verified fullscreen framing for Human, Orc
+and Halfling and checked both close-ups and rendered component tiles at
+3440 × 1440. A separate 1600 × 1000 run checked the paired Face buttons,
+equipped the sword and observed Vorrath using the carry blend.
+Capture directories are `build/sidekick-presentation-check-v2` and
+`build/sidekick-face-sword-check`.
+
+6 December 2026 — P2-09/P3-08/P3-14 Sidekick sword equipment and attacks
+
+The existing authoritative main-hand state now attaches the sword to the
+visible Sidekick rig. Each race uses its prepared right-hand mount and
+sword clips. Halflings use the fitted shortsword. Ordinary strikes use the
+upper-body layer during movement, and Sword Slash plays the authored
+sequence on the visible avatar.
+
+Native Linux X11 testing with Mesa 26.3.1 llvmpipe Vulkan equipped a
+Halfling's sword through the inventory and observed the armed running
+pose. A separate Vorrath run equipped the sword, selected a wolf, dealt
+15 damage with an accepted Sword Slash, and returned to the ready stance.
+See `build/sidekick-combat-native-v3/sidekick-combat.json` and
+`build/sidekick-combat-native-v3/world-sidekick-sword-slash.png`.
+A Radeon RX 7900 XTX Vulkan review session opened on the updated build.
+
+6 December 2026 — P2-08/P2-09/P2-14/P3-03 Sidekick player creation
+
+The native account roster now opens the Sidekick Player wardrobe for new
+characters. It uses the authored race defaults and shows the fitted part
+thumbnails in the game window. The account stores the selected race and
+body, part choices and swatches in the Sidekick appearance format. World
+entry uses the same local avatar, base locomotion and HUD portrait. Legacy
+character rows still load with their original appearance.
+
+The native Linux X11 check on Mesa 26.3.1 llvmpipe Vulkan created a Halfling
+with a different hairstyle and skin tone, entered the world, exercised
+movement and checked the resulting portrait. A preceding run also entered
+with the same saved appearance after restarting its isolated database.
+See `build/sidekick-ingame-native-v8/qualification.json` and
+`build/sidekick-ingame-native-v7/qualification.json`. A Radeon RX 7900 XTX
+Vulkan window was opened for local review. Sidekick equipment and combat
+presentation remain outside this locomotion check.
+
 30 November 2026 — P1-10/P5-19 local Synty pack browser
 
 The cross-pack repair handles legacy Unity model IDs, authored LOD selection,

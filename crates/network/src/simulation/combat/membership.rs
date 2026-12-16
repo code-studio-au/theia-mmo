@@ -70,11 +70,11 @@ impl Runtime {
     ) -> Result<()> {
         if npcs.is_empty()
             || npcs.len() > crate::targeting::MAX_POPULATION
-            || npcs.len() > profile.policy().maximum_opponents()
-            || npcs.iter().enumerate().any(|(i, key)| {
-                npcs[..i].iter().any(|prior| prior.entity == key.entity)
-                    || key.epoch != npcs[0].epoch
-            })
+            // The policy limits simultaneous opponents of one life.
+            // The local combat list must fit, regardless of realm size.
+            || npcs.len().min(crate::targeting::MAX_TARGETS) > profile.policy().maximum_opponents()
+            || npcs.iter().any(|key| key.epoch != npcs[0].epoch)
+            || npcs.iter().map(|k| k.entity).collect::<std::collections::BTreeSet<_>>().len() != npcs.len()
         {
             return Err(
                 "Membership creature registry exceeds bounds or contains invalid identities".into(),
@@ -94,13 +94,16 @@ impl Runtime {
         current: &[(EntityKey, bool, bool)],
     ) -> Result<State> {
         let keys: Vec<_> = current.iter().map(|entry| entry.0).collect();
-        Self::validate_npcs(&self.profile, &keys)?;
         let mut next = state.clone();
         let owner = next.owner();
-        for old in &self.npcs {
-            if !keys.contains(old) {
-                next.forget(tick, owner, *old)
-                    .map_err(|e| format!("Membership retirement refused: {e:?}"))?;
+        if self.npcs != keys {
+            Self::validate_npcs(&self.profile, &keys)?;
+            let present: std::collections::BTreeSet<_> = keys.iter().map(|k| k.entity).collect();
+            for old in &self.npcs {
+                if old.epoch != keys[0].epoch || !present.contains(&old.entity) {
+                    next.forget(tick, owner, *old)
+                        .map_err(|e| format!("Membership retirement refused: {e:?}"))?;
+                }
             }
         }
         for &(npc, resolved, active) in current {
@@ -199,16 +202,19 @@ impl Authority {
         if !self.population_physical_ready(world) {
             return Err("Membership lost checked creature authority".into());
         }
-        Ok(self
-            .creatures
-            .iter()
-            .map(|creature| Encounter {
-                npc: creature.key,
-                mode: self
+        Ok(world
+            .awake_population_slots(self.creatures.len())
+            .map(|slot| {
+                let creature = &self.creatures[slot];
+                let (mode, target) = self
                     .population_encounter(creature.key)
-                    .map_or(Mode::Patrol, |e| e.0),
-                target: self.population_encounter(creature.key).and_then(|e| e.1),
-                alive: creature.current > 0,
+                    .unwrap_or((Mode::Patrol, None));
+                Encounter {
+                    npc: creature.key,
+                    mode,
+                    target,
+                    alive: creature.current > 0,
+                }
             })
             .collect())
     }
@@ -225,7 +231,8 @@ impl Authority {
             return Ok(None);
         };
         if runtime.error.is_some()
-            || !runtime.contains(npc)
+            || !(runtime.contains(npc)
+                || (world.has_field() && self.creature_at(world, npc).is_some()))
             || world.entity_key(owner.actor.entity.value()) != Some(owner.actor)
             || !self
                 .actors
@@ -265,7 +272,9 @@ impl Authority {
             }
             let encounters = self.membership_encounters(world)?;
             let keys: Vec<_> = encounters.iter().map(|e| e.npc).collect();
-            Runtime::validate_npcs(&runtime.profile, &keys)?;
+            if keys != runtime.npcs {
+                Runtime::validate_npcs(&runtime.profile, &keys)?;
+            }
             runtime.states.retain(|id, state| {
                 world.players.contains_key(id)
                     && self
@@ -293,11 +302,7 @@ impl Authority {
                         let active = e.alive
                             && matches!(e.mode, Mode::Chase | Mode::Attack)
                             && (e.target == Some(owner)
-                                || self
-                                    .threat
-                                    .iter()
-                                    .chain(&self.population_threat)
-                                    .any(|t| t.npc == e.npc && t.contains(owner)));
+                                || self.threat_for(e.npc).is_some_and(|t| t.contains(owner)));
                         (e.npc, resolved, active)
                     })
                     .collect();

@@ -32,7 +32,7 @@ pub(crate) struct Config {
     pub(crate) assets: PathBuf,
     pub(crate) save: PathBuf,
     pub(crate) evidence: PathBuf,
-    customiser: bool,
+    pub(crate) customiser: bool,
 }
 #[derive(Resource)]
 pub(crate) struct Lab {
@@ -46,6 +46,23 @@ pub(crate) struct Lab {
     pub(crate) revision: u64,
     captures: u32,
 }
+impl Lab {
+    #[allow(dead_code)]
+    pub(crate) fn player(look: Look) -> Self {
+        Self {
+            look,
+            preview_parts: None,
+            original: None,
+            slot: 38,
+            property: 0,
+            all_packs: false,
+            status: String::new(),
+            revision: 1,
+            captures: 0,
+        }
+    }
+}
+
 #[derive(Resource)]
 pub(crate) struct Palette {
     image: Handle<Image>,
@@ -54,6 +71,16 @@ pub(crate) struct Palette {
     polygon: Option<PolygonPalette>,
 }
 impl Palette {
+    #[allow(dead_code)]
+    pub(crate) fn player(image: Handle<Image>, material: Handle<StandardMaterial>) -> Self {
+        Self {
+            image,
+            material,
+            revision: 0,
+            polygon: None,
+        }
+    }
+
     pub(crate) fn material(&self, polygon: bool) -> Handle<StandardMaterial> {
         if polygon && let Some(palette) = &self.polygon {
             return palette.material.clone();
@@ -576,7 +603,7 @@ fn finish_stage(
     lab.status = "Ready | right-drag to orbit | wheel to zoom".into();
 }
 
-fn apply_palette(
+pub(crate) fn apply_palette(
     cat: Res<Catalogue>,
     lab: Res<Lab>,
     mut palette: ResMut<Palette>,

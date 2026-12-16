@@ -2,6 +2,7 @@
 //! never the fixed step. Query/worker adapters do not move actors.
 pub mod authored_checks;
 pub mod escort;
+pub(crate) mod field_routes;
 pub mod query;
 pub mod scheduler;
 pub mod spawn_candidates;
@@ -19,11 +20,16 @@ use theia_core::{
     coordinates::{ChunkId, GlobalPosition},
 };
 pub const MANIFEST: &str = "navigation.manifest.json";
-pub const MAX_TILES: usize = 36;
+/// Sparse coverage of encounter sites across the regional heightfield.
+/// The editor includes their pursuit bounds without filling the space between sites.
+pub const MAX_TILES: usize = 4096;
+/// Match imported heightfields. Tiles use world elevation and tile-relative XZ.
+pub const MAX_ELEVATION: f32 = 1024.;
+const MAX_SURFACE_HEIGHT: f32 = MAX_ELEVATION + 1.;
 pub const MAX_VERTICES: usize = 8192;
 pub const MAX_POLYGONS: usize = 4096;
 pub const MAX_ROUTE_POINTS: usize = 256;
-pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
+pub const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
 pub const MAX_TILE_BYTES: usize = 2 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -112,7 +118,7 @@ impl Tile {
             if !p.iter().all(|v| v.is_finite())
                 || !(0. ..=128.).contains(&p[0])
                 || !(0. ..=128.).contains(&p[2])
-                || p[1].abs() > 129.
+                || p[1].abs() > MAX_SURFACE_HEIGHT
             {
                 return Err("Navigation vertex outside bounded tile-local frame".into());
             }
@@ -164,7 +170,7 @@ impl Tile {
                 !p.iter().all(|v| v.is_finite())
                     || !(0. ..=128.).contains(&p[0])
                     || !(0. ..=128.).contains(&p[2])
-                    || p[1].abs() > 129.
+                    || p[1].abs() > MAX_SURFACE_HEIGHT
             })
         {
             return Err("Navigation detail mesh exceeds bounds or has invalid vertices".into());
@@ -307,7 +313,12 @@ impl Manifest {
                 let p =
                     GlobalPosition::new(*point).ok_or("Invalid global navigation route point")?;
                 let tile = p.chunk(128).ok_or("Unaddressable navigation route point")?;
-                if point[1].abs() > 129. || !self.tiles.iter().any(|v| v.id == [tile.x, tile.z]) {
+                if point[1].abs() > f64::from(MAX_SURFACE_HEIGHT)
+                    || self
+                        .tiles
+                        .binary_search_by_key(&[tile.x, tile.z], |v| v.id)
+                        .is_err()
+                {
                     return Err(
                         "Navigation route references an absent tile or unsupported height".into(),
                     );
@@ -386,12 +397,11 @@ impl Store {
         &self.manifest
     }
     pub fn tile(&self, id: [i64; 2]) -> Result<Tile> {
-        let record = self
-            .manifest
-            .tiles
-            .iter()
-            .find(|v| v.id == id)
-            .ok_or("Navigation tile is not in this bounded package")?;
+        let tiles = &self.manifest.tiles;
+        let index = tiles
+            .binary_search_by_key(&id, |t| t.id)
+            .map_err(|_| "Navigation tile is not in this bounded package")?;
+        let record = &tiles[index];
         let path = self.root.join(tile_name(id)).canonicalize()?;
         if !path.starts_with(&self.root) {
             return Err("Navigation tile escaped package".into());

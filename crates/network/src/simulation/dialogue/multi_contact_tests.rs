@@ -24,6 +24,71 @@ fn request(sequence: u64, revision: u64, action: Action) -> Request {
         action,
     }
 }
+
+#[test]
+fn regional_contacts_keep_nearest_and_open_in_one_ordered_presence() {
+    use crate::dialogue_wire::{self as wire, MAX_VISIBLE_CONTACTS, Presence};
+    use theia_core::dialogue::catalog::MAX_CONTACTS;
+    let mut world = World::with_procedural([8060., 8000.], 1.).unwrap();
+    let mut entries = vec![];
+    let mut placements = vec![];
+    for i in 0..MAX_CONTACTS {
+        // Lexical catalogue order must follow this fixture's spatial order
+        // through the three-digit regional contact range.
+        let npc = format!("theia.resident-{i:03}");
+        let welcome = format!("{npc}.welcome");
+        entries.push(serde_json::json!({
+            "schema":1,"id":format!("{npc}.dialogue"),"npc":npc,
+            "name":"Resident","start":welcome,
+            "nodes":[{"id":welcome,"text":"Hello","choices":[]}]
+        }));
+        placements.push((
+            id(&npc),
+            Placement::Horizontal([8060. + 2.4 * i as f64 / (MAX_CONTACTS - 1) as f64, 8000.]),
+        ));
+    }
+    let data = serde_json::json!({
+        "schema":2,"id":"theia.contacts","revision":1,"contacts":entries
+    });
+    let profile =
+        Arc::new(Profile::from_catalog_json(&serde_json::to_vec(&data).unwrap()).unwrap());
+    let residents = world
+        .spawn_placed_contacts(profile.clone(), placements)
+        .unwrap();
+    let actor = world.join().unwrap();
+    let first = residents[0].guide;
+    let last = residents.last().unwrap().guide;
+    world.players.get_mut(&actor).unwrap().position = first.position;
+    assert_eq!(
+        world.visible_contacts(actor),
+        residents[..MAX_VISIBLE_CONTACTS]
+    );
+    world
+        .interact(actor, &request(1, 0, Action::Open(first.key)))
+        .unwrap();
+    world.players.get_mut(&actor).unwrap().position = last.position;
+    world.advance_dialogue();
+    let mut presence = Presence {
+        actor: world.entity_key(actor).unwrap(),
+        profile_hash: profile.hash(),
+        guide: None,
+        contacts: world.visible_contacts(actor),
+    };
+    assert_eq!(presence.contacts.len(), MAX_VISIBLE_CONTACTS);
+    assert_eq!(presence.contacts[0].guide, first);
+    assert_eq!(
+        &presence.contacts[1..],
+        &residents[MAX_CONTACTS - MAX_VISIBLE_CONTACTS + 1..]
+    );
+    let bytes = wire::encode_presence(&presence, &profile).unwrap();
+    assert_eq!(bytes.len(), 709);
+    assert_eq!(
+        wire::decode_presence(&bytes, &profile, presence.actor).unwrap(),
+        presence
+    );
+    presence.contacts.insert(1, residents[1].clone());
+    assert!(wire::encode_presence(&presence, &profile).is_err());
+}
 #[test]
 fn contacts_are_atomic_sorted_supported_and_bound_to_world_identity() {
     let mut a = World::with_procedural([8060., 8000.], 1.).unwrap();

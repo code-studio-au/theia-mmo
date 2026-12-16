@@ -339,7 +339,11 @@ fn os_trace(world: &mut World) {
                     .map(|target| {
                         serde_json::json!({
                             "entity":target.key.entity.value(),"epoch":target.key.epoch.value(),
-                            "position":target.position.metres(),"species":target.kind.wildlife_name(),
+                            "position":target.position.metres(),
+                            "species":target.kind.wildlife_name().or_else(|| target.kind.enemy_name()),
+                            "group":target.kind.enemy_group(),"level":target.kind.authored_level(),
+                            "boss":target.kind.boss(),
+                            "name":world.get_resource::<crate::creature_visual::Pending>().map(|p|p.name(target.kind)),
                         })
                     })
                     .collect::<Vec<_>>()
@@ -451,6 +455,7 @@ fn os_trace(world: &mut World) {
         data["npc_models"] = crate::dialogue::model_evidence(world);
         data["player_portrait"] = crate::player_portrait::evidence(world);
         data["player_locomotion"] = crate::reference_scene::locomotion::qualification(world);
+        data["sidekick_players"] = crate::sidekick_avatar::qualification(world);
         data["sidekick_knight"] = crate::reference_scene::sidekick::qualification(world).into();
         data["sword_pose"] = crate::reference_scene::attack::pose::evidence(world).into();
         data["render_frame"] = serde_json::json!({

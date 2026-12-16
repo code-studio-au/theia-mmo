@@ -654,15 +654,22 @@ fn present(
             .map_or(30., |s| f64::from(s.tick_hz));
         let health = combat.targets.iter().find(|h| Some(h.entity) == selected);
         panel.has_target = health.is_some_and(|h| h.current > 0);
-        panel.target_is_wolf = creature_visuals.is_some()
+        if creature_visuals.is_some()
             && selection.as_ref().is_none_or(|s| s.friendly.is_none())
-            && network.hostile_portrait_target(&state).is_some_and(|id| {
-                state.targeting.as_ref().is_some_and(|view| {
-                    view.targets
-                        .iter()
-                        .any(|t| t.key.entity == id && t.kind.wildlife_id().is_none())
-                })
-            });
+            && let Some(id) = network.hostile_portrait_target(&state)
+            && let Some(target) = state
+                .targeting
+                .as_ref()
+                .and_then(|view| view.targets.iter().find(|t| t.key.entity == id))
+        {
+            panel.target_portrait = target
+                .kind
+                .enemy_file()
+                .or_else(|| target.kind.wildlife_file());
+            panel.target_boss = target.kind.boss();
+            panel.target_is_wolf =
+                panel.target_portrait.is_none() && target.kind.wildlife_id().is_none();
+        }
         if let Some(health) = health {
             panel.target_level = state
                 .targeting
@@ -688,7 +695,7 @@ fn present(
             metrics.max_health = metrics.max_health.max(health.maximum);
             format!(
                 "{}: {} / {}",
-                if skin.is_some() {
+                if skin.is_some() || panel.target_portrait.is_some() {
                     "Health"
                 } else {
                     "Training target"

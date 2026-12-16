@@ -34,6 +34,7 @@ BASE_TEXTURES = ('_Albedo_Map', '_Main_Texture', '_Texture_Map', '_BaseMap', '_M
 COLLIDERS = {64, 65, 135, 136}
 MAX_LIBRARY_BYTES = 256 * 1024 * 1024
 FANTASY_TOWER_MODEL = 'Assets/Synty/PolygonFantasyKingdom/Models/SM_Bld_Preset_Tower_01_Optimized.fbx'
+GENERIC_STANDARD_SHADER = '3b44a38ec6f81134ab0f820ac54d6a93'
 
 
 def digest(data):
@@ -95,6 +96,15 @@ def material_plan(sources, path):
                     if name in textures and textures[name]['m_Texture'].get('fileID')), None)
     base = colours.get('_BaseColor', colours.get('_Color', dict(r=1, g=1, b=1, a=1)))
     alpha_mode = {'Transparent': 'BLEND', 'TransparentCutout': 'MASK'}.get(render_type, 'OPAQUE')
+    cutoff = floats.get('_Mask_Clip_Value', floats.get('_Cutoff', .5))
+    if (alpha_mode == 'MASK' and fields['m_Shader'].get('guid') == GENERIC_STANDARD_SHADER
+            and '_Alpha_Clip_Threshold' in floats):
+        cutoff = floats['_Alpha_Clip_Threshold']
+        if cutoff == 0:
+            # The shader discards only below its threshold. A zero threshold
+            # leaves the atlas solid even where the serialized tint alpha is zero.
+            alpha_mode = 'OPAQUE'
+            base = dict(base, a=1)
     if '/Water/' in path:
         base = dict(colours['_Water_Shallow_Color'], a=floats['_Water_Opacity'])
     result = {'name': fields['m_Name'], 'alphaMode': alpha_mode,
@@ -102,7 +112,7 @@ def material_plan(sources, path):
               'pbrMetallicRoughness': {'baseColorFactor': [base[k] for k in 'rgba'],
                                        'metallicFactor': 0., 'roughnessFactor': .8}}
     if alpha_mode == 'MASK':
-        result['alphaCutoff'] = floats.get('_Mask_Clip_Value', floats.get('_Cutoff', .5))
+        result['alphaCutoff'] = cutoff
     source_image = None
     if texture:
         if texture['m_Scale'] != dict(x=1, y=1) or texture['m_Offset'] != dict(x=0, y=0):
@@ -464,6 +474,11 @@ def export_model(sources, model, binding, output, scratch, plans, *, scenery=Non
             if index == material_count - 1:
                 # Unity draws extra MeshRenderer materials over the final submesh.
                 for extra in paths[material_count:]:
+                    if plans[extra][0]['alphaMode'] == 'OPAQUE':
+                        # The last opaque pass covers every earlier pass on this submesh.
+                        path = extra
+                        extras.clear()
+                        continue
                     previous = extras[-1] if extras else path
                     if extra != previous or plans[extra][0]['alphaMode'] == 'BLEND':
                         extras.append(extra)

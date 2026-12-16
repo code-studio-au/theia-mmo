@@ -507,10 +507,11 @@ impl World {
         else {
             return false;
         };
+        let slot = self.population_slots.get(&key.entity.value()).copied();
         if self
             .combat
             .as_mut()
-            .is_some_and(|c| !c.move_target(key, position))
+            .is_some_and(|c| !c.move_population_target(slot, key, position))
         {
             return false;
         }

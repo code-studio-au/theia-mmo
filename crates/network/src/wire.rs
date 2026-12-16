@@ -5,8 +5,8 @@ use theia_core::{
     identity::{EntityId, WorldEpoch},
 };
 
-// PN04 carries the complete modular catalogue and RGB clothing dyes. Reject older authenticated peers.
-pub const VERSION: u32 = 16;
+// PN05 carries legacy and Sidekick appearances. Reject older authenticated peers.
+pub const VERSION: u32 = 17;
 pub const MAX_PLAYERS: usize = 8;
 pub const MAX_BYTES: usize = 1200;
 pub const TICK_HZ: u32 = 30;

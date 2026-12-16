@@ -324,7 +324,8 @@ def play(world, players, clients, binaries, tick_hz=30, transport="renet", chunk
             raise ValueError(f'Missing {path}; build with cargo build --release --locked --workspace; see docs/world/DEVELOPMENT_WORLD.md for asset preparation or select --binaries explicitly')
     if authored_world is not None and (creature_profile is not None or population_config is not None or test_route is not None):
         checked = subprocess.run([str(client_binary), *scene, *route_options, '--configuration-report'],
-                                 env=client_environment(os.environ), capture_output=True, text=True, timeout=30)
+                                 env=client_environment(os.environ), capture_output=True, text=True,
+                                 timeout=90 if population_config is not None else 30)
         if checked.returncode:
             raise ValueError('Authored gameplay configuration failed: ' + checked.stderr.strip())
         try:
@@ -352,7 +353,9 @@ def play(world, players, clients, binaries, tick_hz=30, transport="renet", chunk
                                       stdout=log, stderr=subprocess.STDOUT)
             processes.append(server)
             address = None
-            deadline = time.monotonic() + 20
+            # The server independently validates all homes and builds their
+            # patrols. Seven Roads took 80 s during concurrent editor exports.
+            deadline = time.monotonic() + (150 if population_config is not None else 20)
             while time.monotonic() < deadline:
                 if stop_requested():
                     return

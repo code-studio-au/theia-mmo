@@ -1,6 +1,7 @@
 //! Static scenery instances use standard Bevy glTF world assets.
 use super::*;
 use std::collections::BTreeMap;
+pub(crate) mod regional;
 
 #[derive(Component)]
 pub(super) struct SceneryRoot(pub u64);

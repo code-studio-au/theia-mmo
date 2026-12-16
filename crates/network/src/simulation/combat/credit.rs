@@ -24,6 +24,7 @@ pub(super) struct Runtime {
     profile: Profile,
     hash: [u8; 32],
     encounters: BTreeMap<u64, Encounter>,
+    registered: Vec<EntityKey>,
     error: Option<String>,
 }
 struct Encounter {
@@ -61,6 +62,24 @@ pub(super) struct Planned {
     sequence: u64,
 }
 impl Runtime {
+    /// Stable field slots permit exact retirement at the authority's respawn
+    /// boundary, including distant deaths while no player watches that cell.
+    pub(super) fn respawn(&mut self, slot: usize, previous: EntityKey, next: EntityKey) {
+        if self.registered.get(slot) != Some(&previous)
+            || next.epoch != previous.epoch
+            || self.encounters.contains_key(&next.entity.value())
+            || self.encounter(previous).is_none()
+        {
+            self.error = Some("Field credit lost exact respawn identity".into());
+            return;
+        }
+        self.registered[slot] = next;
+        self.encounters.remove(&previous.entity.value());
+        self.encounters.insert(
+            next.entity.value(),
+            Encounter::new(self.profile.clone(), next),
+        );
+    }
     fn new(profile: Profile, hash: [u8; 32], creatures: &[EntityKey]) -> Result<Self> {
         if creatures.is_empty() || creatures.len() > crate::targeting::MAX_POPULATION {
             return Err("Creature credit encounter count exceeds bounds".into());
@@ -76,20 +95,26 @@ impl Runtime {
             profile,
             hash,
             encounters,
+            registered: creatures.to_vec(),
             error: None,
         })
     }
     fn sync_passive(&mut self, tick: u64, keys: &[EntityKey]) -> Result<()> {
-        if keys.is_empty()
-            || keys.len() > crate::targeting::MAX_POPULATION
-            || keys.iter().enumerate().any(|(i, key)| {
-                keys[..i].iter().any(|old| old.entity == key.entity) || key.epoch != keys[0].epoch
-            })
-        {
-            return Err("Passive credit creature identities are invalid".into());
+        if keys != self.registered {
+            let ids: std::collections::BTreeSet<_> = keys.iter().map(|key| key.entity).collect();
+            if keys.is_empty()
+                || keys.len() > crate::targeting::MAX_POPULATION
+                || ids.len() != keys.len()
+                || keys.iter().any(|key| key.epoch != keys[0].epoch)
+            {
+                return Err("Passive credit creature identities are invalid".into());
+            }
+            self.encounters.retain(|_, entry| {
+                let key = entry.ledger.encounter().creature;
+                key.epoch == keys[0].epoch && ids.contains(&key.entity)
+            });
+            self.registered = keys.to_vec();
         }
-        self.encounters
-            .retain(|_, entry| keys.contains(&entry.ledger.encounter().creature));
         for &key in keys {
             let entry = self
                 .encounters
@@ -264,7 +289,7 @@ impl World {
         }
         if let Some(mut combat) = self.combat.take() {
             combat.sync_credit(self);
-            combat.retire_threat_encounter();
+            combat.retire_threat_encounter(self);
             self.combat = Some(combat);
         }
     }
@@ -388,18 +413,30 @@ impl Authority {
                 return Ok(());
             }
             if self.population_physical_ready(world) {
-                let keys: Vec<_> = self.creatures.iter().map(|creature| creature.key).collect();
-                runtime.sync_passive(world.tick, &keys)?;
-                for key in keys {
+                if !world.has_field() {
+                    let keys: Vec<_> = self.creatures.iter().map(|creature| creature.key).collect();
+                    runtime.sync_passive(world.tick, &keys)?;
+                }
+                for slot in world.awake_population_slots(self.creatures.len()) {
+                    let key = self.creatures[slot].key;
+                    if runtime.registered.get(slot) != Some(&key) {
+                        return Err("Active credit encounter lost its checked slot".into());
+                    }
                     let resetting = self
                         .population_encounter(key)
                         .is_some_and(|(mode, _)| matches!(mode, Mode::Return | Mode::Blocked));
-                    let entry = runtime.encounters.get_mut(&key.entity.value()).unwrap();
-                    if entry.last_kill.is_none() && resetting && !entry.reset_mode {
+                    let entry = runtime
+                        .encounters
+                        .get_mut(&key.entity.value())
+                        .ok_or("Missing active credit encounter")?;
+                    if entry.last_kill.is_none()
+                        && (entry.departure || (resetting && !entry.reset_mode))
+                    {
                         entry
                             .ledger
                             .reset(world.tick, entry.ledger.encounter())
                             .map_err(|e| format!("Creature credit reset refused: {e:?}"))?;
+                        entry.departure = false;
                     }
                     entry.reset_mode = resetting;
                 }

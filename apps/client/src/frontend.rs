@@ -1,6 +1,4 @@
 //! P3-01/P3-03: native title, owned roster and cosmetic creation in one window.
-mod creation;
-mod dyes;
 mod login;
 mod preview;
 mod registration;
@@ -14,8 +12,18 @@ use std::{
 use theia_core::appearance::Appearance;
 pub(crate) use ui::FrontCamera;
 
-pub(crate) const OPTION_TILE_SIZE: usize = 224;
-pub(crate) const OPTION_ATLAS_COLUMNS: usize = 32;
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct MenuUpdate;
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct PreviewUpdate;
+
+pub(crate) fn creating(menu: Res<Menu>) -> bool {
+    is_creating(&menu)
+}
+pub(crate) fn is_creating(menu: &Menu) -> bool {
+    menu.page == Page::Create
+}
+pub(crate) use ui::sidekick_creation_footer;
 
 #[derive(Component)]
 pub(crate) struct PreviewCamera;
@@ -55,7 +63,8 @@ pub(crate) struct Menu {
     characters: Vec<Character>,
     selected: Option<usize>,
     appearance: Appearance,
-    category: creation::Category,
+    sidekick_players: bool,
+    creation_serial: u64,
     yaw: f32,
     zoom: f32,
     message: String,
@@ -67,6 +76,10 @@ pub(crate) struct Menu {
     action: Option<ui::Choice>,
 }
 impl Menu {
+    pub(crate) fn creation_serial(&self) -> u64 {
+        self.creation_serial
+    }
+
     fn preview_visible(&self) -> bool {
         self.page == Page::Create
             || self.page == Page::Characters
@@ -80,7 +93,6 @@ impl Menu {
         self.characters.clear();
         self.selected = None;
         self.appearance = Appearance::default();
-        self.category = creation::Category::Body;
         self.yaw = 0.;
         self.zoom = 1.;
     }
@@ -129,14 +141,15 @@ pub(crate) fn arguments(args: &mut Vec<String>) -> Result<Option<PathBuf>, Strin
     }
     Ok(Some(directory))
 }
-pub(crate) fn install(app: &mut App, directory: PathBuf) {
+pub(crate) fn install(app: &mut App, directory: PathBuf, sidekick_players: bool) {
     app.insert_resource(Menu {
         directory,
         page: Page::Login,
         characters: vec![],
         selected: None,
         appearance: Appearance::default(),
-        category: creation::Category::Body,
+        sidekick_players,
+        creation_serial: 0,
         yaw: 0.,
         zoom: 1.,
         message: "Welcome to Theia Online".into(),
@@ -147,7 +160,6 @@ pub(crate) fn install(app: &mut App, directory: PathBuf) {
         elapsed: 0.,
         action: None,
     })
-    .init_resource::<dyes::Editor>()
     .init_resource::<login::Login>()
     .init_resource::<registration::Form>()
     .add_systems(Startup, ui::setup)
@@ -160,13 +172,10 @@ pub(crate) fn install(app: &mut App, directory: PathBuf) {
             login::keyboard,
             login::actions,
             registration::actions,
-            tick,
-            preview::tick,
+            tick.in_set(MenuUpdate),
+            preview::tick.in_set(PreviewUpdate),
             ui::anchor,
             ui::sync,
-            (creation::sync, creation::colours).chain(),
-            creation::scroll,
-            dyes::sync,
             ui::name_validation,
             ui::rotate_keyboard,
             ui::focus,
@@ -231,6 +240,7 @@ fn send(menu: &mut Menu, mut command: serde_json::Value) -> Result<(), String> {
     menu.message = "Please wait…".into();
     Ok(())
 }
+#[allow(clippy::too_many_arguments)]
 fn tick(
     mut menu: ResMut<Menu>,
     time: Res<Time>,
@@ -243,7 +253,9 @@ fn tick(
         (With<login::Username>, Without<ui::NameInput>),
     >,
     mut login: ResMut<login::Login>,
-    mut dye: ResMut<dyes::Editor>,
+    sidekick: Option<Res<crate::sidekick_lab::Lab>>,
+    catalogue: Option<Res<crate::sidekick_lab::model::Catalogue>>,
+    preview: Res<preview::Preview>,
     mut exit: MessageWriter<AppExit>,
 ) {
     menu.elapsed += time.delta_secs();
@@ -295,11 +307,11 @@ fn tick(
     }
     use ui::Choice;
     let result = match action {
-        Choice::New if menu.characters.len() < 8 => {
+        Choice::New if menu.characters.len() < 8 && menu.sidekick_players => {
+            menu.creation_serial += 1;
             menu.page = Page::Create;
             menu.message.clear();
             menu.appearance = Appearance::default();
-            menu.category = creation::Category::Body;
             menu.yaw = 0.;
             menu.zoom = 1.;
             if let Ok(mut name) = names.single_mut() {
@@ -331,41 +343,6 @@ fn tick(
             menu.appearance = menu.characters[i].appearance;
             Ok(())
         }
-        Choice::Category(category) if menu.page == Page::Create => {
-            menu.category = category;
-            Ok(())
-        }
-        Choice::Randomize if menu.page == Page::Create => {
-            menu.appearance = creation::randomized(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos() as u64,
-            );
-            Ok(())
-        }
-        Choice::Appearance(field, value) if menu.page == Page::Create => {
-            menu.appearance = creation::select(menu.appearance, field, value);
-            Ok(())
-        }
-        Choice::DyeChannel(channel)
-            if menu.page == Page::Create && channel < theia_core::appearance::DYE_COUNT =>
-        {
-            dye.0 = channel;
-            Ok(())
-        }
-        Choice::DyePreset(index) if menu.page == Page::Create && index < dyes::PRESETS.len() => {
-            menu.appearance = menu.appearance.with_dye(dye.0, Some(dyes::PRESETS[index]));
-            Ok(())
-        }
-        Choice::DyeReset(all) if menu.page == Page::Create => {
-            for channel in 0..theia_core::appearance::DYE_COUNT {
-                if all || channel == dye.0 {
-                    menu.appearance = menu.appearance.with_dye(channel, None);
-                }
-            }
-            Ok(())
-        }
         Choice::Enter => {
             if let Some(i) = menu.selected {
                 let id = menu.characters[i].id.clone();
@@ -374,7 +351,9 @@ fn tick(
                 Err("Choose an adventurer first.".into())
             }
         }
-        Choice::Create if menu.page == Page::Create => {
+        Choice::Create
+            if menu.page == Page::Create && preview.sidekick_ready(sidekick.as_deref()) =>
+        {
             let Ok(input) = names.single() else {
                 return;
             };
@@ -386,11 +365,15 @@ fn tick(
             let draft = input.value().to_string();
             match theia_core::character_name::CharacterName::parse(draft.trim()) {
                 Ok(name) => {
-                    let appearance = menu.appearance;
-                    send(
-                        &mut menu,
-                        serde_json::json!({"action":"create","name":name.as_str(),"appearance":appearance}),
-                    )
+                    match sidekick.zip(catalogue).and_then(|(lab, cat)| {
+                        crate::sidekick_customiser::encode(&cat, &lab.look).ok()
+                    }) {
+                        Some(appearance) => send(
+                            &mut menu,
+                            serde_json::json!({"action":"create","name":name.as_str(),"appearance":appearance}),
+                        ),
+                        None => Err("The selected look could not be saved.".into()),
+                    }
                 }
                 Err(_) => {
                     // Live inline validation owns name-format feedback.
@@ -469,7 +452,8 @@ mod tests {
             characters: vec![],
             selected: None,
             appearance: Appearance::default(),
-            category: creation::Category::Body,
+            sidekick_players: true,
+            creation_serial: 0,
             yaw: 0.,
             zoom: 1.,
             message: String::new(),

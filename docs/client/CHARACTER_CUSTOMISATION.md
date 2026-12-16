@@ -1,9 +1,42 @@
 # Character customisation reference pass
 
+## In-game character creation
+
+The native account roster opens the Sidekick Player customiser through
+**Create Character**. Choose a faction and race, customise the appearance,
+enter a character name, and create the character. The preview uses the
+race's standard body and approved race defaults for facial features, hair,
+and their colours. It saves the equipped parts and selected swatches. The
+roster, world avatar and HUD portrait use the saved appearance. Existing
+characters retain their POLYGON appearances. The standalone Sidekick Editor
+remains available for NPC and wardrobe authoring.
+
+The client discovers the prepared wardrobe at
+`build/sidekick-customiser/art` in the local checkout or `art/sidekick` next
+to the client binary. Use `--sidekick-assets DIR` to choose another prepared
+directory. Prepare the six rigs' gameplay animation drivers with
+`tools/prepare_sidekick_customiser.py --output DIR --player-motion-only`
+when updating an existing bundle. The preparation tool needs the owned
+Sidekick Lab animation bundles and the stock Knight game rig in
+`build/sidekick-lab/game-player`. The game uses Sidekick idle, jump and
+eight-direction walk and run clips, including while carrying a sword.
+The jump samples the takeoff pose as the movement controller launches the
+character. The driver also includes the mounted sword,
+its ready stance and Sword Slash sequence. Halflings use the fitted shortsword.
+Confirmed equipment shows or hides the weapon. Accepted sword swings use the
+server's existing animation cues. Ordinary swings preserve lower-body
+locomotion. The creator is unavailable when the Sidekick assets are missing.
+
+Player selections use the checked-in Sidekick V1 catalogue. Its race order,
+part indices and palette entries are part of saved appearances and must stay
+stable. New catalogue versions can add choices without changing older
+wardrobes. The account migration preserves existing rows. Run matching
+client and server builds because the player identity datagram version changed.
+
 ## Sidekick faction and race customiser
 
-The P2-08/P2-09/P2-14/P3-03 customiser runs as an offline mode of the native
-client. It uses the game’s navy-and-gold frame art, typefaces, courtyard,
+The standalone P2-08/P2-09/P2-14/P3-03 customiser runs as an offline mode of
+the native client. It uses the game’s navy-and-gold frame art, typefaces, courtyard,
 buttons and palette controls. The faction tabs use the crests from the
 Theia website. Choose Covenant for Human, Dwarf, Aelari, and Korrath, or
 Dominion for Orc, Halfling, Vaelari, and Vorrath. Each race has

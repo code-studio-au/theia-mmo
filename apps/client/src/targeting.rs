@@ -366,7 +366,9 @@ fn present(
                 .map(|t| t.kind)
         });
         color.set_if_neq(TextColor(if let Some(kind) = kind.filter(|_| hostile) {
-            if kind.neutral() {
+            if kind.boss() {
+                crate::fantasy_ui::GOLD
+            } else if kind.neutral() {
                 Color::srgb(1., 0.83, 0.25)
             } else {
                 Color::srgb(1., 0.46, 0.40)
@@ -397,17 +399,26 @@ fn present(
         } else {
             match view {
                 Some(v) if v.selected.is_some() => {
-                    let name = v
-                        .targets
-                        .iter()
-                        .find(|t| Some(t.key.entity) == v.selected)
-                        .and_then(|t| t.kind.wildlife_name())
-                        .unwrap_or(if creatures.is_some() {
-                            "Wolf"
-                        } else {
-                            "Training target"
-                        });
-                    format!("Target: {name}\n{cycle_hint} | Backspace: clear")
+                    let name = kind
+                        .and_then(|k| {
+                            creatures
+                                .as_ref()
+                                .map(|p| p.name(k))
+                                .or_else(|| k.wildlife_name())
+                                .or_else(|| k.enemy_name())
+                        })
+                        .unwrap_or("Training target");
+                    let suffix = kind
+                        .filter(|k| k.enemy_group().is_some() && skin.is_none())
+                        .map(|k| {
+                            format!(
+                                " · Lv {}{}",
+                                k.authored_level().unwrap(),
+                                if k.boss() { " · Boss" } else { "" }
+                            )
+                        })
+                        .unwrap_or_default();
+                    format!("Target: {name}{suffix}\n{cycle_hint} | Backspace: clear")
                 }
                 Some(v) => format!(
                     "No target | {} known\n{cycle_hint} | Backspace: clear",

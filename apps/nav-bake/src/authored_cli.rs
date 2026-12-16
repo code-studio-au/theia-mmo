@@ -35,6 +35,18 @@ pub(super) fn bake_area(source: &Path, output: &Path, centres: &[ChunkId]) -> Re
     bake_region(source, output, tiles, None)
 }
 
+/// Bake an exact sparse set. The editor has already expanded encounter
+/// boundaries by their full pursuit radius and included escort coverage.
+pub(super) fn bake_tiles(source: &Path, output: &Path, ids: &[ChunkId]) -> Result<()> {
+    if ids.is_empty()
+        || ids.len() > nav::MAX_TILES
+        || ids.iter().any(|id| !procedural::contains(*id))
+    {
+        return Err("Invalid sparse navigation tile set".into());
+    }
+    bake_region(source, output, ids.iter().copied().collect(), None)
+}
+
 fn bake_region(
     source: &Path,
     output: &Path,
@@ -58,47 +70,91 @@ fn bake_region(
     let mut inputs = Vec::new();
     let mut empty_tiles = Vec::new();
     let allow_empty = route.is_none();
-    for id in ids {
+    // Independent tile rasterizations are CPU-bound. Give each worker its
+    // own geometry, collect in stable tile order, then publish serially.
+    let ids = ids.into_iter().collect::<Vec<_>>();
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(8)
+        .min(ids.len().max(1));
+    let cache_root = std::env::var_os("THEIA_NAV_TILE_CACHE").map(std::path::PathBuf::from);
+    if let Some(path) = &cache_root {
+        fs::create_dir_all(path)?;
+    }
+    let hits = std::sync::atomic::AtomicUsize::new(0);
+    let rasterize = |&id: &ChunkId| -> Result<_> {
         let patch = store.patch(id)?;
         let geometry = if allow_empty {
-            match theia_nav_bake::authored::geometry_if_present(&patch.scene.colliders)? {
-                Some(geometry) => geometry,
-                None => {
-                    empty_tiles.push([id.x, id.z]);
-                    continue;
-                }
-            }
+            let Some(geometry) =
+                theia_nav_bake::authored::geometry_if_present(&patch.scene.colliders)?
+            else {
+                return Ok((id, None, None));
+            };
+            geometry
         } else {
             theia_nav_bake::authored::geometry(&patch.scene.colliders)?
         };
-        inputs.push(serde_json::json!({"tile":[id.x,id.z],"vertices":geometry.positions.len(),"triangles":geometry.triangles.len()}));
-        eprintln!(
-            "authored_navigation_input x={} z={} vertices={} triangles={}",
-            id.x,
-            id.z,
-            geometry.positions.len(),
-            geometry.triangles.len()
-        );
+        let input = serde_json::json!({"tile":[id.x,id.z],"vertices":geometry.positions.len(),"triangles":geometry.triangles.len()});
+        let cache = cache_root
+            .as_ref()
+            .map(|root| crate::raster_cache::Cache::for_tile(root, id, agent, &geometry));
+        if let Some(tile) = cache.as_ref().and_then(|c| c.restore(store.identity()))
+            && tile.id == [id.x, id.z]
+            && tile.agent == agent
+        {
+            hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return Ok((id, Some(input), Some(tile)));
+        }
         let tile = theia_nav_bake::bake_if_walkable(id, store.identity(), agent, geometry)
             .map_err(|error| format!("Authored navigation tile [{},{}]: {error}", id.x, id.z))?;
-        let Some(tile) = tile else {
-            if !allow_empty {
-                return Err(format!(
-                    "Authored navigation tile [{},{}] has no walkable polygons",
-                    id.x, id.z
-                )
-                .into());
+        if let (Some(c), Some(t)) = (&cache, &tile) {
+            c.save(t);
+        }
+        Ok((id, Some(input), tile))
+    };
+    let results = std::thread::scope(|scope| -> Result<Vec<_>> {
+        let threads = ids
+            .chunks(ids.len().div_ceil(workers).max(1))
+            .map(|batch| scope.spawn(|| batch.iter().map(rasterize).collect::<Vec<_>>()))
+            .collect::<Vec<_>>();
+        let mut results = Vec::with_capacity(ids.len());
+        for worker in threads {
+            results.extend(
+                worker
+                    .join()
+                    .map_err(|_| "Navigation tile worker panicked")?,
+            );
+        }
+        Ok(results)
+    })?;
+    let mut failures = Vec::new();
+    for result in results {
+        let (id, input, tile) = match result {
+            Ok(row) => row,
+            Err(e) => {
+                failures.push(e.to_string());
+                continue;
             }
-            empty_tiles.push([id.x, id.z]);
-            continue;
         };
-        eprintln!(
-            "authored_navigation_tile x={} z={} polygons={}",
-            id.x,
-            id.z,
-            tile.polygons.len()
-        );
-        tiles.push(tile);
+        if let Some(input) = input {
+            inputs.push(input);
+        }
+        if let Some(tile) = tile {
+            tiles.push(tile);
+        } else if allow_empty {
+            empty_tiles.push([id.x, id.z]);
+        } else {
+            return Err(format!(
+                "Authored navigation tile [{},{}] has no walkable polygons",
+                id.x, id.z
+            )
+            .into());
+        }
+    }
+    if !failures.is_empty() {
+        let count = failures.len();
+        failures.truncate(24);
+        return Err(format!("{count} navigation errors: {}", failures.join("\n")).into());
     }
     if tiles.is_empty() {
         return Err("Authored navigation area has no walkable tiles".into());
@@ -151,7 +207,7 @@ fn bake_region(
     result?;
     println!(
         "{}",
-        serde_json::json!({"authored_navigation_bake":{"passed":true,"source":store.identity(),"tiles":tiles.len(),"empty_tiles":empty_tiles,"inputs":inputs,"route_points":manifest.routes.iter().map(|r| r.points.len()).sum::<usize>(),"elapsed_ms":started.elapsed().as_millis(),"scope":"Offline navigation from admitted authored collision; no creature runtime or exhaustive containment acceptance"}})
+        serde_json::json!({"authored_navigation_bake":{"passed":true,"source":store.identity(),"tiles":tiles.len(),"reused_tiles":hits.into_inner(),"empty_tiles":empty_tiles,"inputs":inputs,"route_points":manifest.routes.iter().map(|r| r.points.len()).sum::<usize>(),"elapsed_ms":started.elapsed().as_millis(),"scope":"Offline navigation from admitted authored collision; no creature runtime or exhaustive containment acceptance"}})
     );
     Ok(())
 }

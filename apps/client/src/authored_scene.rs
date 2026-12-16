@@ -12,13 +12,20 @@ use bevy::{
     world_serialization::{WorldAssetRoot, WorldInstance, WorldInstanceSpawner},
 };
 use std::{path::Path, sync::Arc, time::Instant};
+use theia_core::coordinates::LocalFrame;
 use theia_network::authored_world::Store;
+
+mod daylight;
+mod dressing;
+#[cfg(test)]
+mod review;
 
 #[derive(Resource)]
 pub(crate) struct Scene {
     store: Arc<Store>,
     asset: Option<Handle<Gltf>>,
     root: Option<Entity>,
+    dressing: dressing::Layer,
     empty_visual: bool,
     cpu_ready: bool,
     gpu_clear_frames: u32,
@@ -31,11 +38,15 @@ pub(crate) struct Diagnostics {
     retractions: u64,
     cpu_ready: bool,
     meshes: usize,
+    dressing: dressing::Statistics,
     assets_ready: bool,
     pipelines: usize,
     pipelines_ready: bool,
 }
 impl Scene {
+    pub(crate) fn player_spawn(&self) -> Option<theia_core::coordinates::GlobalPosition> {
+        self.store.spawn(0)
+    }
     pub(crate) fn diagnostics(&self) -> &Diagnostics {
         &self.diagnostics
     }
@@ -75,6 +86,7 @@ pub(crate) fn install(app: &mut App, store: Arc<Store>) {
         store,
         asset: None,
         root: None,
+        dressing: default(),
         empty_visual: false,
         cpu_ready: false,
         gpu_clear_frames: 0,
@@ -114,10 +126,10 @@ fn prepare(world: &mut World, scene: &mut Scene) -> Result<(), String> {
     if let Some(LoadState::Failed(error)) = server.get_load_state(asset.id()) {
         return Err(error.to_string());
     }
-    let needed = world
+    let focus = world
         .get_resource::<crate::network::Network>()
-        .and_then(|n| n.state().authority_focus())
-        .is_none_or(|p| scene.required_at(p));
+        .and_then(|n| n.state().authority_focus());
+    let needed = focus.is_none_or(|p| scene.required_at(p));
     readiness_deadline(
         scene.ready(),
         &mut scene.waiting_since,
@@ -139,6 +151,10 @@ fn prepare(world: &mut World, scene: &mut Scene) -> Result<(), String> {
             .ok_or("Missing loaded GLB")?;
         if !gltf.skins.is_empty() || !gltf.animations.is_empty() {
             return Err("Authored world must be static".into());
+        }
+        scene.dressing = dressing::Layer::read(&scene.store.visual())?;
+        if !scene.dressing.is_empty() && (!scene.has_streamed_ground() || gltf.meshes.is_empty()) {
+            return Err("Dressing requires imported ground and static prototypes".into());
         }
         if scene.has_streamed_ground() && gltf.meshes.is_empty() {
             // Imported terrain may be exported before any scenery is placed.
@@ -174,6 +190,7 @@ fn prepare(world: &mut World, scene: &mut Scene) -> Result<(), String> {
             scene.cpu_ready = false;
         }
         world.entity_mut(root).insert(Visibility::Hidden);
+        scene.dressing.hide(world);
         return Ok(());
     };
     world.entity_mut(root).insert(Visibility::Inherited);
@@ -240,6 +257,20 @@ fn prepare(world: &mut World, scene: &mut Scene) -> Result<(), String> {
         }
     }
     scene.cpu_ready = count > 0 && crate::runtime_materials::root_ready(world, root)?;
+    if scene.cpu_ready && !scene.dressing.is_empty() {
+        #[cfg(test)]
+        let focus = focus.or_else(|| world.get_resource::<review::Focus>().map(|p| p.0));
+        let centre = focus
+            .or_else(|| scene.store.spawn(0))
+            .and_then(|p| LocalFrame::new(scene.store.origin()).to_local(p))
+            .ok_or("Dressing focus outside authored frame")?;
+        scene.dressing.sync(
+            world,
+            asset,
+            Vec3::from_array(local.metres()),
+            Vec3::from_array(centre.metres()).xz(),
+        )?;
+    }
     Ok(())
 }
 
@@ -329,6 +360,7 @@ fn observe(
         retractions: scene.diagnostics.retractions + u64::from(retracted),
         cpu_ready,
         meshes: entries.len(),
+        dressing: scene.dressing.statistics(),
         assets_ready,
         pipelines: world_pipelines.len(),
         pipelines_ready,
@@ -374,63 +406,7 @@ mod tests {
         let root = std::env::var_os("THEIA_AUTHORED_WORLD").expect("Local authored package");
         let store = Arc::new(Store::open(Path::new(&root)).unwrap());
         let origin = store.origin();
-        let mut app = App::new();
-        install(&mut app, store);
-        app.add_plugins(
-            DefaultPlugins
-                .set(WindowPlugin {
-                    primary_window: None,
-                    exit_condition: bevy::window::ExitCondition::DontExit,
-                    ..default()
-                })
-                .disable::<bevy::winit::WinitPlugin>()
-                .disable::<bevy::audio::AudioPlugin>()
-                .disable::<bevy::render::pipelined_rendering::PipelinedRenderingPlugin>(),
-        )
-        .add_plugins((
-            ReadinessPlugin,
-            crate::runtime_materials::RuntimeMaterialsPlugin,
-            crate::capture_ready::CaptureReadyPlugin,
-        ));
-        let mut frame = crate::floating_origin::Frame::default();
-        frame.render = theia_core::coordinates::LocalFrame::new(origin);
-        app.insert_resource(frame);
-        app.insert_resource(GlobalAmbientLight {
-            brightness: 350.,
-            ..default()
-        });
-        let image = app
-            .world_mut()
-            .resource_mut::<Assets<Image>>()
-            .add(Image::new_target_texture(
-                1024,
-                768,
-                bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-                None,
-            ));
-        let camera = app
-            .world_mut()
-            .spawn((
-                Camera3d::default(),
-                bevy::core_pipeline::tonemapping::Tonemapping::Reinhard,
-                bevy::camera::RenderTarget::Image(image.clone().into()),
-                Transform::from_xyz(45., 65., 80.).looking_at(Vec3::ZERO, Vec3::Y),
-            ))
-            .id();
-        app.world_mut().spawn((
-            DirectionalLight::default(),
-            Transform::from_xyz(10., 20., 10.).looking_at(Vec3::ZERO, Vec3::Y),
-        ));
-        while app.plugins_state() != bevy::app::PluginsState::Ready {
-            std::thread::yield_now();
-        }
-        app.finish();
-        app.cleanup();
-        let info = app
-            .sub_app(bevy::render::RenderApp)
-            .world()
-            .resource::<bevy::render::renderer::RenderAdapterInfo>();
-        let adapter = serde_json::json!({"name":info.name,"backend":format!("{:?}",info.backend),"driver":info.driver,"driver_info":info.driver_info});
+        let (mut app, camera, image, adapter) = review::setup(store, None);
         assert!(!app.world().resource::<Scene>().ready());
         let start = Instant::now();
         loop {
@@ -488,29 +464,7 @@ mod tests {
             serde_json::json!({"adapter":adapter,"authored_meshes":meshes,"movement_ready":true,"seconds":start.elapsed().as_secs_f64(),"scope":"Actual offscreen GPU scene/assets/pipeline readiness; no window, OS input or connected gameplay"})
         );
         if let Some(path) = std::env::var_os("THEIA_AUTHORED_CAPTURE") {
-            #[derive(Resource, Default)]
-            struct Captured(bool);
-            app.init_resource::<Captured>();
-            app.world_mut()
-                .spawn(bevy::render::view::screenshot::Screenshot::image(image))
-                .observe(bevy::render::view::screenshot::save_to_disk(
-                    std::path::PathBuf::from(path),
-                ))
-                .observe(
-                    |_: On<bevy::render::view::screenshot::ScreenshotCaptured>,
-                     mut captured: ResMut<Captured>| {
-                        captured.0 = true;
-                    },
-                );
-            let start = Instant::now();
-            while !app.world().resource::<Captured>().0 {
-                app.update();
-                assert!(
-                    start.elapsed().as_secs() < 30,
-                    "Offscreen capture timed out"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(16));
-            }
+            review::capture(&mut app, image, path.into());
         }
         // An absent GPU mesh must retract readiness even though scene entities
         // remain. Reintroducing that exact CPU asset must prepare it again.

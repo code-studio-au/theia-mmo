@@ -1,0 +1,433 @@
+{
+  "corin": {
+    "name": "Corin - Bell ringer",
+    "site": "millhaven",
+    "xz": [1323.8, 3647],
+    "yaw": 236,
+    "look": "Village steward",
+    "features": [6, 13, 9, 7, 1],
+    "colours": ["7c6247", "d0b381", "4c331e"],
+    "welcome": "Have a drink. I'll hold the bucket. My father used to ring the bell with the other hand and turn the windlass to the beat.",
+    "choices": {
+      "oak": ["Where does Elowen meet her walkers?", "Northeast of the common, beyond the chapel and the last strip of grain. There's an ancient oak there. I once counted nine of us holding hands round its trunk."],
+      "west": ["What's down the west road?", "Our granary, Bram with his inkpot, and the boathouse on the wash pond a little farther on. Keep to the fields if you hear howling."]
+    }
+  },
+  "vessa": {
+    "name": "Vessa - Mill hand",
+    "site": "millhaven",
+    "xz": [1331.7, 3626.5],
+    "yaw": 68,
+    "look": "Weapons merchant",
+    "features": [3, 15, 0, 5, 3],
+    "colours": ["774631", "edcd91", "634535"],
+    "welcome": "One sack of meal makes sixty little rolls. Less the two I get for the walk up here. Less one more if the baker's looking the other way.",
+    "choices": {
+      "mill": ["How do I get to the mill?", "Go south past the well. Take the fork to your left, through the fields. When you hear the sacks thumping down off the cart, you're there."],
+      "compass": ["Do you know Rowan?", "He helps stack the grain. You'll find him by the mill lane, south of here. He's been turning out his pockets all morning."]
+    }
+  },
+  "lorn": {
+    "name": "Lorn - Ferryman",
+    "site": "stoneford",
+    "xz": [3422, 4665],
+    "yaw": 165,
+    "look": "Villager",
+    "features": [11, 20, 15, 4, 2],
+    "colours": ["365268", "b29173", "5b3c2d"],
+    "welcome": "My gran charged a copper a crossing in her boat. Then they put the bridge up. She charged two for taking you under it.",
+    "choices": {
+      "warehouse": ["Which way to the warehouses?", "Cross east, follow the road past the tower and turn right for Warehouse Lane. Nera's usually there. Show her your tally before you unload a thing."],
+      "road": ["How far does this road go?", "Through the stalls and out the east end, all the way to Valecrown. The west gate bell has a deep note. In cold weather you hear it before you see the towers."]
+    }
+  },
+  "abbe": {
+    "name": "Abbe - Stone grader",
+    "site": "stoneford",
+    "xz": [3493, 4678.5],
+    "yaw": 154,
+    "look": "Guard",
+    "features": [2, 30, 0, 9, 1],
+    "colours": ["535263", "d19857", "40332b"],
+    "welcome": "Put a wet thumb to a Greyfall slab and you can see a little sea of shells. I kept the first one I found. Now my son collects them.",
+    "choices": {
+      "quarry": ["Where do the cutters work?", "Southeast of the yard. Follow the heavy ruts past the sheds. You'll see the lifting gear over the broken stone. Joss keeps the tally on the near side."],
+      "passes": ["Where do I catch the north wagons?", "Go back to the main road and take Reeve's Lane north. The embassy road takes the wagons up to Border Pass. Ask for Merrin if you need a lamp."]
+    }
+  },
+  "iren": {
+    "name": "Iren - Gate porter",
+    "site": "valecrown",
+    "xz": [5816, 4881.5],
+    "yaw": 54,
+    "look": "Village guide",
+    "features": [10, 8, 14, 6, 0],
+    "colours": ["344a67", "c8a05d", "563524"],
+    "welcome": "Folk arrive here with a letter for the king and no idea what he looks like. No shame in it. I've opened his gate for twelve years and only ever seen his horse.",
+    "choices": {
+      "court": ["Where is Aldren's court?", "Follow Royal Avenue east to the crossing. Look left for two tall belfries. The court sits between them, past the public index. Keep your letter dry till you reach Lysa."],
+      "bread": ["Where can I find a hot meal?", "You'll pass the inn on your left. For something to eat on the road, try the fruit and bread stalls south of the avenue, before the fountain."]
+    }
+  },
+  "alma": {
+    "name": "Alma - Inn cook",
+    "site": "valecrown",
+    "xz": [5830, 4874],
+    "yaw": 195,
+    "look": "Weapons merchant",
+    "features": [4, 23, 0, 2, 2],
+    "colours": ["98743c", "e8d8bc", "542e2a"],
+    "welcome": "Six at a table, seven if it's raining. When we put benches under the eaves, the carters started bringing their own bowls.",
+    "choices": {
+      "supper": ["What have you got cooking?", "Rain soup. Everyone at table puts something in the pot. Last week a Stoneford lad brought us a turnip so big it had to go in through the back door."],
+      "rations": ["Can the watch eat here?", "Any time. Arden insists on paying, so I slip the coin into the last man's boot. Those poor souls wear through more leather than we do onions."]
+    }
+  },
+  "senna": {
+    "name": "Senna - Orchard factor",
+    "site": "valecrown",
+    "xz": [5857.5, 4891],
+    "yaw": 223,
+    "look": "Ranger",
+    "features": [6, 11, 0, 10, 1],
+    "colours": ["a54f39", "c79744", "493321"],
+    "welcome": "Give that one another day in a sunny window. A ripe Boughstead plum ought to stain the front of your shirt.",
+    "choices": {
+      "fruit": ["How does fruit get here from Greenward?", "By the Glade Road to Stoneford, then straight across the heartlands on the Crownway. We put a bed of dry grass between every layer."],
+      "press": ["Who takes the bruised ones?", "Maerin keeps a press east of Boughstead. Her crew gets the windfalls and every plum too soft for the road. No fruit goes begging at harvest."]
+    }
+  },
+  "tobin": {
+    "name": "Tobin - Fountain keeper",
+    "site": "valecrown",
+    "xz": [5874.7, 4886.4],
+    "yaw": 321,
+    "look": "Villager",
+    "features": [16, 2, 0, 2, 3],
+    "colours": ["427371", "c5d2bb", "61402d"],
+    "welcome": "If you must wish for a sweetheart, do it with a flower. I had to fish thirty coppers out of the pipe this morning.",
+    "choices": {
+      "custom": ["Where do the coppers go?", "To the watch kitchen. I can vouch for one wish coming true. My sister wanted supper with a handsome young guard. She got him for a whole winter."]
+    }
+  },
+  "delia": {
+    "name": "Delia - Linen dyer",
+    "site": "valecrown",
+    "xz": [5863.5, 4902],
+    "yaw": 18,
+    "look": "Weapons merchant",
+    "features": [1, 18, 0, 7, 2],
+    "colours": ["46518b", "d0a855", "693c31"],
+    "welcome": "Mind that blue edge, it's wet. My apprentice can match the sky at noon. Ask her for yesterday's colour and she'll tell you exactly how long it rained.",
+    "choices": {
+      "trade": ["Whose colours are these?", "The court ordered the deep blue. The lighter bolt goes to an inn by the west gate. I leave a handspan white at the end so the laundress can test her soap."]
+    }
+  },
+  "hal": {
+    "name": "Halden - Petition writer",
+    "site": "valecrown",
+    "xz": [5883, 4868],
+    "yaw": 128,
+    "look": "Village steward",
+    "features": [21, 6, 16, 6, 3],
+    "colours": ["46374a", "bfab80", "63452b"],
+    "welcome": "I charge by the letter. If you're here to complain of the price of bread, I've a short word for that.",
+    "choices": {
+      "index": ["Can Lysa help me find a name?", "Yes. She works on the crossing by the public index. Bring a second spelling if you know one. Damp ink turns a Pike into a Pile in no time."],
+      "seats": ["Is the Covenant council here?", "This is the seat of the human crown. Aldren can hear your petition as king. A matter for all the peoples of the Covenant goes to the alliance government."]
+    }
+  },
+  "bren": {
+    "name": "Bren Halwe - Usher",
+    "site": "valecrown",
+    "xz": [5914.7, 4869],
+    "yaw": 150,
+    "look": "Guard",
+    "features": [20, 10, 0, 3, 0],
+    "colours": ["303d67", "d2a34b", "472a24"],
+    "welcome": "Letters in your left hand, please. Everyone bows and offers the right. Then we spend a minute picking up petitions.",
+    "choices": {
+      "mark": ["Can a baker sign with flour?", "Lysa can tell you what the old marks mean. Some bakers still press three fingers to the ration sheet. A fine seal won't teach you which oven fed your father."],
+      "record": ["How do I leave evidence?", "Take it to the records clerk by the crossing. Ask her for a witness copy. If a line changes in the public index, that second sheet can save someone's name."]
+    }
+  },
+  "oakes": {
+    "name": "Oakes - Bell founder",
+    "site": "valecrown",
+    "xz": [5903, 4875],
+    "yaw": 198,
+    "look": "Village guide",
+    "features": [9, 7, 18, 8, 2],
+    "colours": ["713b2d", "c98446", "4c3027"],
+    "welcome": "I cast the smaller bell. Smelted a cracked ploughshare into the bronze, too. The farmer comes all the way up here every spring to hear it.",
+    "choices": {
+      "sound": ["Can you tell the two bells apart?", "The low one makes the fountain shiver. Mine sets the spoons rattling in the market. My wife swears she can hear my bad temper in it."]
+    }
+  },
+  "jeri": {
+    "name": "Jeri - Watch runner",
+    "site": "valecrown",
+    "xz": [5886.7, 4857.2],
+    "yaw": 242,
+    "look": "Ranger",
+    "features": [17, 35, 0, 8, 0],
+    "colours": ["424561", "e8bd73", "553331"],
+    "welcome": "Count the loaves before you count the men. Once the watch smells fresh bread, you'll find you've got twice the garrison.",
+    "choices": {
+      "stores": ["How do I reach North Stores?", "Leave by the north gate and follow the royal circuit as it bends northeast. Netta bakes there through the night. Her boy Devon makes the return trip on foot."]
+    }
+  },
+  "tess": {
+    "name": "Tess - Wheelwright",
+    "site": "valecrown",
+    "xz": [5939, 4881.5],
+    "yaw": 36,
+    "look": "Weapons merchant",
+    "features": [5, 9, 0, 1, 3],
+    "colours": ["67462d", "cba562", "50342e"],
+    "welcome": "If your cart starts singing halfway to Stoneford, think of me. That's the sound a dry axle makes just before it costs you a week's pay.",
+    "choices": {
+      "coach": ["Where are the westbound coaches?", "Across town on the south side of the avenue, just inside the west gate. I check each wheel twice. Once before the porters load up and once after they swear they're done."]
+    }
+  },
+  "wil": {
+    "name": "Wil - Sieve maker",
+    "site": "valecrown_trail",
+    "xz": [6102, 4596],
+    "yaw": 203,
+    "look": "Villager",
+    "features": [13, 16, 9, 8, 0],
+    "colours": ["747241", "e2cc91", "754d30"],
+    "welcome": "Netta lost a brass button last night. I found it this morning. Twenty stones of flour to sift a second time, all for one button.",
+    "choices": {
+      "road": ["What's the shortest way to the city?", "Go west past the watchtower and follow the bend south. The road runs straight through the north gate to the crossing. Find Arden there if you're bringing flour."]
+    }
+  },
+  "odri": {
+    "name": "Odri - Rail setter",
+    "site": "orndal",
+    "xz": [1543.5, 1733],
+    "yaw": 17,
+    "look": "Village steward",
+    "features": [9, 5, 17, 2, 1],
+    "colours": ["796552", "aa7949", "614733"],
+    "welcome": "Tap a rail in the frost and you'll hear it sing. I taught my girls to tell a sound length from a split one with their eyes shut.",
+    "choices": {
+      "mine": ["Can I follow these rails to the Old Mine?", "These stop by the hoist. Take the east road, then follow the upper haul road southeast. The adit opens on the north side of the old yard. Torven's there by the cases."],
+      "road": ["Where did your girls go?", "Down the Copper Road to the valley. One has a shed of her own mending carts. The other keeps promising she'll take over mine."]
+    }
+  },
+  "frida": {
+    "name": "Frida - Lamp smith",
+    "site": "orndal",
+    "xz": [1576, 1736],
+    "yaw": 53,
+    "look": "Weapons merchant",
+    "features": [14, 25, 0, 6, 2],
+    "colours": ["8a4f2a", "d39a53", "393538"],
+    "welcome": "Five lamps, seven hooks. Leave the bare ones. Those two are still down in the valley with their owners.",
+    "choices": {
+      "marks": ["Can you tell whose lamp is whose?", "I scratch a little mountain under each bowl and cut the slope to match the family's tally. Borin can read the ridge with the pad of his thumb."]
+    }
+  },
+  "gann": {
+    "name": "Gann - Forge hand",
+    "site": "orndal",
+    "xz": [1557, 1729],
+    "yaw": 220,
+    "look": "Villager",
+    "features": [20, 1, 11, 8, 0],
+    "colours": ["64403b", "ad815e", "443628"],
+    "welcome": "Stand well back when Dagna rings the bell. Yesterday it shook the soot off every rafter and right into my dinner.",
+    "choices": {
+      "bell": ["What does the bell mean?", "Shift's over. In the old days the second crew used to wait outside the lodge and shout the count back at us. Now you can hear it echo twice."]
+    }
+  },
+  "helva": {
+    "name": "Helva - Provisioner",
+    "site": "orndal",
+    "xz": [1579, 1729],
+    "yaw": 152,
+    "look": "Guard",
+    "features": [7, 17, 0, 1, 3],
+    "colours": ["604437", "d19448", "423027"],
+    "welcome": "Two bowls each for the last shift. If I cook for fewer than twenty, the stew catches on the bottom of my pot.",
+    "choices": {
+      "meal": ["Who else eats here?", "Families coming back from the road to collect a tool or two. Strange what folk miss. One man came all the way up for a spoon he'd carved with his brother."]
+    }
+  },
+  "brek": {
+    "name": "Brek - Gallery keeper",
+    "site": "orndal_trail",
+    "xz": [1969.6, 1926],
+    "yaw": 144,
+    "look": "Village guide",
+    "features": [17, 7, 15, 3, 1],
+    "colours": ["514947", "b67748", "6c4937"],
+    "welcome": "Stay between the rails till the last lamp. The old fall swallowed the rest of the workings. We still find boots in the wash after heavy rain.",
+    "choices": {
+      "end": ["How far does the gallery go?", "Seven lengths of roof timber and a wall of stone. My father cut the first brace. I hauled the last one in here on a borrowed cart."],
+      "warning": ["Why are you keeping watch?", "Dagna's testing the forge bell. Torven listens out here. I step inside the adit to see if we can hear a warning underground."]
+    }
+  },
+  "sareth": {
+    "name": "Sareth - Jar washer",
+    "site": "greenward",
+    "xz": [1629.7, 6543],
+    "yaw": 320,
+    "look": "Ranger",
+    "features": [8, 22, 0, 2, 2],
+    "colours": ["56683c", "aac289", "614730"],
+    "welcome": "I drop a mint leaf in each lid while the jar cools. Some days I go home smelling so sweet my own bees follow me inside.",
+    "choices": {
+      "healer": ["Where are Nivelle's patients?", "In the west court, under the boughs beyond the little silk canopy. Nivelle keeps near the crossing so the press crew can find her on their way in."]
+    }
+  },
+  "elir": {
+    "name": "Elir - Ward tender",
+    "site": "greenward",
+    "xz": [1615, 6534.5],
+    "yaw": 202,
+    "look": "Village steward",
+    "features": [5, 27, 1, 6, 1],
+    "colours": ["395446", "c9b986", "71512f"],
+    "welcome": "See the flowers at the foot of the wards? My mother planted one lily there when I was born. Every year I divide the roots and carry a piece out along the road.",
+    "choices": {
+      "wards": ["How far do the lilies go?", "Past the east arch, between the rows of fruit trees. My daughter wants to take them all the way to the press. I'm saving the strongest bulbs for her."],
+      "hunt": ["What does the First Hunt mean to you?", "My first time out, I brought back a bird with a torn wing. For two weeks I slept beside it, waking to feed it. I still listen for that call."]
+    }
+  },
+  "lyth": {
+    "name": "Lyth - Grafting hand",
+    "site": "greenward",
+    "xz": [1651, 6540],
+    "yaw": 49,
+    "look": "Weapons merchant",
+    "features": [2, 38, 0, 9, 0],
+    "colours": ["814943", "d2af61", "654731"],
+    "welcome": "The little plum tree nearest the gate started as a cutting in a damp sleeve. It has been feeding this family for three generations.",
+    "choices": {
+      "press": ["Where does the harvest go?", "East through the arch. Keep on Press Lane as it turns north. Look for the covered wagon and the washing tubs. Maerin will tell you which cart to unload."]
+    }
+  },
+  "cael": {
+    "name": "Cael - Fruit sorter",
+    "site": "greenward_trail",
+    "xz": [1981, 6432],
+    "yaw": 213,
+    "look": "Villager",
+    "features": [4, 18, 4, 10, 2],
+    "colours": ["758545", "dfbc69", "584028"],
+    "welcome": "I put the split ones in a separate basket. Last autumn I left it on the ground and the foxes got so bold they came back at breakfast.",
+    "choices": {
+      "foxes": ["Where do the foxes come from?", "South of the press, where the windfalls roll down the bank. Talan walks round the north side with the pickers. Even the dogs know to keep to that path."]
+    }
+  },
+  "tiril": {
+    "name": "Tiril - Litter bearer",
+    "site": "canopy",
+    "xz": [3220.5, 6799.5],
+    "yaw": 208,
+    "look": "Ranger",
+    "features": [12, 12, 0, 4, 1],
+    "colours": ["49685b", "dbcc93", "584032"],
+    "welcome": "Try the litter before you need it. Lie down, close your eyes and see how much faith you have in four people walking at exactly the same speed.",
+    "choices": {
+      "infirmary": ["Where do you bring the injured?", "Under the silk awning in the northwest corner. Thaelis keeps a fire there. We laid a path straight through to the hauling yard so no one has to climb."]
+    }
+  },
+  "veris": {
+    "name": "Veris - Hall steward",
+    "site": "canopy",
+    "xz": [3237, 6794],
+    "yaw": 158,
+    "look": "Village steward",
+    "features": [7, 25, 0, 5, 1],
+    "colours": ["334642", "b9864d", "644936"],
+    "welcome": "Keep the long side of the table free. Thaelis wants it for splints. We'll eat in shifts until the last of the haulers gets home.",
+    "choices": {
+      "shelf": ["Can I reach the Slate Shelf from here?", "Head east past the carts. Take the spur as it bends north, then look for Veyrien by the tents. The arch beyond the signs is half buried."],
+      "patrol": ["How do you know everyone's home?", "I set a cup out for each hand that leaves the hall. If there's one left upside down at supper, I go and find Rhael."]
+    }
+  },
+  "inna": {
+    "name": "Inna - Harness maker",
+    "site": "canopy",
+    "xz": [3246, 6800],
+    "yaw": 135,
+    "look": "Weapons merchant",
+    "features": [16, 19, 0, 6, 3],
+    "colours": ["644a34", "cb9245", "4c402d"],
+    "welcome": "A wet strap dries shorter. I learned that on a long downhill pull when the cart went on ahead and the pony and I had to run after it.",
+    "choices": {
+      "glade": ["Which road goes back to Boughstead?", "Out of the west gate. Follow the Ridgewatch road to the fork and keep west for the orchards. North from the fork takes you up the Glade Road to Stoneford."]
+    }
+  },
+  "sira": {
+    "name": "Sira - Hauler",
+    "site": "canopy_trail",
+    "xz": [3421, 6586],
+    "yaw": 311,
+    "look": "Guard",
+    "features": [15, 15, 0, 8, 1],
+    "colours": ["42604d", "cca762", "584034"],
+    "welcome": "First wheel came off on the bend. The rest of the cart made it here. Now we're holding the load while Veyrien sorts out those signs.",
+    "choices": {
+      "arch": ["Was that arch part of the old road?", "The tallest wagon on the ridge used to pass under it. The bank came down in the night. Wolves have been crossing east of the fall ever since."]
+    }
+  },
+  "bess": {
+    "name": "Bess - List reader",
+    "site": "treaty",
+    "xz": [3736, 3147],
+    "yaw": 212,
+    "look": "Weapons merchant",
+    "features": [6, 5, 0, 8, 0],
+    "colours": ["4b3556", "d5ae81", "58402d"],
+    "welcome": "Letters home are free if you're willing to read them aloud. My pen's quicker than my ears, so say the name of the town twice.",
+    "choices": {
+      "camp": ["Where do the delegates meet?", "At Parley Camp. Take the east gate and follow the boundary track northeast. You'll pass between two stone beasts before you see the long table."],
+      "law": ["Who can put a name on the list?", "Anyone who comes through either gate. I spell it back. You can spend a whole winter waiting for a letter if someone gets one vowel wrong."]
+    }
+  },
+  "oswin": {
+    "name": "Oswin - Lamp carrier",
+    "site": "treaty",
+    "xz": [3755, 3154],
+    "yaw": 29,
+    "look": "Villager",
+    "features": [11, 3, 8, 7, 2],
+    "colours": ["544771", "c59a58", "49342c"],
+    "welcome": "The empty post? A carter's still got that lamp. We keep the space so whoever counts them at dawn will remember to ask after him.",
+    "choices": {
+      "dusk": ["What if I get stranded after dark?", "Set two lights close together. If you've only got one, wave down the next party and borrow theirs. That's how we got Els into camp."]
+    }
+  },
+  "taela": {
+    "name": "Taela - Embassy driver",
+    "site": "treaty",
+    "xz": [3731, 3156],
+    "yaw": 328,
+    "look": "Guard",
+    "features": [8, 29, 0, 5, 0],
+    "colours": ["534154", "c8a060", "4e3534"],
+    "welcome": "I carry two cushions on the box and lend the softer one to whichever passenger is most likely to spend the journey complaining.",
+    "choices": {
+      "south": ["Which road takes me to Stoneford?", "Straight through the south gate and down the embassy road. You reach the market before the bridge. Get off there for Warehouse Lane or stay aboard for the west bank."]
+    }
+  },
+  "frey": {
+    "name": "Frey - Supper porter",
+    "site": "treaty_trail",
+    "xz": [4012, 2914.5],
+    "yaw": 35,
+    "look": "Village guide",
+    "features": [16, 15, 6, 1, 1],
+    "colours": ["584468", "d5b564", "5a3c2e"],
+    "welcome": "I only went back for my gloves. Saw two lights together in the ditch and found a young carter up to his knees in mud. Now he says he owes me dinner.",
+    "choices": {
+      "table": ["Who sits at this table?", "Tonight? Crews from both sides of the pass. The drivers talk weather. The porters complain about the drivers. Isen writes down everyone who made it across."],
+      "ruins": ["What's left of those old stones?", "A wall once ran across the far end of camp. My father sat there to eat when he drove this route. He'd be amazed we got both sides to pay for a table."]
+    }
+  }
+}

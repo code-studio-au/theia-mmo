@@ -6,11 +6,20 @@ use bevy::{
     world_serialization::WorldAssetRoot,
 };
 const LAYER: usize = 20;
+use crate::sidekick_lab::model::Look;
+
+struct SidekickPreview {
+    root: Entity,
+    look: Look,
+    prior: Option<Entity>,
+    ready: bool,
+}
 #[derive(Resource)]
 pub(super) struct Preview {
     pub(super) camera: Entity,
     model: Option<Handle<Gltf>>,
     root: Option<Entity>,
+    sidekick: Option<SidekickPreview>,
     graph: Option<(Handle<AnimationGraph>, AnimationNodeIndex)>,
     pub(super) ready: bool,
     pub(super) visible: bool,
@@ -20,6 +29,15 @@ pub(super) struct Preview {
     pub(super) error: Option<String>,
 }
 impl Preview {
+    pub(super) fn sidekick_ready(&self, lab: Option<&crate::sidekick_lab::Lab>) -> bool {
+        self.ready
+            && lab.is_some_and(|lab| {
+                self.sidekick
+                    .as_ref()
+                    .is_some_and(|view| view.ready && view.look == lab.look)
+            })
+    }
+
     fn request(&mut self, appearance: Appearance) {
         if self.appearance != Some(appearance) {
             self.appearance = Some(appearance);
@@ -38,7 +56,16 @@ impl Preview {
             .get::<Camera>(self.camera)
             .is_some_and(|camera| camera.is_active)
             && self
-                .root
+                .sidekick
+                .as_ref()
+                .and_then(|view| {
+                    if view.ready {
+                        Some(view.root)
+                    } else {
+                        view.prior
+                    }
+                })
+                .or(self.root)
                 .and_then(|root| world.get::<Visibility>(root))
                 .is_some_and(|visibility| *visibility != Visibility::Hidden)
     }
@@ -96,6 +123,7 @@ pub(super) fn setup(commands: &mut Commands, images: &mut Assets<Image>) -> Enti
         camera,
         model: None,
         root: None,
+        sidekick: None,
         graph: None,
         ready: false,
         visible: false,
@@ -110,6 +138,7 @@ pub(super) fn tick(world: &mut World) {
     let menu = world.resource::<Menu>();
     let show = menu.preview_visible();
     let (appearance, yaw) = (menu.appearance, menu.yaw);
+    let creating = menu.page == Page::Create;
     world.resource_scope(|world, mut preview: Mut<Preview>| {
         if world.get::<Camera>(preview.camera).unwrap().is_active != show {
             world.get_mut::<Camera>(preview.camera).unwrap().is_active = show;
@@ -119,10 +148,41 @@ pub(super) fn tick(world: &mut World) {
             if let Some(root) = preview.root {
                 world.entity_mut(root).insert(Visibility::Hidden);
             }
+            retire_sidekick(world, &mut preview);
+            preview.appearance = None;
             return;
         }
-        preview.request(appearance);
-        match prepare(world, &mut preview, appearance, yaw) {
+        let mut camera =
+            Transform::from_xyz(0., 1.2, 3.2).looking_at(Vec3::new(0., 0.95, 0.), Vec3::Y);
+        let result = if creating || appearance.sidekick().is_some() {
+            if let Some(root) = preview.root {
+                world.entity_mut(root).insert(Visibility::Hidden);
+            }
+            sidekick_look(world, creating, appearance).and_then(|(look, appearance)| {
+                let yaw = if creating {
+                    let orbit = world.resource::<crate::sidekick_lab::Orbit>();
+                    camera = Transform::from_translation(orbit.target + Vec3::Z * orbit.distance)
+                        .looking_at(orbit.target, Vec3::Y);
+                    orbit.yaw
+                } else {
+                    yaw
+                };
+                preview.request(appearance);
+                if creating {
+                    world.resource_mut::<Menu>().appearance = appearance;
+                }
+                prepare_sidekick(world, &mut preview, look, yaw)
+            })
+        } else {
+            retire_sidekick(world, &mut preview);
+            preview.request(appearance);
+            prepare(world, &mut preview, appearance, yaw)
+        };
+        world
+            .get_mut::<Transform>(preview.camera)
+            .unwrap()
+            .set_if_neq(camera);
+        match result {
             Ok(ready) => {
                 let pipelines_ready = world
                     .resource::<crate::capture_ready::CaptureReady>()
@@ -130,12 +190,96 @@ pub(super) fn tick(world: &mut World) {
                 preview.observe_ready(ready, pipelines_ready);
             }
             Err(error) => {
-                world.resource_mut::<Menu>().message = error.clone();
-                preview.error = Some(error);
+                if preview.error.as_deref() != Some(&error) {
+                    world.resource_mut::<Menu>().message = error.clone();
+                    preview.error = Some(error);
+                }
+                preview.ready = false;
             }
         }
     });
 }
+
+fn sidekick_look(
+    world: &World,
+    creating: bool,
+    appearance: Appearance,
+) -> Result<(Look, Appearance), String> {
+    use crate::sidekick_lab::{Lab, model::Catalogue};
+    let cat = world
+        .get_resource::<Catalogue>()
+        .ok_or("Sidekick player assets are unavailable.")?;
+    if creating {
+        let look = world.resource::<Lab>().look.clone();
+        let appearance = crate::sidekick_customiser::encode(cat, &look)?;
+        Ok((look, appearance))
+    } else {
+        let look = crate::sidekick_customiser::decode(cat, appearance.sidekick().unwrap())?;
+        Ok((look, appearance))
+    }
+}
+
+fn retire_sidekick(world: &mut World, preview: &mut Preview) {
+    if let Some(view) = preview.sidekick.take() {
+        world.despawn(view.root);
+        if let Some(prior) = view.prior {
+            world.despawn(prior);
+        }
+    }
+}
+
+fn prepare_sidekick(
+    world: &mut World,
+    preview: &mut Preview,
+    look: Look,
+    yaw: f32,
+) -> Result<bool, String> {
+    use crate::sidekick_avatar as avatar;
+    let transform = Transform::from_rotation(Quat::from_rotation_y(yaw));
+    if preview
+        .sidekick
+        .as_ref()
+        .is_none_or(|view| view.look.preset != look.preset || view.look.parts != look.parts)
+    {
+        let root = avatar::spawn(world, &look, transform, Some(LAYER))?;
+        let prior = preview.sidekick.take().and_then(|view| {
+            if view.ready {
+                Some(view.root)
+            } else {
+                world.despawn(view.root);
+                view.prior
+            }
+        });
+        preview.sidekick = Some(SidekickPreview {
+            root,
+            look: look.clone(),
+            prior,
+            ready: false,
+        });
+    }
+    let view = preview.sidekick.as_mut().unwrap();
+    for entity in [Some(view.root), view.prior].into_iter().flatten() {
+        world
+            .get_mut::<Transform>(entity)
+            .unwrap()
+            .set_if_neq(transform);
+    }
+    if avatar::poll(world, view.root, &look, avatar::Motion::default())? {
+        if view.look != look {
+            avatar::appearance(world, view.root, &look);
+        }
+        if !view.ready {
+            world.entity_mut(view.root).insert(Visibility::Inherited);
+            if let Some(prior) = view.prior.take() {
+                world.despawn(prior);
+            }
+            view.ready = true;
+        }
+        view.look = look;
+    }
+    Ok(view.ready)
+}
+
 fn prepare(
     world: &mut World,
     preview: &mut Preview,
@@ -242,6 +386,7 @@ mod tests {
             camera: Entity::PLACEHOLDER,
             model: None,
             root: None,
+            sidekick: None,
             graph: None,
             ready: false,
             visible: false,

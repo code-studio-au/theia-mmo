@@ -445,6 +445,9 @@ pub(super) struct Authority {
     outcome_metrics: OutcomeMetrics,
     pve: Option<player_life::Authority>,
     retaliators: Vec<player_life::Authority>,
+    pub(super) awake_slots: Vec<usize>,
+    pub(super) field_retaliator_start: usize,
+    retaliator_slots: BTreeMap<u64, usize>,
     pursuit_navigation: Option<crate::navigation::scheduler::Scheduler>,
     lives: Option<player_life::Lives>,
     resources_hash: Option<[u8; 32]>,
@@ -455,6 +458,7 @@ pub(super) struct Authority {
     respawn_ticks: u64,
     wildlife_count: usize,
     creatures: Vec<Health>,
+    field_corpses: std::collections::BTreeSet<usize>,
     actors: BTreeMap<u64, Actor>,
     events: Vec<Event>,
 }
@@ -462,9 +466,8 @@ impl Authority {
     fn escort_victim(&self, world: &World, wolf: EntityKey) -> Option<crate::dialogue::Guide> {
         let (guide, score) = world.follow.wolf_target(wolf)?;
         let wolf_position = self
-            .creatures
-            .iter()
-            .find(|e| e.key == wolf && e.current > 0)?
+            .creature_at(world, wolf)
+            .filter(|c| c.current > 0)?
             .position;
         let nearby = |position: GlobalPosition| {
             position
@@ -479,9 +482,10 @@ impl Authority {
             return None;
         }
         let player_outbids = self
-            .population_threat
-            .iter()
-            .find(|t| t.npc == wolf)
+            .retaliator_slots
+            .get(&wolf.entity.value())
+            .and_then(|&slot| self.population_threat.get(slot))
+            .filter(|t| t.npc == wolf)
             .is_some_and(|runtime| {
                 runtime.table.entries().iter().any(|entry| {
                     entry.damage_threat > u64::from(score)
@@ -535,10 +539,9 @@ impl Authority {
                     self.outcome_metrics.deflects = self.outcome_metrics.deflects.saturating_add(1);
                     Avoidance::Deflect
                 };
-                if let Some(creature) = self
-                    .creatures
-                    .iter()
-                    .find(|c| c.key == hit.target && c.current > 0)
+                if let Some(creature) = world
+                    .creature_health(&self.creatures, hit.target)
+                    .filter(|c| c.current > 0)
                 {
                     self.events.push(Event::Avoided {
                         ability: hit.ability,
@@ -601,10 +604,8 @@ impl Authority {
         amount: u32,
         report: impl FnOnce(&mut Vec<Event>, u32, u32, GlobalPosition),
     ) -> Option<(u32, u32)> {
-        let creature = self
-            .creatures
-            .iter_mut()
-            .find(|c| c.key == target && c.current > 0)?;
+        let slot = world.health_slot(&self.creatures, target)?;
+        let creature = self.creatures.get_mut(slot).filter(|c| c.current > 0)?;
         let applied = amount.min(creature.current);
         creature.current -= applied;
         let remaining = creature.current;
@@ -620,6 +621,9 @@ impl Authority {
                 });
             let at = world.tick.saturating_add(delay);
             creature.respawn_at = Some(at);
+            if world.has_field() {
+                self.field_corpses.insert(slot);
+            }
             world.retire_target(target);
             self.events.push(Event::Died {
                 target,
@@ -678,6 +682,9 @@ impl Authority {
             outcome_metrics: OutcomeMetrics::default(),
             pve: None,
             retaliators: Vec::new(),
+            awake_slots: Vec::new(),
+            field_retaliator_start: usize::MAX,
+            retaliator_slots: BTreeMap::new(),
             pursuit_navigation: None,
             lives: None,
             resources_hash,
@@ -694,6 +701,7 @@ impl Authority {
                 .rate
                 .ticks_for(Duration::from_millis(u64::from(respawn_ms)))
                 .unwrap(),
+            field_corpses: Default::default(),
             creatures: world
                 .targets
                 .values()
@@ -777,10 +785,21 @@ impl Authority {
         {
             pve.retired_player(id, rate);
         }
-        for pve in &mut self.retaliators {
-            if !self.population_threat.iter().any(|t| t.npc == pve.npc) {
+        let count = self.retaliators.len();
+        let retire = |slot: usize| {
+            let pve = &mut self.retaliators[slot];
+            if self
+                .population_threat
+                .get(slot)
+                .is_none_or(|t| t.npc != pve.npc)
+            {
                 pve.retired_player(id, rate);
             }
+        };
+        if self.field_retaliator_start == usize::MAX {
+            (0..count).for_each(retire);
+        } else {
+            self.awake_slots.iter().copied().for_each(retire);
         }
         self.actors.remove(&id);
         if let Some(statuses) = &mut self.statuses {
@@ -791,6 +810,27 @@ impl Authority {
         if let Some(actor) = self.actors.get_mut(&id) {
             actor.interrupted = true;
         }
+    }
+    fn creature_at(&self, world: &World, key: EntityKey) -> Option<&Health> {
+        world.creature_health(&self.creatures, key)
+    }
+
+    pub(super) fn move_population_target(
+        &mut self,
+        slot: Option<usize>,
+        key: EntityKey,
+        position: GlobalPosition,
+    ) -> bool {
+        if let Some(target) = slot.and_then(|i| self.creatures.get_mut(i))
+            && target.key == key
+        {
+            if target.current == 0 {
+                return false;
+            }
+            target.position = position;
+            return true;
+        }
+        self.move_target(key, position)
     }
     pub(super) fn move_target(&mut self, key: EntityKey, position: GlobalPosition) -> bool {
         let Some(target) = self
@@ -853,9 +893,7 @@ impl Authority {
             None
         } else {
             let health = self
-                .creatures
-                .iter()
-                .find(|c| c.key == target)
+                .creature_at(world, target)
                 .ok_or(Reason::UnknownTarget)?;
             if health.current == 0 {
                 return Err(Reason::Dead);
@@ -931,15 +969,20 @@ impl Authority {
                 .max(actor.cooldowns.get(ability.id()).copied().unwrap_or(now))
         })
     }
-    fn living_cast_target(&self, actor: EntityKey, target: EntityKey, ability: &Ability) -> bool {
+    fn living_cast_target(
+        &self,
+        world: &World,
+        actor: EntityKey,
+        target: EntityKey,
+        ability: &Ability,
+    ) -> bool {
         match ability.target() {
             theia_core::abilities::Target::SelfAlive => {
                 target == actor && self.player_alive(actor.entity.value())
             }
             theia_core::abilities::Target::HostileAlive => self
-                .creatures
-                .iter()
-                .any(|c| c.key == target && c.current > 0),
+                .creature_at(world, target)
+                .is_some_and(|c| c.current > 0),
         }
     }
     fn start(
@@ -1120,7 +1163,15 @@ impl Authority {
                 }
             }
         }
-        for creature in &mut self.creatures {
+        // A field retains stable slots. Visit only its fallen creatures, in
+        // slot order so simultaneous respawns still allocate IDs deterministically.
+        let compact = if world.has_field() {
+            0
+        } else {
+            self.creatures.len()
+        };
+        for slot in (0..compact).chain(self.field_corpses.iter().copied()) {
+            let creature = &mut self.creatures[slot];
             if creature.respawn_at.is_some_and(|at| at <= world.tick) {
                 let Some(next) = world.next_id.checked_add(1) else {
                     continue;
@@ -1140,13 +1191,22 @@ impl Authority {
                 if let Some(pve) = &mut self.pve {
                     pve.respawned_creature(previous, creature.key, world.rate);
                 }
-                for pve in &mut self.retaliators {
-                    pve.respawned_creature(previous, creature.key, world.rate);
+                if let Some(slot) = self.retaliator_slots.remove(&previous.entity.value()) {
+                    self.retaliators[slot].respawned_creature(previous, creature.key, world.rate);
+                    self.retaliator_slots.insert(next, slot);
+                    if let Some(threat) = self.population_threat.get_mut(slot) {
+                        threat.respawned(previous, creature.key);
+                    }
                 }
-                for threat in self.threat.iter_mut().chain(&mut self.population_threat) {
+                if let Some(threat) = &mut self.threat {
                     threat.respawned(previous, creature.key);
                 }
                 creature.restore();
+                if world.has_field()
+                    && let Some(credit) = &mut self.credit
+                {
+                    credit.respawn(slot, previous, creature.key);
+                }
                 creature.respawn_at = None;
                 world.next_id = next;
                 world.targets.insert(
@@ -1164,6 +1224,8 @@ impl Authority {
                 });
             }
         }
+        self.field_corpses
+            .retain(|&slot| self.creatures[slot].respawn_at.is_some());
         self.advance_projectiles(world);
         let ids: Vec<_> = self.actors.keys().copied().collect();
         for id in ids {
@@ -1216,7 +1278,7 @@ impl Authority {
                     Some(Reason::NotReady)
                 } else if !self.actors[&id].equipment.permits(ability) {
                     Some(Reason::EquipmentRequired)
-                } else if !self.living_cast_target(key, cast.target, ability) {
+                } else if !self.living_cast_target(world, key, cast.target, ability) {
                     Some(Reason::Dead)
                 } else if !ability.cast_while_moving()
                     && (moved
@@ -1279,7 +1341,7 @@ impl Authority {
                     .catalog
                     .ability(queued.request.ability.as_str())
                     .unwrap();
-                let dead = !self.living_cast_target(key, queued.request.target, ability);
+                let dead = !self.living_cast_target(world, key, queued.request.target, ability);
                 if dead || !Self::ready(world, id) {
                     self.actors.get_mut(&id).unwrap().queued = None;
                     self.cancel(
@@ -1319,16 +1381,14 @@ impl Authority {
         for id in self.actors.keys().copied().collect::<Vec<_>>() {
             let actor = self.actors.get_mut(&id).unwrap();
             let dead_cast = actor.cast.as_ref().is_some_and(|cast| {
-                !self
-                    .creatures
-                    .iter()
-                    .any(|c| c.key == cast.target && c.current > 0)
+                world
+                    .creature_health(&self.creatures, cast.target)
+                    .is_none_or(|c| c.current == 0)
             });
             let dead_queue = actor.queued.as_ref().is_some_and(|queued| {
-                !self
-                    .creatures
-                    .iter()
-                    .any(|c| c.key == queued.request.target && c.current > 0)
+                world
+                    .creature_health(&self.creatures, queued.request.target)
+                    .is_none_or(|c| c.current == 0)
             });
             let cast = if dead_cast { actor.cast.take() } else { None };
             let queued = if dead_queue {
@@ -1346,11 +1406,7 @@ impl Authority {
         }
     }
     fn npc_hit(&mut self, world: &mut World, target: EntityKey, damage: u32) -> Option<u32> {
-        let health = self
-            .creatures
-            .iter()
-            .find(|wolf| wolf.key == target)?
-            .current;
+        let health = self.creature_at(world, target)?.current;
         if damage >= health {
             let cancellations: usize = self
                 .actors
@@ -1412,6 +1468,25 @@ impl Authority {
     }
 }
 impl World {
+    /// Population health and motion share stable slots, including wildlife.
+    /// Reject a stale incarnation before accessing a newly respawned creature.
+    fn health_slot(&self, creatures: &[Health], key: EntityKey) -> Option<usize> {
+        if let Some(&slot) = self.population_slots.get(&key.entity.value())
+            && creatures.get(slot).is_some_and(|c| c.key == key)
+        {
+            return Some(slot);
+        }
+        // Singleton and compacted development fixtures can have no slot map.
+        if self.has_field() {
+            None
+        } else {
+            creatures.iter().position(|c| c.key == key)
+        }
+    }
+    fn creature_health<'a>(&self, creatures: &'a [Health], key: EntityKey) -> Option<&'a Health> {
+        self.health_slot(creatures, key)
+            .map(|slot| &creatures[slot])
+    }
     pub(super) fn escort_hit(&mut self, target: EntityKey, damage: u32) -> u32 {
         if self
             .targets
@@ -1435,9 +1510,7 @@ impl World {
     pub(super) fn combat_creature_position(&self, key: EntityKey) -> Option<GlobalPosition> {
         self.combat
             .as_ref()?
-            .creatures
-            .iter()
-            .find(|creature| creature.key == key)
+            .creature_at(self, key)
             .map(|creature| creature.position)
     }
     pub fn enable_combat(
@@ -1478,6 +1551,7 @@ impl World {
             .then(|| self.entity_key(actor))
             .flatten();
         Some(statuses.views(
+            self,
             owner,
             self.players.get(&actor)?.position,
             &authority.creatures,
@@ -1583,16 +1657,74 @@ impl World {
             profile.maximum_mana(),
         )
     }
+    /// Field interest uses the same live set for targeting, vitals and public
+    /// attacks. Dead creatures can fill unused health slots only. The grid
+    /// contains home positions, so always check distance to the current pose.
+    pub(super) fn field_view_slots(&self, actor: &super::Actor) -> Option<Vec<usize>> {
+        let limit = crate::targeting::MAX_TARGETS;
+        if !self.has_field() || self.population_motion.len() <= limit {
+            return None;
+        }
+        let focus = actor.position;
+        let [x, _, z] = focus.metres();
+        let retained = actor
+            .selected_target
+            .filter(|_| self.classic)
+            .and_then(|key| self.population_slots.get(&key.entity.value()).copied());
+        let mut candidates: Vec<_> = (0..self.field_start())
+            .chain(self.nearby_field_slots(focus))
+            .filter(|slot| Some(*slot) != retained)
+            .chain(retained)
+            .filter_map(|slot| {
+                let (key, position, dead) = if let Some(combat) = &self.combat {
+                    let c = combat.creatures.get(slot)?;
+                    (c.key, c.position, c.current == 0)
+                } else {
+                    let motion = self.population_motion.get(slot)?;
+                    (motion.key, motion.position(), false)
+                };
+                let selected = actor.selected_target == Some(key);
+                if !(self.classic && selected || self.target_relevant(focus, position)) {
+                    return None;
+                }
+                let [tx, _, tz] = position.metres();
+                let distance = (tx - x).powi(2) + (tz - z).powi(2);
+                Some((dead, !selected, distance, key.entity, slot))
+            })
+            .collect();
+        if candidates.len() > limit {
+            candidates.select_nth_unstable_by(limit, |a, b| {
+                a.0.cmp(&b.0)
+                    .then(a.1.cmp(&b.1))
+                    .then(a.2.total_cmp(&b.2))
+                    .then(a.3.cmp(&b.3))
+            });
+            candidates.truncate(limit);
+        }
+        candidates.sort_unstable_by_key(|entry| entry.3);
+        Some(candidates.into_iter().map(|entry| entry.4).collect())
+    }
     pub fn combat_snapshot(&self, actor: u64) -> Option<Snapshot> {
-        let focus = self.players.get(&actor)?.position;
+        let observer = self.players.get(&actor)?;
+        let focus = observer.position;
         let authority = self.combat.as_ref()?;
         let state = authority.actors.get(&actor);
-        let mut targets: Vec<_> = authority
-            .creatures
-            .iter()
-            .filter(|c| crate::targeting::relevant(focus, c.position))
-            .cloned()
-            .collect();
+        let mut targets: Vec<_> = if let Some(slots) = self.field_view_slots(observer) {
+            slots
+                .into_iter()
+                .map(|slot| authority.creatures[slot].clone())
+                .collect()
+        } else {
+            authority
+                .creatures
+                .iter()
+                .filter(|c| {
+                    self.target_relevant(focus, c.position)
+                        || (self.classic && observer.selected_target == Some(c.key))
+                })
+                .cloned()
+                .collect()
+        };
         if targets.len() > crate::targeting::MAX_TARGETS {
             let visible: std::collections::BTreeSet<_> = self
                 .targeting_snapshot(actor)?

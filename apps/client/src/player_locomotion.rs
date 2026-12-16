@@ -5,9 +5,9 @@ use crate::movement::Gait;
 use bevy::prelude::*;
 use theia_core::coordinates::GlobalPosition;
 
-pub(super) const FIRST: usize = 10; // Preserve the four deferred dodge slots.
+pub(crate) const FIRST: usize = 10; // Preserve the four deferred dodge slots.
 pub(super) const COUNT: usize = 14;
-pub(super) const POSES: usize = FIRST + COUNT;
+pub(crate) const POSES: usize = FIRST + COUNT;
 pub(super) const NAMES: [&str; COUNT] = [
     "WalkBack",
     "WalkLeft",
@@ -63,17 +63,17 @@ pub(super) fn append_slots(
     }
     Ok(slots)
 }
-pub(super) fn base_name(clip: usize) -> Option<&'static str> {
+pub(crate) fn base_name(clip: usize) -> Option<&'static str> {
     match clip {
         0..4 => Some(["Idle", "Walk", "Run", "Jump"][clip]),
         FIRST..POSES => Some(NAMES[clip - FIRST]),
         _ => None,
     }
 }
-pub(super) fn moving(clip: usize) -> bool {
+pub(crate) fn moving(clip: usize) -> bool {
     matches!(clip, 1 | 2 | FIRST..POSES)
 }
-pub(super) fn gait_index(clip: usize) -> Option<usize> {
+pub(crate) fn gait_index(clip: usize) -> Option<usize> {
     match clip {
         0..4 => Some(clip),
         FIRST..POSES => Some(if clip - FIRST < 7 { 1 } else { 2 }),
@@ -141,7 +141,7 @@ pub(super) fn choose(
         .position(|d| *d == selected)
         .map_or(base, |i| FIRST + i + if gait == Gait::Run { 7 } else { 0 })
 }
-pub(super) fn phase(time: f32, old_duration: f32, new_duration: f32) -> Option<f32> {
+pub(crate) fn phase(time: f32, old_duration: f32, new_duration: f32) -> Option<f32> {
     shared_direction::phase(time, old_duration, new_duration)
 }
 

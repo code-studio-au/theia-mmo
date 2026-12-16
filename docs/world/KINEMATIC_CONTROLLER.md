@@ -1,5 +1,21 @@
 # Shared kinematic capsule controller
 
+## Stoneford riverbank regression — 2026-12-16
+
+P1-09 / P2-07. The R5 playtest showed a crossing on top of the bridge,
+then a fall through the bank about 40 m south of the crossing at 8× developer
+speed. The binary overlap query could omit capsule versus terrain heightfield
+pairs. Endpoint validation now gathers candidates from Avian's broad phase,
+filters collision layers, and checks signed contact depth. The existing
+penetration tolerance and rollback apply on both authority and prediction.
+
+On the exported R5 package, 16 of 2,241 offline riverbank traversals fell
+below the bed before the change. None fell through on replay. The permanent
+`stoneford_deck_and_river_banks_at_developer_speeds` regression checks six
+routes at 4×, 8× and 16× at 20, 30 and 60 Hz. The ordinary walking survey
+also passed 72 roads in both directions. These exercise terrain, deck and
+bank collision offline. They do not exercise swimming or network recovery.
+
 ## Full-source endpoint safety continuation — 2026-10-21
 
 P1-09 / P2-07. The complete forest survey exposed 31 unstable grounded endpoints

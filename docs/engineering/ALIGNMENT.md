@@ -1,3 +1,112 @@
+16 December 2026 — P3-06/07/09/14, P5-08/09/17/19 Covenant R9
+
+Use the R8 terrain, settlements, art and animal homes as the baseline for
+the [Seven Roads population pass](../../content/zones/covenant/README.md).
+Halve the regional enemy totals, keeping bosses, guards, quest encounters
+and ruin defenders. Retain one scout per wilderness clearing. Check
+separation after projecting feet onto walkable ground. Prefer removing a
+crowded neighbour when a region has a surplus of viable patrols.
+
+The server selects and follows checked, closed routes. Store the patrol
+choice in the schema-4 population configuration and include route geometry
+in the existing identity checks. Earlier packages without the flag retain
+their existing movement policy. Keep idle guards within their own posts
+and leave combat perception, pursuit, return and respawn under the existing
+rules. Check passage through the observer codec and a local client. The
+[qualification record](../client/PUBLIC_CREATURE_ATTACKS.md) separates
+simulation timing from rendering and connected play.
+
+16 December 2026 — P1-09, P2-04/07/09/14, P3-06/07/09/11/12/14/15, P5-08/09/17/19 Covenant R8
+
+Build the seven regions from the vacant draft and earlier road survey.
+Keep previous local worlds intact. Use Zone Studio to grade the outlying
+yards, then bind the chart, painted approaches, collision, navigation,
+dialogue and creature homes to that surface. Derive the new capital wards
+from the Human Heartlands settlement register. Keep their local additions
+in the [Covenant content](../../content/zones/covenant/README.md).
+
+Retain authored groups, neutral herds and camp leaders. Admit additional
+individuals only after checking the floor, navigation and separation.
+Precompute animal routes and index individual homes for local simulation.
+Keep the authoritative health, movement and reward state independent of
+camera visibility. Bound navigation queries at degenerate portals. Check
+all roads in both directions and all resident approaches with the player
+controller. Include high-speed riverbank crossings. Check the actual
+account appearance, loaded sword ability and developer reset in a connected
+session. Keep reset limited to the developer session and its saved spawn.
+
+15 December 2026 — P1-10/P3-07/11/12/13/15/P5-04/08/09/17/19 Covenant regions
+
+Use the vacant seven-region heightfield, the local Synty archive index,
+the existing dialogue and population profiles and the sibling story
+briefs to build [The Seven Roads](../../content/zones/covenant/README.md).
+Keep the first terrain and scenery edits reproducible through Zone Studio
+commands. Preserve the prior drafts. Bind repeated static scenery to the
+export's terrain and prototypes. Let the editor and client share Bevy
+meshes within nearby cells. Keep collision independent of visibility and
+anchor sparse navigation at encounters and escorts when the player starts
+in another region. Keep the connected dialogue list bounded while retaining
+the active speaker.
+
+For populated zones, reserve the central approach and four guard positions
+at each graded site. Use local climate, height, roads and clearings to place
+forest stands and wildlife. Bind the graded ground, foliage, encounter roster,
+animation files, portraits and local chart to the checked export. The server
+owns nearby actor selection, levels, damage, credit and respawn. The client
+can reuse a matching preparation report for presentation. Keep the full
+preparation checks on the server. Use shared Bevy model and graph assets,
+with actor-specific animation state. Read the optional atlas camera angle
+once when entering this map.
+
+P3-14/P4-08 also cover imported motion and nameplates. Verify the counts
+per region from the admitted positions and the HUD mask. Check bosses,
+guard approaches, visibility limits, natural deaths, respawn, quest filters
+and startup with damaged content. Report observer simulations separately
+from connected client checks. Use the [art inventory](../../content/zones/covenant/IMPORTS.md)
+and [presentation guide](../client/ENEMY_PRESENTATION.md) for reproduction.
+
+Check source attribution and placement clearance, verify each package,
+walk every public road in both directions with the authoritative world
+collision, and check access to the contacts and the mine camera. Inspect
+the results in the editor and the Linux GPU renderer. Exercise login,
+movement and the map at each start and check quest credit against the
+server. Record separate results for offline movement, scenery captures
+and connected play in [implementation status](../STATUS.md).
+
+6 December 2026 — P2-09/P3-14 Sidekick jump and directional locomotion
+
+Use the existing Sidekick locomotion sources on each fitted player rig and
+reuse the Classic direction selector and gait phase mapping. The movement
+controller still owns takeoff and ground contact. Accept a complete set of
+root-stationary clips on all six rigs and exercise the visible avatar's
+walk, run, jump and sword carry in the connected client.
+
+6 December 2026 — P2-09/P2-14/P3-14 Sidekick creation and sword run
+
+Reuse the wardrobe orbit, render-to-texture previews and existing Sidekick
+locomotion and weapon assets. Check three different race heights at the same
+full-body zoom, the face close-up and paired Face controls. Verify sword equip,
+running with the carry blend and transition back to Ready in the native client.
+
+6 December 2026 — P2-09/P3-08/P3-14 Sidekick sword presentation
+
+Reuse the public main-hand state, animated Sidekick weapon socket and
+authoritative sword cues. Rebuild the six race drivers with their rigid
+weapon meshes and sword clips. The Halfling uses the fitted shortsword.
+Accept equip in the normal inventory, a visible weapon on the local
+Sidekick, and an accepted sword action that plays the race's attack pose
+and returns to the ready stance.
+
+6 December 2026 — P2-08/P2-09/P2-14/P3-03 Sidekick player creation
+
+Reuse the native account roster, Sidekick Player wardrobe, public character
+identity and HUD portrait capture. The local playable slice requires the
+prepared six-rig wardrobe and base locomotion drivers, existing gameplay
+assets and matching client/server versions. Accept a faction/race choice,
+saved parts and swatches, the same appearance after account reload, and a
+posed world avatar and HUD portrait in the original client window. Existing
+POLYGON looks still use their original renderer and storage format.
+
 30 November 2026 — P1-10/P5-19 static pack browsing and import
 
 Reuse the Synty Unity inventory, static GLB exporter, scenery catalogue

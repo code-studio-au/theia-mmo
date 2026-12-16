@@ -4,7 +4,9 @@
 use super::worker::{Reply, Request, SubmitError, Worker};
 use theia_core::identity::EntityKey;
 
-pub const MAX_REQUESTERS: usize = crate::targeting::MAX_POPULATION;
+/// Simultaneous active pursuit requests stay bounded independently of the
+/// number of dormant lives on the world map.
+pub const MAX_REQUESTERS: usize = 4096;
 struct Slot {
     creature: EntityKey,
     revision: u64,

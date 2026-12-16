@@ -59,6 +59,7 @@ mod quest_area_export;
 mod quest_area_preview;
 mod quest_inspector;
 mod quest_travel_export;
+mod regional_layer;
 mod scenery_collision;
 mod scenery_export;
 mod scenery_glb;
@@ -838,8 +839,15 @@ fn run() -> Result<(), String> {
         println!("{report}");
         return Ok(());
     }
-    let spawn_capture = options.capture_view == Some(cli::CaptureView::Spawn);
-    let initial_target = if spawn_capture {
+    // A whole-map overview is outside the regional scenery preview range.
+    // Start a matching interactive draft at the player's first view instead.
+    let frame_spawn = options.capture_view == Some(cli::CaptureView::Spawn)
+        || (options.capture.is_none()
+            && scenery_library
+                .regional_layer
+                .as_ref()
+                .is_some_and(|layer| layer.matches(editor.zone())));
+    let initial_target = if frame_spawn {
         editor
             .zone()
             .local(editor.zone().spawn)
@@ -922,14 +930,14 @@ fn run() -> Result<(), String> {
     app.insert_resource(session);
     app.insert_resource(View {
         target: initial_target.unwrap_or(Vec3::ZERO),
-        yaw: if spawn_capture {
+        yaw: if frame_spawn {
             0.75
         } else if imported_view {
             std::f32::consts::PI
         } else {
             0.6
         },
-        pitch: if spawn_capture {
+        pitch: if frame_spawn {
             0.66
         } else if imported_view {
             1.1
@@ -937,7 +945,7 @@ fn run() -> Result<(), String> {
             0.8
         },
         show_grid: true,
-        distance: if spawn_capture {
+        distance: if frame_spawn {
             78.
         } else if let Some(distance) = imported_distance {
             distance
@@ -1078,6 +1086,7 @@ fn run() -> Result<(), String> {
                 quest_inspector::locations::sync,
                 scenery_scene::add_requested,
                 scenery_scene::sync,
+                scenery_scene::regional::sync,
                 test_players::sync,
             )
                 .chain(),

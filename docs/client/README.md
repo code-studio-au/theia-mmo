@@ -21,6 +21,7 @@ Dated sections retain their original implementation and verification scope.
 - [Character Launcher Menu](CHARACTER_LAUNCHER_MENU.md)
 - [Classic Directional Locomotion](CLASSIC_DIRECTIONAL_LOCOMOTION.md)
 - [Combat Ui](COMBAT_UI.md)
+- [Authored Enemy Presentation](ENEMY_PRESENTATION.md)
 - [Equipped Player Stance](EQUIPPED_PLAYER_STANCE.md)
 - [Game Frontend](GAME_FRONTEND.md)
 - [In Game Hud](IN_GAME_HUD.md)

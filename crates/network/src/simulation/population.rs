@@ -4,6 +4,8 @@ pub mod authoring;
 pub mod configuration;
 pub(super) mod motion;
 #[cfg(test)]
+mod realm_tests;
+#[cfg(test)]
 mod wildlife_tests;
 use super::{World, creatures::Definition};
 use crate::{
@@ -28,6 +30,9 @@ pub struct Binding {
     escorts: std::collections::BTreeMap<ContentId, EscortPack>,
     wildlife: BTreeMap<usize, Wildlife>,
     ranks: BTreeMap<usize, Kind>,
+    enemy_names: BTreeMap<Kind, String>,
+    inputs: Option<[u8; 32]>,
+    field_start: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -62,6 +67,9 @@ impl Binding {
             escorts: Default::default(),
             wildlife: BTreeMap::new(),
             ranks: BTreeMap::new(),
+            enemy_names: BTreeMap::new(),
+            inputs: None,
+            field_start: None,
         })
     }
     pub fn definition(&self) -> &super::creatures::Definition {
@@ -71,6 +79,12 @@ impl Binding {
         self.respawn_ms
     }
     pub fn profile_identity(&self, base: [u8; 32]) -> [u8; 32] {
+        let routes = self.route_identity(base);
+        self.inputs.map_or(routes, |inputs| {
+            configuration::published_identity(routes, inputs)
+        })
+    }
+    fn route_identity(&self, base: [u8; 32]) -> [u8; 32] {
         let mut bytes = b"theia-population-life-world-v1\0".to_vec();
         bytes.extend(self.definition.profile_identity(base));
         bytes.extend(self.respawn_ms.to_le_bytes());
@@ -99,27 +113,151 @@ impl Binding {
             bytes.extend(wildlife.respawn_ms.to_le_bytes());
         }
         for (&slot, rank) in &self.ranks {
-            bytes.extend(b"wolf-rank-v1");
+            bytes.extend(b"creature-rank-v2");
             bytes.extend((slot as u64).to_le_bytes());
-            bytes.push(*rank as u8);
+            bytes.extend(rank.encode());
+        }
+        for (kind, name) in &self.enemy_names {
+            bytes.extend(b"enemy-name-v1");
+            bytes.extend(kind.encode());
+            bytes.extend((name.len() as u64).to_le_bytes());
+            bytes.extend(name.as_bytes());
         }
         crate::terrain::sha256(&bytes)
     }
 }
 
+/// Neighbourhood is in global metres. Dormancy is reserved for distant,
+/// unengaged actors and never interrupts return, attack or death handling.
+pub(super) fn nearby(a: GlobalPosition, b: GlobalPosition) -> bool {
+    let [ax, _, az] = a.metres();
+    let [bx, _, bz] = b.metres();
+    (ax - bx).powi(2) + (az - bz).powi(2) <= 160_f64.powi(2)
+}
+
+/// Spawn indices stay stable across respawns. The search margin includes
+/// movement away from home, so dormant creatures never need a per-tick scan.
+pub(super) struct Field {
+    start: usize,
+    cells: BTreeMap<(i32, i32), Vec<usize>>,
+    awake: Vec<usize>,
+}
+impl Field {
+    fn cell(metres: f64) -> i32 {
+        (metres / 64.).floor() as i32
+    }
+    pub(in crate::simulation) fn new(start: usize, points: &[GlobalPosition]) -> Self {
+        let mut cells = BTreeMap::<_, Vec<_>>::new();
+        for (slot, home) in points.iter().enumerate().skip(start) {
+            let [x, _, z] = home.metres();
+            cells
+                .entry((Self::cell(x), Self::cell(z)))
+                .or_default()
+                .push(slot);
+        }
+        Self {
+            start,
+            cells,
+            awake: Vec::new(),
+        }
+    }
+    fn near(&self, at: GlobalPosition) -> impl Iterator<Item = usize> + '_ {
+        let [x, _, z] = at.metres();
+        let range = |centre| Self::cell(centre - 288.)..=Self::cell(centre + 288.);
+        range(x).flat_map(move |cx| {
+            self.cells
+                .range((cx, *range(z).start())..=(cx, *range(z).end()))
+                .flat_map(|(_, slots)| slots.iter().copied())
+        })
+    }
+}
+
 impl World {
-    pub(crate) fn creature_kind(&self, key: EntityKey) -> Kind {
-        self.population_motion
+    pub(crate) fn field_start(&self) -> usize {
+        self.field
+            .as_ref()
+            .map_or(self.population_slots.len(), |f| f.start)
+    }
+    pub(crate) fn has_field(&self) -> bool {
+        self.field.is_some()
+    }
+    pub(crate) fn nearby_field_slots(
+        &self,
+        at: GlobalPosition,
+    ) -> impl Iterator<Item = usize> + '_ {
+        self.field.iter().flat_map(move |field| field.near(at))
+    }
+    pub(super) fn awake_field_slots(&self) -> impl Iterator<Item = usize> + '_ {
+        self.field
             .iter()
-            .find(|actor| actor.key == key)
-            .map_or(Kind::Creature, |actor| actor.kind)
+            .flat_map(|field| field.awake.iter().copied())
+    }
+    pub(super) fn awake_population_slots(&self, count: usize) -> impl Iterator<Item = usize> + '_ {
+        (0..self.field.as_ref().map_or(count, |f| f.start)).chain(self.awake_field_slots())
+    }
+    fn wake_population(&mut self, combat: &super::combat::Authority) {
+        let Some(field) = self.field.as_mut() else {
+            return;
+        };
+        let mut awake = std::mem::take(&mut field.awake);
+        awake.clear();
+        for player in self.players.values() {
+            let [x, _, z] = player.position.metres();
+            awake.extend(field.near(player.position).filter(|&slot| {
+                let [cx, _, cz] = self.population_motion[slot].position().metres();
+                (cx - x).powi(2) + (cz - z).powi(2) <= 100_f64.powi(2)
+            }));
+        }
+        // Threat, reset and return must continue even if the last observer
+        // disconnects, dies or teleports to another zone mid-fight.
+        awake.extend(
+            combat
+                .engaged_field_lives()
+                .filter_map(|npc| self.population_slots.get(&npc.entity.value()).copied()),
+        );
+        awake.sort_unstable();
+        awake.dedup();
+        field.awake = awake;
+    }
+    pub(super) fn population_actor(&self, key: EntityKey) -> Option<&motion::Actor> {
+        let slot = *self.population_slots.get(&key.entity.value())?;
+        self.population_motion
+            .get(slot)
+            .filter(|actor| actor.key == key)
     }
 
-    pub(super) fn wildlife_respawn_ms(&self, key: EntityKey) -> Option<u32> {
-        let slot = self
-            .population_motion
+    pub(super) fn awake_near(&self, position: GlobalPosition) -> bool {
+        self.population_slots.len() <= crate::targeting::MAX_TARGETS
+            || self.players.values().any(|p| nearby(p.position, position))
+    }
+
+    pub(crate) fn creature_kind(&self, key: EntityKey) -> Kind {
+        self.targets
+            .get(&key.entity.value())
+            .filter(|t| t.key == key)
+            .map(|t| t.kind)
+            .or_else(|| self.population_actor(key).map(|actor| actor.kind))
+            .unwrap_or_default()
+    }
+
+    pub(super) fn wildlife_keys(&self) -> impl Iterator<Item = EntityKey> + '_ {
+        self.population_binding
             .iter()
-            .position(|actor| actor.key == key)?;
+            .flat_map(|binding| {
+                binding
+                    .wildlife
+                    .range(..self.field_start())
+                    .map(|(&slot, _)| slot)
+            })
+            .chain(
+                self.awake_field_slots()
+                    .filter(|&slot| self.population_motion[slot].kind.wildlife_id().is_some()),
+            )
+            .filter_map(|slot| self.population_motion.get(slot).map(|p| p.key))
+    }
+    pub(super) fn wildlife_respawn_ms(&self, key: EntityKey) -> Option<u32> {
+        let slot = *self.population_slots.get(&key.entity.value())?;
+        self.population_actor(key)?;
         self.population_binding
             .as_ref()?
             .wildlife
@@ -130,10 +268,9 @@ impl World {
     fn population_definition(&self, key: EntityKey) -> Option<&Definition> {
         let binding = self.population_binding.as_ref()?;
         let wildlife = self
-            .population_motion
-            .iter()
-            .position(|actor| actor.key == key)
-            .and_then(|slot| binding.wildlife.get(&slot));
+            .population_slots
+            .get(&key.entity.value())
+            .and_then(|slot| binding.wildlife.get(slot));
         Some(wildlife.map_or(binding.definition(), |entry| &entry.definition))
     }
 
@@ -152,7 +289,22 @@ impl World {
             || self.population_binding.as_ref().is_some_and(|binding| {
                 binding.definition().id() == id
                     || binding.wildlife.values().any(|a| a.definition.id() == id)
+                    || binding
+                        .enemy_names
+                        .keys()
+                        .any(|kind| kind.enemy_id() == Some(id.as_str()))
             })
+    }
+    /// A wolf, another hostile and a named boss may share combat behavior
+    /// without crediting one another's quests, loot or XP.
+    pub(super) fn kill_definition(&self, key: EntityKey) -> Option<ContentId> {
+        let definition = self.combat_creature_definition(key)?;
+        Some(
+            self.creature_kind(key)
+                .enemy_id()
+                .and_then(ContentId::new)
+                .unwrap_or_else(|| definition.id().clone()),
+        )
     }
     /// Resolve trusted combat facts even after targetability ends on death.
     /// Retired lives after respawn, unbound targets and player IDs do not resolve.
@@ -177,9 +329,7 @@ impl World {
         } else {
             self.population.as_ref()?;
             Some(
-                self.population_motion
-                    .iter()
-                    .find(|p| p.key == key)
+                self.population_actor(key)
                     .map_or_else(theia_core::facing::Facing::default, |p| p.facing),
             )
         }
@@ -195,6 +345,9 @@ impl World {
             return Err("Aggressive population requires prepared pursuit navigation".into());
         }
         let keys = self.enable_prepared_population(prepared)?;
+        self.population_identity = self
+            .population_identity
+            .map(|base| binding.profile_identity(base));
         self.population_binding = Some(binding);
         Ok(keys)
     }
@@ -212,12 +365,15 @@ impl World {
             return Err("Population pursuit requires matching settings and navigation".into());
         }
         let mut motion = Vec::with_capacity(prepared.points().len());
+        let patches: BTreeMap<_, _> = prepared.patches().iter().map(|p| (p.owner, p)).collect();
+        let field = binding
+            .field_start
+            .map(|start| Field::new(start, prepared.points()));
         for (index, feet) in prepared.points().iter().enumerate() {
             let owner = crate::procedural::owner(*feet).ok_or("Invalid population patch owner")?;
-            let patch = prepared
-                .patches()
-                .iter()
-                .find(|p| p.owner == owner)
+            let patch = patches
+                .get(&owner)
+                .copied()
                 .ok_or("Missing prepared population collision")?
                 .clone();
             let mut position = feet.metres();
@@ -245,8 +401,17 @@ impl World {
             );
         }
         let keys = self.enable_prepared_population(prepared)?;
+        self.population_identity = self
+            .population_identity
+            .map(|base| binding.profile_identity(base));
         self.population_binding = Some(binding);
+        self.population_slots = motion
+            .iter()
+            .enumerate()
+            .map(|(slot, actor)| (actor.key.entity.value(), slot))
+            .collect();
         self.population_motion = motion;
+        self.field = field;
         for actor in &self.population_motion {
             self.targets
                 .get_mut(&actor.key.entity.value())
@@ -263,6 +428,7 @@ impl World {
         let Some(mut combat) = self.combat.take() else {
             return;
         };
+        self.wake_population(&combat);
         let directives = combat.advance_population_pursuit(self);
         let threats: Vec<_> = if self
             .population_binding
@@ -274,11 +440,12 @@ impl World {
                 .filter(|&(&id, _)| combat.player_alive(id))
                 .map(|(_, actor)| actor.position)
                 .chain(
-                    self.population_motion
-                        .iter()
+                    self.awake_population_slots(self.population_motion.len())
+                        .map(|slot| &self.population_motion[slot])
                         .filter(|actor| {
-                            !actor.kind.neutral()
+                            actor.kind.hunts_wildlife()
                                 && self.targets.contains_key(&actor.key.entity.value())
+                                && self.awake_near(actor.position())
                         })
                         .map(motion::Actor::position),
                 )
@@ -287,30 +454,44 @@ impl World {
             Vec::new()
         };
         self.combat = Some(combat);
-        let mut actors = std::mem::take(&mut self.population_motion);
-        let neighbours: Vec<_> = actors
+        let neighbours: Vec<_> = directives
             .iter()
-            .filter(|a| {
-                directives.iter().any(|(key, d)| {
-                    *key == a.key
-                        && matches!(
-                            d.mode,
-                            theia_core::pursuit::Mode::Chase | theia_core::pursuit::Mode::Attack
-                        )
+            .filter_map(|(key, directive)| {
+                matches!(
+                    directive.mode,
+                    theia_core::pursuit::Mode::Chase | theia_core::pursuit::Mode::Attack
+                )
+                .then(|| {
+                    self.population_actor(*key)
+                        .map(|actor| (*key, actor.position()))
                 })
+                .flatten()
             })
-            .map(|a| (a.key, a.position()))
             .collect();
-        for actor in &mut actors {
-            if actor.kind.wildlife_id().is_some()
-                && self.targets.contains_key(&actor.key.entity.value())
-            {
-                let directive = actor.wildlife_directive(&threats);
-                actor.advance(self, directive, &[]);
-            } else if let Some((_, directive)) =
-                directives.iter().find(|(key, _)| *key == actor.key)
-            {
-                actor.advance(self, *directive, &neighbours);
+        let mut actors = std::mem::take(&mut self.population_motion);
+        for (key, directive) in directives {
+            if let Some(&slot) = self.population_slots.get(&key.entity.value()) {
+                actors[slot].advance(self, directive, &neighbours);
+            }
+        }
+        if let Some(binding) = self.population_binding.as_ref() {
+            let wildlife = binding
+                .wildlife
+                .range(..self.field_start())
+                .map(|(&slot, _)| slot)
+                .chain(
+                    self.awake_field_slots()
+                        .filter(|slot| binding.wildlife.contains_key(slot)),
+                )
+                .collect::<Vec<_>>();
+            for slot in wildlife {
+                let actor = &mut actors[slot];
+                if self.targets.contains_key(&actor.key.entity.value())
+                    && self.awake_near(actor.position())
+                {
+                    let directive = actor.wildlife_directive(&threats);
+                    actor.advance(self, directive, &[]);
+                }
             }
         }
         self.population_motion = actors;
@@ -320,10 +501,10 @@ impl World {
         previous: EntityKey,
         next: EntityKey,
     ) -> Option<GlobalPosition> {
-        self.population_motion
-            .iter_mut()
-            .find(|p| p.key == previous)
-            .map(|p| p.respawn(next))
+        self.population_actor(previous)?;
+        let slot = self.population_slots.remove(&previous.entity.value())?;
+        self.population_slots.insert(next.entity.value(), slot);
+        Some(self.population_motion[slot].respawn(next))
     }
     /// Definition for an exact live actor incarnation, independent of its route.
     /// Unbound development targets and retired incarnations return None.
@@ -398,6 +579,19 @@ impl World {
         }
         self.next_id = next_id;
         self.targeting_enabled = true;
+        // The immutable population and its reviewed routes never change
+        // with a live incarnation. Do not re-serialize all routes on each
+        // progression or membership identity check.
+        self.population_identity = Some(prepared.profile_identity(
+            crate::targeting::profile_identity(prepared.source_identity()),
+        ));
+        let mut homes = std::collections::BTreeSet::new();
+        self.population_demand = prepared
+            .points()
+            .iter()
+            .copied()
+            .filter(|point| homes.insert(crate::procedural::owner(*point)))
+            .collect();
         self.population = Some(prepared);
         Ok(keys)
     }

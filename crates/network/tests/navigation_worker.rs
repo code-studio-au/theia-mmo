@@ -182,7 +182,9 @@ fn receive_scheduled(scheduler: &mut Scheduler, creature: EntityKey, now: u64) -
             return reply;
         }
         assert!(Instant::now() < deadline, "scheduler failed to publish");
-        thread::sleep(Duration::from_millis(1));
+        // At capacity one pump per 4,096 actors is required. Give the path
+        // worker a turn without spending the deadline in sleep granularity.
+        thread::yield_now();
     }
 }
 fn for_creature(request: Request, id: u64) -> Request {
@@ -203,8 +205,9 @@ fn scheduler_bounds_admission_and_delivers_each_creature_without_consuming_other
     }
     assert_eq!(scheduler.registered(), MAX_REQUESTERS);
     assert_eq!(scheduler.queued(), MAX_REQUESTERS);
+    let extra_id = MAX_REQUESTERS as u64 + 1;
     assert_eq!(
-        scheduler.submit(for_creature(request, 100)),
+        scheduler.submit(for_creature(request, extra_id)),
         Err(SubmitError::Busy)
     );
     // Waiting for the last actor lets all earlier replies accumulate in their
@@ -224,9 +227,9 @@ fn scheduler_bounds_admission_and_delivers_each_creature_without_consuming_other
         assert!(scheduler.take_reply(key(id), 10).is_none());
     }
     scheduler.retire(key(1));
-    scheduler.submit(for_creature(request, 100)).unwrap();
+    scheduler.submit(for_creature(request, extra_id)).unwrap();
     assert!(
-        receive_scheduled(&mut scheduler, key(100), 10)
+        receive_scheduled(&mut scheduler, key(extra_id), 10)
             .route
             .is_ok()
     );

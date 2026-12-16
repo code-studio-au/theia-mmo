@@ -8,9 +8,11 @@ use std::{
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
+use theia_core::coordinates::{ChunkId, GlobalPosition};
 use theia_network::{
     authored_world, procedural,
     simulation::{creatures, population},
+    targeting::Enemy,
 };
 use theia_zone::{Zone, markers::MarkerKind};
 
@@ -49,6 +51,131 @@ pub(super) fn default_baker() -> Result<PathBuf, String> {
 
 fn validate(zone: &Zone, profile: &creatures::Definition, spacing: f64) -> Result<u64, String> {
     validate_mode(zone, profile, spacing, false, false, false)
+}
+
+/// Cover each complete home volume plus the distance a creature can travel
+/// from it. Include a small border for rasterization and the agent capsule.
+fn encounter_tiles(
+    group: &theia_zone::spawn_groups::SpawnGroup,
+    leash: f64,
+) -> Result<std::collections::BTreeSet<theia_core::coordinates::ChunkId>, String> {
+    let margin = leash + group.roam_radius_metres + 2.;
+    let bounds = [0, 1].map(|axis| {
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for vertex in group.volume.polygon() {
+            lo = lo.min(vertex[axis]);
+            hi = hi.max(vertex[axis]);
+        }
+        (((lo - margin) / 128.).floor() as i64).max(0)
+            ..=(((hi + margin) / 128.).floor() as i64).min((procedural::SIDE as i64 / 128) - 1)
+    });
+    let [xs, zs] = bounds;
+    let mut tiles = std::collections::BTreeSet::new();
+    for x in xs {
+        for z in zs.clone() {
+            let id = theia_core::coordinates::ChunkId { x, z };
+            if procedural::contains(id) {
+                tiles.insert(id);
+            }
+            if tiles.len() > theia_network::navigation::MAX_TILES {
+                return Err("Encounter exceeds the navigation budget".into());
+            }
+        }
+    }
+    if tiles.is_empty() {
+        return Err(format!("Encounter {} lies outside navigation", group.id));
+    }
+    Ok(tiles)
+}
+
+/// The animal survey counts successful routes. Enemy entries instead line
+/// up one-to-one with the admitted enemy rows so authors can remove a home
+/// where every direction was obstructed.
+fn field_patrol_radii(
+    zone: &Zone,
+    homes: &[(u64, f64, f64, f64)],
+    routes: &[Vec<Vec<GlobalPosition>>],
+) -> Result<(Vec<u32>, Vec<u32>), String> {
+    if routes.len() != homes.len() {
+        return Err("Supplemental patrols do not match admitted homes".into());
+    }
+    let animals: std::collections::BTreeSet<_> = zone
+        .spawn_groups
+        .iter()
+        .filter(|g| g.enabled && theia_network::targeting::Kind::wildlife(&g.creature).is_some())
+        .map(|g| g.id)
+        .collect();
+    let mut wildlife = Vec::new();
+    let mut enemies = Vec::new();
+    for ((group, ..), excursions) in homes.iter().zip(routes) {
+        let mut points = excursions.iter().flatten();
+        let radius = points.next().map(|home| {
+            let [x, _, z] = home.metres();
+            points
+                .map(|point| {
+                    let [u, _, v] = point.metres();
+                    (u - x).hypot(v - z)
+                })
+                .fold(0_f64, f64::max)
+                .round() as u32
+        });
+        if animals.contains(group) {
+            wildlife.extend(radius);
+        } else {
+            enemies.push(radius.unwrap_or(0));
+        }
+    }
+    Ok((wildlife, enemies))
+}
+
+/// Add navigation for independent homes, their chase distance and the
+/// longer excursions of wildlife. Outside positions receive a diagnostic at
+/// admission, without requesting a tile outside the source terrain.
+fn field_tiles(
+    homes: &[(u64, f64, f64, f64)],
+    zone: &Zone,
+    leash: f64,
+    source: &procedural::Source,
+    tiles: &mut std::collections::BTreeSet<ChunkId>,
+) -> Result<(), String> {
+    let margins: std::collections::BTreeMap<_, _> = zone
+        .spawn_groups
+        .iter()
+        .filter(|g| g.enabled)
+        .map(|group| {
+            let wildlife = theia_network::targeting::Kind::wildlife(&group.creature).is_some();
+            (group.id, (leash + 2.).max(if wildlife { 48. } else { 16. }))
+        })
+        .collect();
+    for &(id, x, y, z) in homes {
+        let margin = margins
+            .get(&id)
+            .ok_or_else(|| format!("Field home requires enabled group {id}"))?;
+        if !GlobalPosition::new([x, y, z])
+            .and_then(procedural::owner)
+            .is_some_and(|owner| source.contains(owner))
+        {
+            continue;
+        }
+        let range = |centre: f64| {
+            (((centre - margin) / 128.).floor() as i64).max(0)
+                ..=(((centre + margin) / 128.).floor() as i64)
+                    .min((procedural::SIDE as i64 / 128) - 1)
+        };
+        for x in range(x) {
+            for z in range(z) {
+                let tile = ChunkId { x, z };
+                if source.contains(tile) {
+                    tiles.insert(tile);
+                }
+            }
+        }
+        if tiles.len() > theia_network::navigation::MAX_TILES {
+            return Err("Field homes exceed the navigation tile budget".into());
+        }
+    }
+    Ok(())
 }
 
 fn validate_mode(
@@ -192,20 +319,27 @@ fn publish_mode(
         .appearance
         .map(crate::creature_asset::read)
         .transpose()?;
-    let wildlife = zone
+    let mut enemies = std::collections::BTreeMap::new();
+    for enemy in zone
+        .spawn_groups
+        .iter()
+        .filter(|g| g.enabled)
+        .filter_map(|g| g.model.as_deref().and_then(Enemy::from_model))
+    {
+        if !enemies.contains_key(enemy.file()) {
+            enemies.extend(scenery.enemy_assets(enemy)?);
+        }
+    }
+    let mut wildlife = std::collections::BTreeMap::new();
+    for kind in zone
         .spawn_groups
         .iter()
         .filter(|g| g.enabled)
         .filter_map(|g| theia_network::targeting::Kind::wildlife(&g.creature))
         .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .map(|kind| {
-            Ok((
-                kind.wildlife_file().expect("wildlife model"),
-                scenery.wildlife(kind)?,
-            ))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    {
+        wildlife.extend(scenery.wildlife(kind)?);
+    }
     let baker = settings
         .baker
         .canonicalize()
@@ -272,10 +406,17 @@ fn publish_mode(
                 fs::write(stage.join("wildlife").join(file), bytes).map_err(|e| e.to_string())?;
             }
         }
+        if !enemies.is_empty() {
+            let directory = stage.join("enemies");
+            fs::create_dir(&directory).map_err(|e| e.to_string())?;
+            for (name, data) in &enemies {
+                fs::write(directory.join(name), data).map_err(|e| e.to_string())?;
+            }
+        }
         let store =
             Arc::new(authored_world::Store::open(&stage.join("world")).map_err(|e| e.to_string())?);
-        let access = store.spawn(0).ok_or("Exported world has no player spawn")?;
-        let centre = procedural::owner(access).ok_or("Player spawn outside navigation domain")?;
+        let spawn = store.spawn(0).ok_or("Exported world has no player spawn")?;
+        let centre = procedural::owner(spawn).ok_or("Player spawn outside navigation domain")?;
         let regional = zone
             .spawn_groups
             .iter()
@@ -284,9 +425,66 @@ fn publish_mode(
             })
             .count()
             > 1;
-        let mut centres = std::collections::BTreeSet::from([centre]);
+        let mut access = spawn.metres();
+        let mut centres = std::collections::BTreeSet::new();
+        // Regional NPC navigation belongs at encounters and escorts. A remote
+        // player start is checked against world collision, but needs no NPC
+        // tiles of its own unless it anchors an explicit route.
+        if regional && settings.access_path.is_none() && settings.test_path.is_none() {
+            for contact in store.contacts().filter(|c| c.escort_destination.is_some()) {
+                let owner = theia_core::coordinates::GlobalPosition::new(contact.feet)
+                    .and_then(procedural::owner)
+                    .ok_or("Escort start outside navigation domain")?;
+                centres.insert(owner);
+            }
+            let primary = zone
+                .spawn_groups
+                .iter()
+                .find(|g| g.id == group)
+                .ok_or("Missing primary population group")?;
+            let local =
+                population::authoring::local_access(zone, primary).map_err(|e| e.to_string())?;
+            let owner = theia_core::coordinates::GlobalPosition::new(local)
+                .and_then(procedural::owner)
+                .ok_or("Population group outside navigation domain")?;
+            if centre.x.abs_diff(owner.x) <= 1 && centre.z.abs_diff(owner.z) <= 1 {
+                centres.insert(centre);
+            } else {
+                access = local;
+            }
+        } else {
+            centres.insert(centre);
+        }
+        let mut sparse_tiles = std::collections::BTreeSet::new();
+        let source = procedural::Source::Authored(store.clone());
+        let mut field_count = None;
         if regional {
+            if let Some(path) = scenery.field_file()? {
+                let homes = population::configuration::read_field(&path)
+                    .map_err(|e| format!("Reading field homes: {e}"))?;
+                let aggro = profile
+                    .aggro()
+                    .ok_or("Field homes require a pursuit profile")?;
+                field_tiles(&homes, zone, aggro.leash_metres, &source, &mut sparse_tiles)?;
+                fs::write(
+                    stage.join("field-enemies.json"),
+                    serde_json::to_vec(&homes).map_err(|e| e.to_string())?,
+                )
+                .map_err(|e| e.to_string())?;
+                field_count = Some(homes.len());
+            }
             for group in zone.spawn_groups.iter().filter(|g| g.enabled) {
+                if (group.model.as_deref().and_then(Enemy::from_model).is_some()
+                    || (zone.spawn_groups.len() > 16
+                        && theia_network::targeting::Kind::wildlife(&group.creature).is_some()))
+                    && group.patrol_path.is_none()
+                {
+                    let aggro = profile
+                        .aggro()
+                        .ok_or("An encounter needs a pursuit profile")?;
+                    sparse_tiles.extend(encounter_tiles(group, aggro.leash_metres)?);
+                    continue;
+                }
                 let point =
                     population::authoring::local_access(zone, group).map_err(|e| e.to_string())?;
                 let owner = theia_core::coordinates::GlobalPosition::new(point)
@@ -300,8 +498,23 @@ fn publish_mode(
                 }
             }
         }
+        let command = if sparse_tiles.is_empty() {
+            "bake-authored-area"
+        } else {
+            for centre in centres {
+                sparse_tiles.extend(procedural::neighbours(centre, 1));
+            }
+            if sparse_tiles.len() > theia_network::navigation::MAX_TILES {
+                return Err(format!(
+                    "{} encounter tiles exceed the navigation budget",
+                    sparse_tiles.len()
+                ));
+            }
+            centres = sparse_tiles;
+            "bake-authored-tiles"
+        };
         let baked = Command::new(&baker)
-            .arg("bake-authored-area")
+            .arg(command)
             .arg(stage.join("world"))
             .arg(stage.join("navigation"))
             .args(
@@ -319,7 +532,10 @@ fn publish_mode(
         }
         let mut config = serde_json::json!({"schema":if regional {4} else if !wildlife.is_empty() {3} else if settings.access_path.is_some() {2} else {1},"zone":"zone.json","group":group,
             "creature":"creature.json","navigation":"navigation",
-            "minimum_spacing_metres":settings.spacing,"access_from":access.metres()});
+            "minimum_spacing_metres":settings.spacing,"access_from":access});
+        if field_count.is_some() {
+            config["field_enemy_patrols"] = true.into();
+        }
         if let Some(path_id) = settings.access_path {
             config["access_path"] = path_id.into();
         }
@@ -328,9 +544,9 @@ fn publish_mode(
             serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-        let loaded = population::configuration::Loaded::open(
+        let (loaded, field) = population::configuration::Loaded::open_for_export(
             &stage.join("population.json"),
-            &procedural::Source::Authored(store.clone()),
+            &source,
         )
         .map_err(|e| format!("Population placement: {e}"))?;
         let (quest_travel, ground_items) = if let Some(manifest) = gameplay_manifest {
@@ -394,7 +610,15 @@ fn publish_mode(
             .collect();
         let wildlife_spawns: Vec<_> = loaded.wildlife_spawns().map(|(kind, feet)|
             serde_json::json!({"kind":kind.wildlife_name(),"feet":feet.metres()})).collect();
-        let report = serde_json::json!({"population_export":{"passed":true,"group":group,
+        let enemy_spawns: Vec<_> = loaded
+            .enemy_spawns()
+            .map(|(group, feet)| serde_json::json!({"group":group,"feet":feet.metres()}))
+            .collect();
+        let enemy_assets: Vec<_> = enemies.iter().map(|(file,data)|
+            serde_json::json!({"file":file,"sha256":theia_network::terrain::sha256(data)})).collect();
+        let mut report = serde_json::json!({"population_export":{"passed":true,"group":group,
+            "input_digest":loaded.input_digest(),
+            "enemy_spawns":enemy_spawns,"enemy_assets":enemy_assets,
             "appearance":appearance.as_ref().map(|bytes|serde_json::json!({"file":"creature.glb","sha256":theia_network::terrain::sha256(bytes)})),
             "player_life":live,"account_playtest":account,
             "count":loaded.count(),"clients":clients,"respawn_ms":loaded.respawn_ms(),"world":world_report,
@@ -405,9 +629,26 @@ fn publish_mode(
             "world_directory":output.join("world"),"configuration":output.join("population.json"),
             "gameplay_manifest":gameplay_manifest,"access_path":settings.access_path,"quest_travel":quest_travel,"ground_items":ground_items,"test_travel":test_travel,"escorts":escorts,
             "scope":"One checked population with configured creature behavior and matching static world/navigation; optional explicit quest/contact snapshot, no server launched; explicit group patrol/roaming is prepared, legacy singleton template patrol is not instantiated"}});
+        if let Some(requested) = field_count {
+            let (radii, enemy_radii) =
+                field_patrol_radii(zone, &field.accepted, loaded.field_routes())?;
+            report["population_export"]["field"] = serde_json::json!({
+                "patrol_radii_metres": radii,
+                "enemy_patrol_radii_metres": enemy_radii,
+                "requested": requested,
+                "accepted": field.accepted.len(),
+                "skipped": requested - field.accepted.len(),
+                "rejected": field.rejected,
+            });
+        }
         fs::write(
             stage.join("population-export.json"),
-            serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
+            if field_count.is_some() {
+                serde_json::to_vec(&report)
+            } else {
+                serde_json::to_vec_pretty(&report)
+            }
+            .map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
         // Reserve exclusively, and expose the runtime configuration last.
@@ -442,6 +683,16 @@ fn publish_mode(
         if !wildlife.is_empty() {
             fs::rename(stage.join("wildlife"), output.join("wildlife"))
                 .map_err(|e| e.to_string())?;
+        }
+        if !enemies.is_empty() {
+            fs::rename(stage.join("enemies"), output.join("enemies")).map_err(|e| e.to_string())?;
+        }
+        if field_count.is_some() {
+            fs::rename(
+                stage.join("field-enemies.json"),
+                output.join("field-enemies.json"),
+            )
+            .map_err(|e| e.to_string())?;
         }
         for name in [
             "world",
@@ -502,6 +753,65 @@ mod tests {
             }],
             ..Default::default()
         }
+    }
+    #[test]
+    fn field_patrol_radii_preserve_enemy_order_and_separate_animals() {
+        let mut zone = fixture();
+        let mut deer = zone.spawn_groups[0].clone();
+        deer.id = 2;
+        deer.creature = "theia.wildlife.deer".into();
+        zone.spawn_groups.push(deer);
+        let homes = [1, 2, 1, 2, 1].map(|id| (id, 100., 0., 100.));
+        let path = |r| {
+            let home = GlobalPosition::new([100., 0., 100.]).unwrap();
+            vec![
+                home,
+                GlobalPosition::new([100. + r, 6., 100.]).unwrap(),
+                home,
+            ]
+        };
+        let routes = [
+            vec![path(3.)],
+            vec![path(38.)],
+            vec![],
+            vec![],
+            vec![path(3.1), path(4.4)],
+        ];
+        let (animals, enemies) = field_patrol_radii(&zone, &homes, &routes).unwrap();
+        assert_eq!(animals, [38]);
+        assert_eq!(enemies, [3, 0, 4]);
+        assert!(field_patrol_radii(&zone, &homes[1..], &routes).is_err());
+    }
+
+    #[test]
+    fn individual_homes_cover_pursuit_and_wider_animal_wander_across_seams() {
+        let mut zone = fixture();
+        let source = procedural::Source::Procedural;
+        let mut tiles = std::collections::BTreeSet::new();
+        let homes = [(1, 8236., 0., 8256.), (1, -1., 0., 0.)];
+        field_tiles(&homes, &zone, 35., &source, &mut tiles).unwrap();
+        assert_eq!(tiles, [ChunkId { x: 64, z: 64 }].into());
+        zone.spawn_groups[0].creature = "theia.wildlife.deer".into();
+        field_tiles(&homes, &zone, 35., &source, &mut tiles).unwrap();
+        assert_eq!(tiles.len(), 2);
+        assert!(tiles.contains(&ChunkId { x: 63, z: 64 }));
+        zone.spawn_groups[0].enabled = false;
+        assert!(field_tiles(&homes, &zone, 35., &source, &mut tiles).is_err());
+    }
+    #[test]
+    fn sparse_encounters_include_leash_over_seams_and_omit_distant_tiles() {
+        let mut group = fixture().spawn_groups.remove(0);
+        let cross = encounter_tiles(&group, 35.).unwrap();
+        assert_eq!(cross.len(), 4);
+        assert!(
+            cross
+                .iter()
+                .all(|id| matches!(id.x, 63 | 64) && matches!(id.z, 63 | 64))
+        );
+        group.volume = group.volume.translated([64., 0., 64.]).unwrap();
+        assert_eq!(encounter_tiles(&group, 35.).unwrap().len(), 1);
+        group.roam_radius_metres = 16.;
+        assert_eq!(encounter_tiles(&group, 40.).unwrap().len(), 9);
     }
     struct Folder(PathBuf);
     impl Folder {
@@ -1013,7 +1323,20 @@ mod tests {
                 .unwrap();
         assert_eq!(route["navigation"], "../navigation");
         assert_eq!(route["return_trip"], true);
-        assert!(route["waypoints"].as_array().unwrap().len() > 3);
+        // Steering can collapse the densely grounded straight legs. The
+        // exported path must still start, turn and finish at the saved XZs.
+        let points: Vec<[f64; 3]> = serde_json::from_value(route["waypoints"].clone()).unwrap();
+        let near = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[2] - b[2]) < 0.03;
+        let saved = &zone.paths[0].points;
+        assert!(points.len() >= 3, "{points:?}");
+        assert!(near(points[0], saved[0]), "{points:?}");
+        assert!(near(*points.last().unwrap(), saved[2]), "{points:?}");
+        assert!(
+            points[1..points.len() - 1]
+                .iter()
+                .any(|p| near(*p, saved[1])),
+            "{points:?}"
+        );
         assert_eq!(
             fs::read(output.join("controllers/walk-turn.json")).unwrap(),
             include_bytes!("../../../content/testing/walk-turn-controller.json")

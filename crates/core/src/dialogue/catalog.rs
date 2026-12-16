@@ -8,9 +8,9 @@ use crate::{
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Initial Theia authoring budget, not a historical Classic limit.
-pub const MAX_CONTACTS: usize = 16;
-pub const MAX_CATALOG_BYTES: usize = MAX_CONTACTS * super::MAX_PROFILE_BYTES;
+/// Authored world budget. A client receives a smaller local selection.
+pub const MAX_CONTACTS: usize = 216;
+pub const MAX_CATALOG_BYTES: usize = 256 * 1024;
 pub const CATALOG_DOMAIN: &[u8] = b"theia-dialogue-contacts-v2\0";
 
 #[derive(Deserialize)]

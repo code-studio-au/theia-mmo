@@ -1,5 +1,7 @@
 //! Offline Sidekick wardrobe, using the game client's native UI theme.
+mod player;
 mod thumbnails;
+pub(crate) use player::{BackdropImage, decode, encode, install_game, spawn_game};
 
 use crate::{
     sidekick_lab::{
@@ -234,7 +236,7 @@ impl CustomiserMode {
     fn category_slots(self, category: usize) -> &'static [u8] {
         match (self, category) {
             (Self::Editor, 0) => &[BODY_WRAP_SLOT],
-            (Self::Player, 2) => &[5, 6, NOSE_SLOT, 3, 4, LEFT_EAR_SLOT, RIGHT_EAR_SLOT],
+            (Self::Player, 2) => &[5, 6, 3, 4, LEFT_EAR_SLOT, RIGHT_EAR_SLOT, NOSE_SLOT],
             (Self::Player, HEADWEAR_CATEGORY | ACCESSORIES_CATEGORY) => &[],
             _ => CATEGORIES[category].1,
         }
@@ -519,21 +521,9 @@ fn initialize_wardrobe(
 ) {
     for race in &cat.races {
         let preset = cat.presets.iter().find(|p| p.id == race.preset).unwrap();
-        let prefix = match race.id.as_str() {
-            "aelari" | "vaelari" => "SK_ELVN_BASE_01_",
-            "korrath" | "vorrath" | "orc" => "SK_GOBL_BASE_01_",
-            _ => "SK_HUMN_BASE_01_",
-        };
-        let mut body = BTreeMap::new();
-        for (id, part) in &cat.parts {
-            if part.packs.contains(&preset.pack)
-                && part.name.starts_with(prefix)
-                && matches!(part.slot, 10..=21 | BODY_WRAP_SLOT)
-            {
-                body.entry(part.slot).or_insert_with(|| id.clone());
-            }
-        }
-        wardrobe.standard_bodies.insert(race.preset.clone(), body);
+        wardrobe
+            .standard_bodies
+            .insert(race.preset.clone(), player::base_body(&cat, preset));
     }
     let preset = cat
         .presets
@@ -541,7 +531,7 @@ fn initialize_wardrobe(
         .position(|p| p.id == lab.look.preset)
         .unwrap();
     lab.look = mode.default_look(&cat, preset);
-    if config.save.exists() {
+    if !config.save.as_os_str().is_empty() && config.save.exists() {
         match SavedWardrobe::read(&config.save, &cat, *mode) {
             Ok(form) => {
                 lab.look = form.looks[&form.active].clone();
@@ -864,275 +854,287 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mode: Res<Cu
         },
     ));
     commands
-        .spawn((
-            TabGroup::new(0),
-            Node {
-                width: percent(100),
-                height: percent(100),
-                ..default()
-            },
-            Pickable::IGNORE,
-        ))
-        .with_children(|root| {
-            root.spawn((
-                theme::Plate,
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: px(18),
-                    left: percent(29),
-                    right: percent(29),
-                    height: px(58),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-                Pickable::IGNORE,
-            ))
-            .with_child(label(
-                if *mode == CustomiserMode::Editor {
-                    "Character Editor"
+        .spawn((TabGroup::new(0), wardrobe_node(), Pickable::IGNORE))
+        .with_children(|root| build_ui(root, *mode, covenant, dominion, false));
+}
+
+fn wardrobe_node() -> Node {
+    Node {
+        width: percent(100),
+        height: percent(100),
+        ..default()
+    }
+}
+
+fn build_ui(
+    root: &mut ChildSpawnerCommands,
+    mode: CustomiserMode,
+    covenant: Handle<Image>,
+    dominion: Handle<Image>,
+    in_game: bool,
+) {
+    root.spawn((
+        theme::Plate,
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(18),
+            left: percent(29),
+            right: percent(29),
+            height: px(58),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        Pickable::IGNORE,
+    ))
+    .with_child(label(
+        if mode == CustomiserMode::Editor {
+            "Character Editor"
+        } else {
+            "Character Customisation"
+        },
+        27.,
+        GOLD,
+    ));
+    root.spawn(panel())
+        .insert(Node {
+            position_type: PositionType::Absolute,
+            left: percent(2),
+            top: px(24),
+            width: percent(23),
+            bottom: px(84),
+            flex_direction: FlexDirection::Column,
+            padding: UiRect::all(px(16)),
+            row_gap: px(7),
+            overflow: Overflow::scroll_y(),
+            ..default()
+        })
+        .insert(ScrollPosition::default())
+        .observe(wheel)
+        .with_children(|left| {
+            theme::heading(left, "Faction");
+            left.spawn(grid()).with_children(|factions| {
+                faction_tab(factions, Faction::Covenant, covenant, 52.15, 64.);
+                faction_tab(factions, Faction::Dominion, dominion, 61., 61.);
+            });
+            theme::heading(left, "Race");
+            left.spawn((grid(), RaceChoices));
+            theme::heading(left, "Body");
+            left.spawn(row()).with_children(|choices| {
+                button(choices, "Male", Action::Sex(BodySex::Male), Style::Tab);
+                button(choices, "Female", Action::Sex(BodySex::Female), Style::Tab);
+                let label = if mode == CustomiserMode::Editor {
+                    "Skin / wrap"
                 } else {
-                    "Character Customisation"
-                },
-                27.,
-                GOLD,
-            ));
-            root.spawn(panel())
-                .insert(Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(2),
-                    top: px(24),
-                    width: percent(23),
-                    bottom: px(84),
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(px(16)),
-                    row_gap: px(7),
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                })
-                .insert(ScrollPosition::default())
-                .observe(wheel)
-                .with_children(|left| {
-                    theme::heading(left, "Faction");
-                    left.spawn(grid()).with_children(|factions| {
-                        faction_tab(factions, Faction::Covenant, covenant, 52.15, 64.);
-                        faction_tab(factions, Faction::Dominion, dominion, 61., 61.);
-                    });
-                    theme::heading(left, "Race");
-                    left.spawn((grid(), RaceChoices));
-                    theme::heading(left, "Body");
-                    left.spawn(row()).with_children(|choices| {
-                        button(choices, "Male", Action::Sex(BodySex::Male), Style::Tab);
-                        button(choices, "Female", Action::Sex(BodySex::Female), Style::Tab);
-                        let label = if *mode == CustomiserMode::Editor {
-                            "Skin / wrap"
-                        } else {
-                            "Skin colour"
-                        };
-                        button(choices, label, Action::Category(0), Style::Tab);
-                    });
-                    if *mode == CustomiserMode::Editor {
-                        slider(left, "Masculine / Feminine", Control::Body(0), (0., 1.));
-                        slider(left, "Muscle", Control::Body(1), (0., 1.));
-                        slider(left, "Skinny / Heavy", Control::Body(2), (-1., 1.));
+                    "Skin colour"
+                };
+                button(choices, label, Action::Category(0), Style::Tab);
+            });
+            if mode == CustomiserMode::Editor {
+                slider(left, "Masculine / Feminine", Control::Body(0), (0., 1.));
+                slider(left, "Muscle", Control::Body(1), (0., 1.));
+                slider(left, "Skinny / Heavy", Control::Body(2), (-1., 1.));
+            }
+            theme::heading(left, "Appearance");
+            left.spawn(grid()).with_children(|nav| {
+                for (i, (name, _)) in CATEGORIES.iter().enumerate().skip(1) {
+                    if !mode.category_slots(i).is_empty() {
+                        button(nav, name, Action::Category(i), Style::Tab);
                     }
-                    theme::heading(left, "Appearance");
-                    left.spawn(grid()).with_children(|nav| {
-                        for (i, (name, _)) in CATEGORIES.iter().enumerate().skip(1) {
-                            if !mode.category_slots(i).is_empty() {
-                                button(nav, name, Action::Category(i), Style::Tab);
-                            }
-                        }
-                    });
-                    theme::heading(left, "Colours");
-                    left.spawn(row()).with_children(|r| {
-                        button(r, "−", Action::Property(-1), Style::Secondary);
-                        r.spawn((
-                            ColourSample,
-                            Node {
-                                width: px(34),
-                                height: px(28),
-                                align_self: AlignSelf::Center,
-                                ..default()
-                            },
-                            BackgroundColor(Color::WHITE),
-                            Pickable::IGNORE,
-                        ));
-                        r.spawn((
-                            ColourLabel,
-                            label("", 13., CREAM),
-                            Node {
-                                flex_grow: 2.,
-                                align_self: AlignSelf::Center,
-                                ..default()
-                            },
-                        ));
-                        button(r, "+", Action::Property(1), Style::Secondary);
-                    });
-                    left.spawn(Node {
-                        display: Display::Grid,
-                        grid_template_columns: RepeatedGridTrack::flex(8, 1.),
-                        column_gap: px(4),
-                        flex_shrink: 0.,
-                        ..default()
-                    })
-                    .with_children(|swatches| {
-                        for (index, colour) in EDITOR_SWATCHES.into_iter().enumerate() {
-                            let [r, g, b] = swatch_rgb(colour);
-                            swatches
-                                .spawn((
-                                    Button,
-                                    Action::Swatch(index),
-                                    Style::Slot,
-                                    Hovered::default(),
-                                    TabIndex(0),
-                                    BorderColor::all(GOLD),
-                                    Node {
-                                        height: px(26),
-                                        border: UiRect::all(px(1)),
-                                        ..default()
-                                    },
-                                ))
-                                .with_child((
-                                    SwatchFill(index),
-                                    Node {
-                                        width: percent(100),
-                                        height: percent(100),
-                                        ..default()
-                                    },
-                                    BackgroundColor(Color::srgb_u8(r, g, b)),
-                                    Pickable::IGNORE,
-                                ));
-                        }
-                    });
-                    if *mode == CustomiserMode::Editor {
-                        for (channel, caption) in ["Red", "Green", "Blue"].into_iter().enumerate() {
-                            slider(left, caption, Control::Rgb(channel), (0., 255.));
-                        }
-                    }
-                    button(left, "Reset colour", Action::ResetColour, Style::Secondary);
-                });
-            root.spawn(panel())
-                .insert(PartPanel)
-                .insert(Node {
-                    display: if *mode == CustomiserMode::Player {
-                        Display::None
-                    } else {
-                        Display::Flex
-                    },
-                    position_type: PositionType::Absolute,
-                    right: percent(2),
-                    top: px(24),
-                    width: percent(25),
-                    bottom: px(84),
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(px(16)),
-                    row_gap: px(8),
-                    ..default()
-                })
-                .with_children(|right| {
-                    right.spawn((Summary, label("", 25., GOLD)));
-                    right.spawn((
-                        OptionControls,
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            row_gap: px(6),
-                            flex_shrink: 0.,
-                            ..default()
-                        },
-                    ));
-                    right
-                        .spawn(Node {
-                            flex_grow: 1.,
-                            min_height: px(0),
-                            column_gap: px(6),
-                            ..default()
-                        })
-                        .with_children(|list| {
-                            let area = list
-                                .spawn((
-                                    OptionPane,
-                                    ScrollArea,
-                                    Node {
-                                        flex_grow: 1.,
-                                        min_width: px(0),
-                                        flex_direction: FlexDirection::Column,
-                                        row_gap: px(6),
-                                        overflow: Overflow::scroll_y(),
-                                        ..default()
-                                    },
-                                ))
-                                .id();
-                            list.spawn((
-                                OptionScrollbar,
-                                Scrollbar::new(area, ControlOrientation::Vertical, 28.),
-                                Visibility::Hidden,
-                                Node {
-                                    width: px(10),
-                                    flex_shrink: 0.,
-                                    border_radius: BorderRadius::all(px(5)),
-                                    ..default()
-                                },
-                                BackgroundColor(Color::srgb(0.025, 0.05, 0.07)),
-                            ))
-                            .with_child((
-                                ScrollbarThumb {
-                                    border_radius: BorderRadius::all(px(5)),
-                                    ..default()
-                                },
-                                BackgroundColor(GOLD),
-                            ));
-                        });
-                    let (label, action) = match *mode {
-                        CustomiserMode::Player => ("Reset Part", Action::ResetPart),
-                        CustomiserMode::Editor => ("Remove selected part", Action::Remove),
-                    };
-                    button(right, label, action, Style::Secondary);
-                });
-            root.spawn((
-                Panel,
-                Node {
-                    position_type: PositionType::Absolute,
-                    bottom: px(16),
-                    left: percent(2),
-                    right: percent(2),
-                    height: px(52),
-                    padding: UiRect::axes(px(10), px(6)),
-                    column_gap: px(8),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ))
-            .with_children(|footer| {
-                button(footer, "Face / Full", Action::Focus, Style::Secondary);
-                button(
-                    footer,
-                    "View with armour",
-                    Action::View(Preview::Armoured),
-                    Style::Secondary,
-                );
-                button(
-                    footer,
-                    "Standard",
-                    Action::View(Preview::Standard),
-                    Style::Secondary,
-                );
-                footer.spawn((
-                    Status,
-                    label("", 14., CREAM),
+                }
+            });
+            theme::heading(left, "Colours");
+            left.spawn(row()).with_children(|r| {
+                button(r, "−", Action::Property(-1), Style::Secondary);
+                r.spawn((
+                    ColourSample,
                     Node {
-                        flex_grow: 4.,
+                        width: px(34),
+                        height: px(28),
+                        align_self: AlignSelf::Center,
+                        ..default()
+                    },
+                    BackgroundColor(Color::WHITE),
+                    Pickable::IGNORE,
+                ));
+                r.spawn((
+                    ColourLabel,
+                    label("", 13., CREAM),
+                    Node {
+                        flex_grow: 2.,
                         align_self: AlignSelf::Center,
                         ..default()
                     },
                 ));
-                if *mode == CustomiserMode::Editor {
-                    button(footer, "Reset look", Action::ResetLook, Style::Secondary);
-                    button(footer, "Load look", Action::Load, Style::Secondary);
-                    button(footer, "Save look", Action::Save, Style::Primary);
+                button(r, "+", Action::Property(1), Style::Secondary);
+            });
+            left.spawn(Node {
+                display: Display::Grid,
+                grid_template_columns: RepeatedGridTrack::flex(8, 1.),
+                column_gap: px(4),
+                flex_shrink: 0.,
+                ..default()
+            })
+            .with_children(|swatches| {
+                for (index, colour) in EDITOR_SWATCHES.into_iter().enumerate() {
+                    let [r, g, b] = swatch_rgb(colour);
+                    swatches
+                        .spawn((
+                            Button,
+                            Action::Swatch(index),
+                            Style::Slot,
+                            Hovered::default(),
+                            TabIndex(0),
+                            BorderColor::all(GOLD),
+                            Node {
+                                height: px(26),
+                                border: UiRect::all(px(1)),
+                                ..default()
+                            },
+                        ))
+                        .with_child((
+                            SwatchFill(index),
+                            Node {
+                                width: percent(100),
+                                height: percent(100),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb_u8(r, g, b)),
+                            Pickable::IGNORE,
+                        ));
                 }
             });
+            if mode == CustomiserMode::Editor {
+                for (channel, caption) in ["Red", "Green", "Blue"].into_iter().enumerate() {
+                    slider(left, caption, Control::Rgb(channel), (0., 255.));
+                }
+            }
+            button(left, "Reset colour", Action::ResetColour, Style::Secondary);
         });
+    root.spawn(panel())
+        .insert(PartPanel)
+        .insert(Node {
+            display: if mode == CustomiserMode::Player {
+                Display::None
+            } else {
+                Display::Flex
+            },
+            position_type: PositionType::Absolute,
+            right: percent(2),
+            top: px(24),
+            width: percent(25),
+            bottom: px(84),
+            flex_direction: FlexDirection::Column,
+            padding: UiRect::all(px(16)),
+            row_gap: px(8),
+            ..default()
+        })
+        .with_children(|right| {
+            right.spawn((Summary, label("", 25., GOLD)));
+            right.spawn((
+                OptionControls,
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(6),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ));
+            right
+                .spawn(Node {
+                    flex_grow: 1.,
+                    min_height: px(0),
+                    column_gap: px(6),
+                    ..default()
+                })
+                .with_children(|list| {
+                    let area = list
+                        .spawn((
+                            OptionPane,
+                            ScrollArea,
+                            Node {
+                                flex_grow: 1.,
+                                min_width: px(0),
+                                flex_direction: FlexDirection::Column,
+                                row_gap: px(6),
+                                overflow: Overflow::scroll_y(),
+                                ..default()
+                            },
+                        ))
+                        .id();
+                    list.spawn((
+                        OptionScrollbar,
+                        Scrollbar::new(area, ControlOrientation::Vertical, 28.),
+                        Visibility::Hidden,
+                        Node {
+                            width: px(10),
+                            flex_shrink: 0.,
+                            border_radius: BorderRadius::all(px(5)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.025, 0.05, 0.07)),
+                    ))
+                    .with_child((
+                        ScrollbarThumb {
+                            border_radius: BorderRadius::all(px(5)),
+                            ..default()
+                        },
+                        BackgroundColor(GOLD),
+                    ));
+                });
+            let (label, action) = match mode {
+                CustomiserMode::Player => ("Reset Part", Action::ResetPart),
+                CustomiserMode::Editor => ("Remove selected part", Action::Remove),
+            };
+            button(right, label, action, Style::Secondary);
+        });
+    root.spawn((
+        Panel,
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: px(16),
+            left: percent(2),
+            right: percent(2),
+            height: px(if in_game { 70. } else { 52. }),
+            padding: UiRect::axes(px(10), px(6)),
+            column_gap: px(8),
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    ))
+    .with_children(|footer| {
+        button(footer, "Face / Full", Action::Focus, Style::Secondary);
+        if in_game {
+            crate::frontend::sidekick_creation_footer(footer);
+            return;
+        }
+        button(
+            footer,
+            "View with armour",
+            Action::View(Preview::Armoured),
+            Style::Secondary,
+        );
+        button(
+            footer,
+            "Standard",
+            Action::View(Preview::Standard),
+            Style::Secondary,
+        );
+        footer.spawn((
+            Status,
+            label("", 14., CREAM),
+            Node {
+                flex_grow: 4.,
+                align_self: AlignSelf::Center,
+                ..default()
+            },
+        ));
+        if mode == CustomiserMode::Editor {
+            button(footer, "Reset look", Action::ResetLook, Style::Secondary);
+            button(footer, "Load look", Action::Load, Style::Secondary);
+            button(footer, "Save look", Action::Save, Style::Primary);
+        }
+    });
 }
 
 fn race_choices(
@@ -1273,6 +1275,7 @@ fn options(
     cat: Res<Catalogue>,
     lab: Res<Lab>,
     mut wardrobe: ResMut<Wardrobe>,
+    game: Option<Res<player::Game>>,
     mut last: Local<Option<u64>>,
     pane: Single<(Entity, &mut ScrollPosition), With<OptionPane>>,
     controls: Single<Entity, With<OptionControls>>,
@@ -1289,11 +1292,18 @@ fn options(
         .find(|p| p.id == lab.look.preset)
         .unwrap()
         .pack;
+    let game_choices = game.as_ref().and_then(|_| {
+        theia_core::appearance::sidekick::races()
+            .iter()
+            .position(|race| race.preset == lab.look.preset)
+            .map(|index| theia_core::appearance::sidekick::parts(index, lab.slot))
+    });
     let mut choices: Vec<_> = cat
         .parts
         .iter()
-        .filter(|(_, p)| {
-            p.slot == lab.slot
+        .filter(|(id, p)| {
+            game_choices.is_none_or(|choices| choices.binary_search(id).is_ok())
+                && p.slot == lab.slot
                 && slots.contains(&p.slot)
                 && p.packs.contains(&pack)
                 && !p.hidden_in_wardrobe
@@ -1421,7 +1431,7 @@ fn centre_face(cat: &Catalogue, lab: &Lab, orbit: &mut Orbit) {
         .iter()
         .find(|r| r.preset == lab.look.preset)
         .unwrap();
-    orbit.target = Vec3::Y * (race.height * 0.91);
+    orbit.target = Vec3::Y * (race.height * 0.91 - 0.10);
 }
 
 fn colour_choices(cat: &Catalogue, lab: &Lab, category: usize) -> Vec<usize> {
@@ -1475,6 +1485,7 @@ fn activate(
     cat: Res<Catalogue>,
     config: Res<Config>,
     stage: Res<Stage>,
+    game: Option<Res<player::Game>>,
     mut wardrobe: ResMut<Wardrobe>,
     mut lab: ResMut<Lab>,
     mut orbit: ResMut<Orbit>,
@@ -1521,13 +1532,16 @@ fn activate(
                 .get(&target.preset)
                 .cloned()
                 .unwrap_or_else(|| {
-                    mode.default_look(
-                        &cat,
-                        cat.presets
-                            .iter()
-                            .position(|p| p.id == target.preset)
-                            .unwrap(),
-                    )
+                    let index = cat
+                        .presets
+                        .iter()
+                        .position(|p| p.id == target.preset)
+                        .unwrap();
+                    if game.is_some() {
+                        player::default_look(&cat, index)
+                    } else {
+                        mode.default_look(&cat, index)
+                    }
                 });
             wardrobe.changed += 1;
             if wardrobe.full_frame.is_some() {
@@ -1546,7 +1560,12 @@ fn activate(
                 lab.preview_parts = None;
             }
         }
-        Action::Sex(sex) => lab.look.body[0] = sex.blend(),
+        Action::Sex(sex) => {
+            lab.look.body[0] = sex.blend();
+            if game.is_some() {
+                player::apply_wrap(&cat, &mut lab.look);
+            }
+        }
         Action::Slot(slot) => {
             lab.slot = slot;
             wardrobe.changed += 1;
@@ -1578,7 +1597,11 @@ fn activate(
         Action::ResetPart => {
             let slot = lab.slot;
             if *mode == CustomiserMode::Player && mode.edits_slot(slot) {
-                let default = mode.default_look(&cat, preset);
+                let default = if game.is_some() {
+                    player::default_look(&cat, preset)
+                } else {
+                    mode.default_look(&cat, preset)
+                };
                 if let Some(part) = default.parts.get(&slot) {
                     lab.look.parts.insert(slot, part.clone());
                 } else if !(TORSO_SLOT..=RIGHT_FOOT_SLOT).contains(&slot) {
@@ -1601,7 +1624,16 @@ fn activate(
         }
         Action::ResetColour => {
             let property = cat.properties[wardrobe.property].id;
-            if let Some(tone) = mode.default_skin_colour(&lab.look.preset, property) {
+            if game.is_some() {
+                let default = player::default_look(&cat, preset);
+                for id in linked_colour_ids(&property) {
+                    if let Some(rgb) = default.colours.get(id) {
+                        lab.look.colours.insert(*id, *rgb);
+                    } else {
+                        lab.look.colours.remove(id);
+                    }
+                }
+            } else if let Some(tone) = mode.default_skin_colour(&lab.look.preset, property) {
                 set_colour(&mut lab.look, property, tone);
             } else {
                 for id in linked_colour_ids(&property) {
@@ -1897,6 +1929,33 @@ fn sync(
             commands.entity(entity).remove::<Selected>();
         }
     }
+}
+
+pub(crate) fn loaded_thumbnails(world: &mut World) -> usize {
+    world
+        .query_filtered::<&ImageNode, With<thumbnails::PartImage>>()
+        .iter(world)
+        .filter(|image| image.image != bevy::image::TRANSPARENT_IMAGE_HANDLE)
+        .count()
+}
+
+pub(crate) fn game_widgets(world: &mut World) -> Vec<(String, serde_json::Value)> {
+    let scale = world.resource::<UiScale>().0;
+    world
+        .query::<(&Action, &ComputedNode, &bevy::ui::UiGlobalTransform)>()
+        .iter(world)
+        .filter(|(_, node, _)| node.size().min_element() > 0.)
+        .map(|(action, node, transform)| {
+            let factor = crate::fantasy_ui::window_factor(node, scale);
+            let centre = transform.affine().translation * factor;
+            let size = node.size() * factor * transform.affine().matrix2.x_axis.length();
+            let origin = centre - size * 0.5;
+            (
+                format!("{action:?}"),
+                serde_json::json!([origin.x, origin.y, size.x, size.y]),
+            )
+        })
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]

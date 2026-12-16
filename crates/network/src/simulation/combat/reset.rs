@@ -123,13 +123,13 @@ impl World {
             return;
         }
         if let Some(mut combat) = self.combat.take() {
-            combat.sync_reset();
+            combat.sync_reset(self);
             self.combat = Some(combat);
         }
     }
 }
 impl Authority {
-    fn sync_reset(&mut self) {
+    fn sync_reset(&mut self, world: &World) {
         let Some(mut runtime) = self.reset.take() else {
             return;
         };
@@ -137,24 +137,23 @@ impl Authority {
             if runtime.error.is_some() {
                 return Ok(());
             }
-            let encounters = self.checked_reset_encounters()?;
+            let encounters = self.checked_awake_encounters(world)?;
             let mut next = Vec::with_capacity(encounters.len());
             let mut resets = Vec::with_capacity(encounters.len());
             // Validate every transition before changing health, effects or
             // lifecycle state. A new entity starts a fresh reset latch.
-            for (npc, mode, _) in encounters {
+            for (slot, (npc, mode, _)) in encounters {
                 let returning = matches!(mode, Mode::Return | Mode::Blocked);
                 let previous = runtime
                     .encounters
-                    .iter()
-                    .find(|e| e.npc == npc)
-                    .is_some_and(|e| e.in_reset);
+                    .get(slot)
+                    .ok_or("Reset lost checked creature slot")?;
+                let previous = previous.npc == npc && previous.in_reset;
                 if returning && !previous {
-                    let creature = self
-                        .creatures
-                        .iter()
-                        .find(|c| c.key == npc)
+                    let health_slot = world
+                        .health_slot(&self.creatures, npc)
                         .ok_or("Reset creature lifetime unavailable")?;
+                    let creature = &self.creatures[health_slot];
                     if creature.current == 0 || creature.respawn_at.is_some() {
                         return Err("Dead creature cannot enter return reset".into());
                     }
@@ -162,20 +161,18 @@ impl Authority {
                         .maximum
                         .checked_sub(creature.current)
                         .ok_or("Invalid reset creature health")?;
-                    resets.push((npc, restored));
+                    resets.push((health_slot, npc, restored));
                 }
-                next.push(Encounter {
-                    npc,
-                    in_reset: returning,
-                });
+                next.push((
+                    slot,
+                    Encounter {
+                        npc,
+                        in_reset: returning,
+                    },
+                ));
             }
-            for (npc, restored) in resets {
-                let creature = self
-                    .creatures
-                    .iter_mut()
-                    .find(|c| c.key == npc)
-                    .expect("Validated reset creature");
-                creature.restore();
+            for (health_slot, npc, restored) in resets {
+                self.creatures[health_slot].restore();
                 let removed = self
                     .statuses
                     .as_mut()
@@ -190,7 +187,9 @@ impl Authority {
                     .statuses_removed
                     .saturating_add(removed as u64);
             }
-            runtime.encounters = next;
+            for (slot, encounter) in next {
+                runtime.encounters[slot] = encounter;
+            }
             Ok(())
         })();
         if let Err(error) = result {
