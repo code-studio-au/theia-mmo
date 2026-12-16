@@ -1,4 +1,4 @@
-//! Bounded self-contained GLB envelope for the current six-clip creature adapter.
+//! Bounded self-contained GLB envelope for combat creatures and wildlife.
 //! Bevy still loads and validates the actual meshes, skin and animation data.
 use std::{collections::BTreeSet, io::Read, path::Path};
 
@@ -8,7 +8,7 @@ pub const NAMES: [&str; 6] = ["Idle", "Walk", "Run", "Attack", "Hit", "Death"];
 pub fn wildlife_clips(kind: theia_network::targeting::Kind) -> &'static [&'static str] {
     match kind {
         theia_network::targeting::Kind::Rabbit => &["Preview"],
-        theia_network::targeting::Kind::Fox => &["Idle", "Walk", "Run"],
+        kind if kind.wildlife_id().is_some() => &["Idle", "Walk", "Run"],
         _ => &NAMES,
     }
 }
@@ -103,6 +103,29 @@ fn validate(bytes: &[u8], clips: &[&str]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wildlife_clips_match_each_adapter() {
+        use theia_network::targeting::Kind;
+        assert_eq!(wildlife_clips(Kind::Rabbit), &["Preview"]);
+        for kind in [
+            Kind::Fox,
+            Kind::Deer,
+            Kind::Boar,
+            Kind::Goat,
+            Kind::Sheep,
+            Kind::Squirrel,
+            Kind::Hen,
+            Kind::Reindeer,
+        ] {
+            assert_eq!(wildlife_clips(kind), &["Idle", "Walk", "Run"]);
+            let mut animal = document();
+            animal["animations"] =
+                serde_json::json!([{"name":"Idle"},{"name":"Walk"},{"name":"Run"}]);
+            validate(&glb(&animal), wildlife_clips(kind)).unwrap();
+            assert!(validate(&glb(&animal), &NAMES).is_err());
+        }
+        assert_eq!(wildlife_clips(Kind::DangerousWolf), &NAMES);
+    }
     fn document() -> serde_json::Value {
         serde_json::json!({"asset":{"version":"2.0"},"scene":0,"scenes":[{}],"meshes":[{}],
             "materials":[{}],"skins":[{}],"buffers":[{"byteLength":4}],"images":[],

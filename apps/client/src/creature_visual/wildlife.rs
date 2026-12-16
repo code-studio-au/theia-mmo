@@ -1,41 +1,7 @@
 //! Client presentation for authority-owned wildlife lives.
-use super::{Locomotion, Pending, prepare};
-use bevy::{
-    asset::{
-        AssetApp, LoadState,
-        io::{
-            AssetSourceBuilder,
-            memory::{Dir, MemoryAssetReader, Value},
-        },
-    },
-    prelude::*,
-};
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Instant,
-};
+use super::{Catalog, Kind, Locomotion, Pending};
+use bevy::prelude::*;
 use theia_core::coordinates::GlobalPosition;
-use theia_network::targeting::Kind;
-
-#[derive(Resource)]
-struct Loading {
-    models: BTreeMap<Kind, Handle<Gltf>>,
-    started: Instant,
-}
-
-struct Model {
-    scene: Handle<WorldAsset>,
-    graph: Handle<AnimationGraph>,
-    nodes: Vec<AnimationNodeIndex>,
-}
-
-#[derive(Resource)]
-struct Models {
-    catalog: BTreeMap<Kind, Model>,
-    ring: Handle<Mesh>,
-}
 
 #[derive(Component)]
 struct Attached;
@@ -53,124 +19,7 @@ struct Animal {
 #[derive(Component)]
 struct Ring;
 
-pub(crate) fn install(app: &mut App, paths: Vec<(Kind, PathBuf)>) -> Result<(), String> {
-    if paths.is_empty() {
-        return Ok(());
-    }
-    let root = Dir::default();
-    let mut names = Vec::new();
-    for (kind, path) in paths {
-        let name = kind.wildlife_file().ok_or("Unknown wildlife model")?;
-        let bytes = crate::creature_asset::read_with_clips(
-            &path,
-            crate::creature_asset::wildlife_clips(kind),
-        )?;
-        root.insert_asset(Path::new(name), Value::Vec(Arc::new(bytes)));
-        names.push((kind, name));
-    }
-    app.register_asset_source(
-        "wildlife",
-        AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: root.clone() })),
-    );
-    if !app.world().contains_resource::<Pending>() {
-        app.init_resource::<Pending>().add_systems(
-            Update,
-            prepare
-                .after(crate::combat::Presentation)
-                .before(crate::targeting::Presentation),
-        );
-    }
-    app.add_systems(
-        Startup,
-        move |mut commands: Commands, server: Res<AssetServer>| {
-            commands.insert_resource(Loading {
-                models: names
-                    .iter()
-                    .map(|(kind, name)| (*kind, server.load(format!("wildlife://{name}"))))
-                    .collect(),
-                started: Instant::now(),
-            });
-        },
-    )
-    .add_systems(Update, update.after(crate::targeting::Presentation));
-    Ok(())
-}
-
-pub(super) fn ready(world: &World) -> bool {
-    !world.contains_resource::<Loading>() || world.contains_resource::<Models>()
-}
-
-fn load(world: &mut World) -> Result<bool, String> {
-    if world.contains_resource::<Models>() {
-        return Ok(true);
-    }
-    let Some(loading) = world.get_resource::<Loading>() else {
-        return Ok(false);
-    };
-    let server = world.resource::<AssetServer>();
-    if loading.started.elapsed().as_secs() > 60
-        || loading
-            .models
-            .values()
-            .any(|h| matches!(server.load_state(h.id()), LoadState::Failed(_)))
-    {
-        return Err("Wildlife assets failed to load".into());
-    }
-    if !loading
-        .models
-        .values()
-        .all(|h| server.is_loaded_with_dependencies(h.id()))
-    {
-        return Ok(false);
-    }
-    let mut catalog = BTreeMap::new();
-    for (kind, handle) in loading.models.clone() {
-        let gltf = world
-            .resource::<Assets<Gltf>>()
-            .get(&handle)
-            .ok_or("Missing wildlife GLB")?;
-        let scene = gltf.default_scene.clone().ok_or("Missing wildlife scene")?;
-        let clips = crate::creature_asset::wildlife_clips(kind)
-            .iter()
-            .map(|name| {
-                gltf.named_animations
-                    .get(*name)
-                    .cloned()
-                    .ok_or("Missing wildlife animation")
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let (graph, nodes) = AnimationGraph::from_clips(clips);
-        let graph = world.resource_mut::<Assets<AnimationGraph>>().add(graph);
-        catalog.insert(
-            kind,
-            Model {
-                scene,
-                graph,
-                nodes,
-            },
-        );
-    }
-    let ring = world
-        .resource_mut::<Assets<Mesh>>()
-        .add(Annulus::new(0.36, 0.41));
-    world.insert_resource(Models { catalog, ring });
-    Ok(true)
-}
-
-fn update(world: &mut World) {
-    if crate::loading::failed(world) {
-        return;
-    }
-    match load(world) {
-        Ok(false) => return,
-        Err(error) => {
-            error!("Wildlife presentation: {error}");
-            crate::loading::fail_or_exit(world, "Wildlife assets could not be prepared.");
-            return;
-        }
-        Ok(true) => {}
-    }
-    let state = world.resource::<crate::network::Network>().state();
+pub(super) fn update(world: &mut World, state: &theia_network::client::State) {
     let Some(view) = state.targeting.as_ref() else {
         return;
     };
@@ -184,8 +33,8 @@ fn update(world: &mut World) {
         let Some(target) = view.targets.iter().find(|t| t.key == key) else {
             continue;
         };
-        let models = world.resource::<Models>();
-        let Some(model) = models.catalog.get(&kind) else {
+        let models = world.resource::<Catalog>();
+        let Some(model) = models.get(kind) else {
             continue;
         };
         let scene = model.scene.clone();
@@ -198,7 +47,7 @@ fn update(world: &mut World) {
         world.spawn((
             WorldAssetRoot(scene),
             ChildOf(owner),
-            pose(false),
+            pose(kind, false),
             Animal {
                 owner,
                 kind,
@@ -215,7 +64,8 @@ fn update(world: &mut World) {
             material,
             Visibility::Hidden,
             Transform::from_xyz(0., -theia_network::world::PAWN_Y + 0.015, 0.)
-                .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+                .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
+                .with_scale(Vec3::splat(ring_scale(kind))),
         ));
     }
     let animals: Vec<_> = world
@@ -240,7 +90,7 @@ fn update(world: &mut World) {
             continue;
         };
         if animal.player.is_none() {
-            let graph = world.resource::<Models>().catalog[&kind].graph.clone();
+            let graph = world.resource::<Catalog>().get(kind).unwrap().graph.clone();
             world.entity_mut(player).insert(AnimationGraphHandle(graph));
             world.get_mut::<Animal>(entity).unwrap().player = Some(player);
         }
@@ -283,7 +133,9 @@ fn update(world: &mut World) {
         } else {
             usize::from(gait)
         };
-        let node = world.resource::<Models>().catalog[&kind].nodes[index];
+        let model = world.resource::<Catalog>().get(kind).unwrap();
+        let node = model.nodes[index];
+        let start = super::loop_offset(key, model.durations[index]);
         let mut player = world.get_mut::<AnimationPlayer>(player).unwrap();
         let active = player.stop_all().play(node);
         if dead || (kind == Kind::Rabbit && gait == 0) {
@@ -291,13 +143,14 @@ fn update(world: &mut World) {
         } else {
             active
                 .repeat()
+                .seek_to(start)
                 .set_speed(if kind == Kind::Rabbit && gait == 2 {
                     1.6
                 } else {
                     1.
                 });
         }
-        world.entity_mut(entity).insert(pose(dead));
+        world.entity_mut(entity).insert(pose(kind, dead));
         world.get_mut::<Animal>(entity).unwrap().gait = Some(gait);
     }
     let rings: Vec<_> = world
@@ -324,9 +177,27 @@ fn update(world: &mut World) {
     }
 }
 
-fn pose(dead: bool) -> Transform {
+fn ring_scale(kind: Kind) -> f32 {
+    match kind {
+        Kind::Reindeer | Kind::Deer => 1.15,
+        Kind::Sheep | Kind::Boar | Kind::Goat => 0.93,
+        Kind::Squirrel | Kind::Hen => 0.34,
+        _ => 0.5,
+    }
+}
+pub(super) fn pose(kind: Kind, dead: bool) -> Transform {
     let standing = Quat::from_rotation_y(std::f32::consts::PI);
-    Transform::from_xyz(0., -theia_network::world::PAWN_Y, 0.).with_rotation(if dead {
+    let lift = if dead {
+        match kind {
+            Kind::Reindeer | Kind::Deer => 0.29,
+            Kind::Sheep | Kind::Boar | Kind::Goat => 0.24,
+            Kind::Squirrel | Kind::Hen => 0.08,
+            _ => 0.,
+        }
+    } else {
+        0.
+    };
+    Transform::from_xyz(0., -theia_network::world::PAWN_Y + lift, 0.).with_rotation(if dead {
         Quat::from_rotation_z(std::f32::consts::FRAC_PI_2) * standing
     } else {
         standing

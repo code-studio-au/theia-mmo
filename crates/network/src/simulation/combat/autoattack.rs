@@ -276,10 +276,9 @@ impl Authority {
             if !self.player_alive(id) {
                 return Err(Pause::DeadPlayer);
             }
-            if !self
-                .creatures
-                .iter()
-                .any(|c| c.key == target && c.current > 0)
+            if world
+                .creature_health(&self.creatures, target)
+                .is_none_or(|c| c.current == 0)
                 || !world.select_target(id, Some(target))
             {
                 return Err(Pause::InvalidTarget);
@@ -360,10 +359,9 @@ impl Authority {
             return Err(Pause::InvalidTarget);
         }
         let actor = world.players.get(&id).ok_or(Pause::DeadPlayer)?;
-        let target = self
-            .creatures
-            .iter()
-            .find(|c| c.key == target && c.current > 0)
+        let target = world
+            .creature_health(&self.creatures, target)
+            .filter(|c| c.current > 0)
             .ok_or(Pause::InvalidTarget)?;
         if !Self::ready(world, id) {
             return Err(Pause::NotReady);
@@ -551,10 +549,9 @@ impl Authority {
                     .and_then(|c| c.target())
                     .filter(|target| {
                         !self.player_alive(*id)
-                            || !self
-                                .creatures
-                                .iter()
-                                .any(|c| c.key == *target && c.current > 0)
+                            || world
+                                .creature_health(&self.creatures, *target)
+                                .is_none_or(|c| c.current == 0)
                     })
                     .map(|_| *id)
             })

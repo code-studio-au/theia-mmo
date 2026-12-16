@@ -1,0 +1,203 @@
+{
+  "THEIA/Customiser/human": {
+    "female": false,
+    "parts": {
+      "2": "human/cddc67cc129e08c7463dd34b",
+      "3": "human/2fbf8c238df3e702d56e2a29",
+      "4": "human/b2ac715501fdb69efb38cd2b",
+      "5": "human/46429e3e368f7da9a2e81b9b",
+      "6": "human/ed2b466c932ff1d32c7f4d0f",
+      "7": "human/f9d7d84f55f933bc65c7655b",
+      "8": "human/d6d8d2cd51ed3ba080529ba5",
+      "9": null,
+      "35": "human/a5fa709bc45e2addfd60dee5"
+    },
+    "colours": {
+      "35": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "THEIA/Customiser/dwarf": {
+    "female": false,
+    "parts": {
+      "2": "dwarf/219183620a69190c7f0824bb",
+      "3": "dwarf/4ceaef170e344f63d315e47b",
+      "4": "dwarf/141bc5bfdfc1d234b17d2ceb",
+      "5": "dwarf/46429e3e368f7da9a2e81b9b",
+      "6": "dwarf/ed2b466c932ff1d32c7f4d0f",
+      "7": "dwarf/f9d7d84f55f933bc65c7655b",
+      "8": "dwarf/d6d8d2cd51ed3ba080529ba5",
+      "9": "dwarf/738723869b1b5318987cc7fc",
+      "35": "dwarf/a2e9c06985453a9ad608faf5"
+    },
+    "colours": {
+      "30": [
+        108,
+        24,
+        24
+      ],
+      "31": [
+        105,
+        16,
+        16
+      ],
+      "32": [
+        129,
+        36,
+        16
+      ],
+      "35": [
+        129,
+        35,
+        0
+      ]
+    }
+  },
+  "THEIA/Customiser/elf": {
+    "female": true,
+    "parts": {
+      "2": "elf/81b395d8df65b19489b8abfd",
+      "3": "elf/4dc65b91f7ccf4c946c0bc27",
+      "4": "elf/7faddef4d728292fbbf00484",
+      "5": "elf/aa987ee8f6f9c69e5df9c26c",
+      "6": "elf/9b3c27bdbcf1333a4b946227",
+      "7": "elf/d137489eb1b8d6825bcfed62",
+      "8": "elf/320d2880a603a1b360a6c9e9",
+      "9": null,
+      "35": "elf/5d149619aa8064f256fca19a"
+    },
+    "colours": {
+      "30": [
+        82,
+        51,
+        37
+      ],
+      "31": [
+        82,
+        51,
+        37
+      ],
+      "32": [
+        82,
+        51,
+        37
+      ]
+    }
+  },
+  "THEIA/Customiser/troll": {
+    "female": false,
+    "parts": {
+      "2": "troll/b3257ff4320aed14471ddf03",
+      "3": null,
+      "4": null,
+      "5": "troll/a0c12711b6fc0cf3075081bc",
+      "6": "troll/0cde99fc74db0d74c64bafd8",
+      "7": "troll/a11bedba420ce3c615a0a5d9",
+      "8": "troll/bbf882a45b78a412a7ead1dd",
+      "9": "troll/64e7eb6755e97ef6643dc292",
+      "35": "troll/a932db8ea8d293a270e72782"
+    },
+    "colours": {
+      "32": [
+        250,
+        235,
+        227
+      ],
+      "35": [
+        242,
+        230,
+        208
+      ]
+    }
+  },
+  "THEIA/Customiser/orc": {
+    "female": false,
+    "parts": {
+      "2": null,
+      "3": null,
+      "4": null,
+      "5": "orc/a0c12711b6fc0cf3075081bc",
+      "6": "orc/0cde99fc74db0d74c64bafd8",
+      "7": "orc/ee9219ef88e963125b208e4d",
+      "8": "orc/13fb04fedc73c5f17806e155",
+      "9": null,
+      "35": "orc/a932db8ea8d293a270e72782"
+    },
+    "colours": {}
+  },
+  "THEIA/Customiser/halfling": {
+    "female": true,
+    "parts": {
+      "2": "halfling/8c9e3d94360e800d11d6ec6c",
+      "3": "halfling/2fbf8c238df3e702d56e2a29",
+      "4": "halfling/b2ac715501fdb69efb38cd2b",
+      "5": "halfling/46429e3e368f7da9a2e81b9b",
+      "6": "halfling/ed2b466c932ff1d32c7f4d0f",
+      "7": "halfling/f9d7d84f55f933bc65c7655b",
+      "8": "halfling/d6d8d2cd51ed3ba080529ba5",
+      "9": null,
+      "35": "halfling/7087011ed4885dde622e4021"
+    },
+    "colours": {}
+  },
+  "THEIA/Customiser/vaelari": {
+    "female": false,
+    "parts": {
+      "2": "elf/1acd862e50133813b5422177",
+      "3": "elf/27f6892c7b715154b99cd6d5",
+      "4": "elf/a62214a921aa18d015e6fb84",
+      "5": "elf/aa987ee8f6f9c69e5df9c26c",
+      "6": "elf/9b3c27bdbcf1333a4b946227",
+      "7": "elf/8d7349c3a3831f93c98ab952",
+      "8": "elf/794b910c6760c4b670a933d3",
+      "9": null,
+      "35": "elf/057c0104b1b268bf7860960a"
+    },
+    "colours": {
+      "32": [
+        46,
+        43,
+        49
+      ]
+    }
+  },
+  "THEIA/Customiser/vorrath": {
+    "female": false,
+    "parts": {
+      "2": "troll/0a9ea04dff067700e83f44c9",
+      "3": null,
+      "4": null,
+      "5": "troll/a0c12711b6fc0cf3075081bc",
+      "6": "troll/0cde99fc74db0d74c64bafd8",
+      "7": "troll/b0150740a2d0de4d5c318b00",
+      "8": "troll/529714905912502ed19a6873",
+      "9": "troll/a306ae6cabf25a8c5960a4b3",
+      "35": "troll/0cde17f6fd68bbcf2eb9014c"
+    },
+    "colours": {
+      "22": [
+        102,
+        114,
+        113
+      ],
+      "32": [
+        109,
+        111,
+        113
+      ],
+      "33": [
+        125,
+        123,
+        118
+      ],
+      "35": [
+        119,
+        127,
+        130
+      ]
+    }
+  }
+}

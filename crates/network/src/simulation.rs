@@ -47,6 +47,10 @@ pub struct World {
     population: Option<crate::navigation::spawn_preparation::Prepared>,
     population_binding: Option<population::Binding>,
     population_motion: Vec<population::motion::Actor>,
+    field: Option<population::Field>,
+    population_slots: BTreeMap<u64, usize>,
+    population_identity: Option<[u8; 32]>,
+    population_demand: Vec<GlobalPosition>,
     population_navigation: Option<crate::navigation::worker::Worker>,
     quest_journal: Option<std::sync::Arc<crate::quest_journal::Profile>>,
     quest: Option<std::sync::Arc<crate::quest_wire::Profile>>,
@@ -119,6 +123,10 @@ impl Default for World {
             population: None,
             population_binding: None,
             population_motion: Vec::new(),
+            field: None,
+            population_slots: BTreeMap::new(),
+            population_identity: None,
+            population_demand: Vec::new(),
             population_navigation: None,
             quest_journal: None,
             quest: None,
@@ -240,7 +248,7 @@ impl World {
     pub fn development_speed_enabled(&self) -> bool {
         self.development_speed_enabled
     }
-    fn development_reset_enabled(&self) -> bool {
+    fn development_fall_recovery_enabled(&self) -> bool {
         self.development_speed_enabled
             && self.procedural.as_ref().is_some_and(|r| {
                 matches!(
@@ -260,13 +268,35 @@ impl World {
     pub fn procedural(&self) -> Option<&crate::procedural::Runtime> {
         self.procedural.as_ref()
     }
-    /// Reset the single local walkthrough actor to its original admitted spawn.
-    /// Destination collision is prepared by the existing teleport owner pump.
+    /// Trusted owner request for one local player. No destination is accepted
+    /// from the client, including when the character has a saved checkpoint.
     pub fn reset_development_position(&mut self) -> bool {
-        if !self.development_reset_enabled() || self.players.len() != 1 {
+        if !self.development_speed_enabled || self.players.len() != 1 {
             return false;
         }
         let (&id, actor) = self.players.iter().next().unwrap();
+        if self
+            .procedural()
+            .is_some_and(|r| matches!(r.source, crate::procedural::Source::Authored(_)))
+        {
+            // The runtime keeps the package spawn patch resident. Resolve the
+            // saved XYZ on that layer so an overhead roof never becomes home.
+            let Some(home) = self.development_player_spawn(1) else {
+                return false;
+            };
+            if self.terrain_teleport.is_some()
+                || !self.player_alive(id)
+                || self.validate_restored_player(home).is_err()
+                || self.reset_life_controls(id, Some(home)).is_err()
+            {
+                return false;
+            }
+            if let Some(combat) = &mut self.combat {
+                combat.interrupt(id);
+            }
+            eprintln!("development_reset actor={id} home={:?}", home.metres());
+            return true;
+        }
         let Some(home) = actor.development_home else {
             return false;
         };
@@ -278,7 +308,7 @@ impl World {
     }
 
     fn recover_development_fall(&mut self) {
-        if !self.development_reset_enabled() || self.terrain_teleport.is_some() {
+        if !self.development_fall_recovery_enabled() || self.terrain_teleport.is_some() {
             return;
         }
         // Only enabled for saved/generated single-surface terrain walkthroughs.
@@ -403,9 +433,7 @@ impl World {
             }
             positions.extend_from_slice(additional);
             positions.extend(respawns);
-            if let Some(population) = &self.population {
-                positions.extend_from_slice(population.points());
-            }
+            positions.extend_from_slice(&self.population_demand);
             if let Some(patrol) = &self.patrol {
                 positions.push(patrol.home());
             }
@@ -880,14 +908,7 @@ impl World {
                 identity
             };
             let identity = self.patrol_identity.unwrap_or(identity);
-            let identity = self
-                .population
-                .as_ref()
-                .map_or(identity, |p| p.profile_identity(identity));
-            let identity = self
-                .population_binding
-                .as_ref()
-                .map_or(identity, |d| d.profile_identity(identity));
+            let identity = self.population_identity.unwrap_or(identity);
             let identity = self
                 .combat
                 .as_ref()
@@ -1165,7 +1186,7 @@ impl World {
                 target.key == key
                     && ((!requested && self.classic)
                         || self.players.get(&actor).is_some_and(|owner| {
-                            crate::targeting::relevant(owner.position, target.position)
+                            self.target_relevant(owner.position, target.position)
                         }))
             })
     }
@@ -1185,6 +1206,10 @@ impl World {
         }
     }
     pub fn remove_development_target(&mut self, key: EntityKey) -> bool {
+        // Field slots are stable across death and respawn and cannot be compacted.
+        if self.has_field() {
+            return false;
+        }
         let patrol = self.patrol.as_ref().is_some_and(|p| p.key == key);
         if patrol {
             self.patrol = None;
@@ -1217,15 +1242,33 @@ impl World {
         }
         true
     }
-    /// Server-owner view only. Network/client adoption is a separate profile.
-    pub fn targeting_snapshot(&self, actor_id: u64) -> Option<crate::targeting::Snapshot> {
-        let actor = self.players.get(&actor_id)?;
+    /// Use the same bounded local neighbourhood for target lists, health
+    /// and attack presentation. Preserve classic selection across the boundary.
+    fn target_relevant(&self, from: GlobalPosition, to: GlobalPosition) -> bool {
+        if self.population_motion.len() <= crate::targeting::MAX_TARGETS {
+            return crate::targeting::relevant(from, to);
+        }
+        population::nearby(from, to)
+    }
+    fn visible_targets(&self, actor: &Actor) -> Vec<crate::targeting::Target> {
+        if let Some(slots) = self.field_view_slots(actor) {
+            return slots
+                .into_iter()
+                .filter_map(|slot| {
+                    let key = self.population_motion[slot].key;
+                    self.targets
+                        .get(&key.entity.value())
+                        .filter(|t| t.key == key)
+                        .copied()
+                })
+                .collect();
+        }
         let mut targets: Vec<_> = self
             .targets
             .values()
             .filter(|target| {
                 (self.classic && actor.selected_target == Some(target.key))
-                    || crate::targeting::relevant(actor.position, target.position)
+                    || self.target_relevant(actor.position, target.position)
             })
             .copied()
             .collect();
@@ -1247,6 +1290,11 @@ impl World {
             targets.truncate(crate::targeting::MAX_TARGETS);
             targets.sort_unstable_by_key(|target| target.key.entity.value());
         }
+        targets
+    }
+    pub fn targeting_snapshot(&self, actor_id: u64) -> Option<crate::targeting::Snapshot> {
+        let actor = self.players.get(&actor_id)?;
+        let targets = self.visible_targets(actor);
         Some(crate::targeting::Snapshot {
             selected: actor
                 .selected_target

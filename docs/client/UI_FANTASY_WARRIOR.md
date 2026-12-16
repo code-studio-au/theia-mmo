@@ -1,3 +1,15 @@
+16 December 2026 — P2-04 / P2-14 / P5-17 local authored playtests
+
+Use **F10 → Developer → Reset position** while connected to a local playtest
+with developer movement enabled and one living player. The server returns
+you to the package’s saved starting point, even if you joined at a different
+checkpoint. It checks the floor at the authored height, clears falling
+movement, interrupts casts and starts a fresh movement stream. Health,
+inventory, quest progress and the selected running speed stay intact.
+The panel confirms the return after the server sends the new stream and
+starting position. Automatic fall recovery stays limited to single-surface
+terrain walkthroughs because authored buildings and caves can have roofs.
+
 17 November 2026 — P2-04 / P2-14 reset recovery and P3-15 gentler pass 2:
 F10 Developer Reset position uses trusted local-owner controls and server collision-
 prepared teleport to the original spawn, clearing fall/prediction state while

@@ -118,6 +118,8 @@ pub(crate) struct Model {
     pub target_level: Option<u8>,
     pub target_mana: Option<[u32; 2]>,
     pub target_is_wolf: bool,
+    pub target_portrait: Option<&'static str>,
+    pub target_boss: bool,
     pub player_name: Option<String>,
     pub life_blocked: bool,
     pub life_status: String,
@@ -725,21 +727,42 @@ fn pool_text(value: &str, prefix: &str, waiting: &str, skinned: bool) -> String 
 }
 
 type LevelBadge = (With<unit_frame::Level>, Without<unit_frame::PlayerPortrait>);
-type WolfPhoto = (
-    With<unit_frame::WolfPortrait>,
+type TargetPhoto = (
     Without<unit_frame::Level>,
     Without<unit_frame::PlayerPortrait>,
 );
+#[allow(clippy::too_many_arguments)]
 fn paint_portrait(
     model: Res<Model>,
     mut badges: Query<(&unit_frame::Level, &Children, &mut Node), LevelBadge>,
     mut labels: Query<&mut Text>,
     mut photos: Query<(&mut Node, &mut ImageNode), With<unit_frame::PlayerPortrait>>,
     portrait: Option<Res<crate::player_portrait::Portrait>>,
-    mut wolves: Query<&mut Node, WolfPhoto>,
+    mut targets: Query<(&unit_frame::TargetPortrait, &mut Node, &mut ImageNode), TargetPhoto>,
+    portraits: Option<Res<crate::creature_visual::Portraits>>,
+    mut bosses: Query<&mut Visibility, With<unit_frame::BossBadge>>,
 ) {
-    for mut node in &mut wolves {
-        let display = if model.target_is_wolf {
+    for mut visibility in &mut bosses {
+        visibility.set_if_neq(if model.target_boss {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+    for (wolf, mut node, mut image) in &mut targets {
+        let picture = if model.target_is_wolf {
+            Some(&wolf.0)
+        } else {
+            model
+                .target_portrait
+                .and_then(|key| portraits.as_ref()?.0.get(key))
+        };
+        if let Some(picture) = picture
+            && image.image != *picture
+        {
+            image.image = picture.clone();
+        }
+        let display = if picture.is_some() {
             Display::Flex
         } else {
             Display::None
@@ -1230,6 +1253,62 @@ pub(super) mod tests {
             .find(|(label, _)| label.0 == 0)
             .unwrap();
         assert_eq!(text.0, "[1] Arcane Bolt\n25 mana | Disconnected / loading");
+    }
+    #[test]
+    fn changing_targets_clears_the_boss_badge_level_and_portrait() {
+        use crate::creature_visual::Portraits;
+        let mut app = App::new();
+        let mut images = Assets::<Image>::default();
+        let wolf = images.add(Image::default());
+        let captain = images.add(Image::default());
+        app.insert_resource(Portraits([("pirate_captain.glb", captain.clone())].into()))
+            .insert_resource(Model {
+                target_level: Some(20),
+                target_boss: true,
+                target_portrait: Some("pirate_captain.glb"),
+                ..default()
+            })
+            .add_systems(Update, paint_portrait);
+        app.world_mut()
+            .commands()
+            .spawn(Node::default())
+            .with_children(|parent| {
+                unit_frame::portrait(parent, Some(wolf.clone()), false);
+            });
+        app.world_mut().flush();
+        let mut pictures = app
+            .world_mut()
+            .query_filtered::<(&ImageNode, &Node), With<unit_frame::TargetPortrait>>();
+        let mut bosses = app
+            .world_mut()
+            .query_filtered::<&Visibility, With<unit_frame::BossBadge>>();
+        let mut levels = app
+            .world_mut()
+            .query_filtered::<(&Children, &Node), With<unit_frame::Level>>();
+        app.update();
+        let world = app.world();
+        assert_eq!(pictures.single(world).unwrap().0.image, captain);
+        assert_eq!(*bosses.single(world).unwrap(), Visibility::Inherited);
+        let (children, level) = levels.single(world).unwrap();
+        assert_eq!(level.display, Display::Flex);
+        assert_eq!(world.get::<Text>(children[0]).unwrap().0, "20");
+        app.insert_resource(Model {
+            target_is_wolf: true,
+            ..default()
+        });
+        app.update();
+        assert_eq!(pictures.single(app.world()).unwrap().0.image, wolf);
+        assert_eq!(*bosses.single(app.world()).unwrap(), Visibility::Hidden);
+        assert_eq!(levels.single(app.world()).unwrap().1.display, Display::None);
+        app.insert_resource(Model {
+            target_portrait: Some("deer.glb"),
+            ..default()
+        });
+        app.update();
+        assert_eq!(
+            pictures.single(app.world()).unwrap().1.display,
+            Display::None
+        );
     }
     fn widget_app(skin: bool) -> App {
         let catalog = theia_core::abilities::Catalog::from_json(include_bytes!(

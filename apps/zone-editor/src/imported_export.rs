@@ -49,8 +49,10 @@ impl Prepared {
             .into_iter()
             .filter(|id| source.contains(*id))
         {
+            // Nine 1 m tiles would exceed the legacy profile's triangle budget.
+            // The authored runtime uses the frozen source tiles at full detail.
             let mut tile = source
-                .geometry(id, source.cells())
+                .geometry(id, source.cells().min(64))
                 .map_err(|e| e.to_string())?;
             let offset = local.local(id.origin(128).ok_or("Invalid tile origin")?.metres())?;
             for p in &mut tile.positions {
@@ -113,8 +115,13 @@ mod tests {
 
     #[test]
     fn publication_preserves_imported_samples_and_keeps_ground_out_of_the_visual() {
+        check_publication(64);
+        check_publication(128);
+    }
+
+    fn check_publication(cells: usize) {
         let root = std::env::temp_dir().join(format!(
-            "theia-village-export-{}-{}",
+            "theia-village-export-{cells}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -130,8 +137,11 @@ mod tests {
                 let mut data = b"THTILE01".to_vec();
                 data.extend(x.to_le_bytes());
                 data.extend(z.to_le_bytes());
-                for _ in 0..65 * 65 {
-                    data.extend(7_f32.to_le_bytes());
+                let samples = cells + 1;
+                for index in 0..samples * samples {
+                    let is_fine_sample =
+                        cells == 128 && x == 11 && z == 11 && index == 65 * samples + 65;
+                    data.extend(if is_fine_sample { 7.25_f32 } else { 7_f32 }.to_le_bytes());
                 }
                 fs::write(input.join(format!("tile_{x}_{z}.height")), &data).unwrap();
                 hashes.push(sha256(&data));
@@ -141,7 +151,7 @@ mod tests {
             input.join(saved_terrain::MANIFEST),
             serde_json::to_vec(&json!({
                 "schema":2,"content_id":"theia.test.village","revision":1,"chunk_metres":128,
-                "chunk_origin":[10,10],"chunks_xz":[3,3],"samples_per_axis":65,"tiles":hashes
+                "chunk_origin":[10,10],"chunks_xz":[3,3],"samples_per_axis":cells+1,"tiles":hashes
             }))
             .unwrap(),
         )
@@ -175,11 +185,15 @@ mod tests {
             store.imported().unwrap().identity(),
             zone.imported_terrain.as_ref().unwrap().identity
         );
+        assert_eq!(store.imported().unwrap().cells(), cells);
         assert_eq!(store.origin().metres(), [1408., 0., 1408.]);
         let patch = store.patch(ChunkId { x: 11, z: 11 }).unwrap();
         assert_eq!(patch.scene.colliders.len(), 10);
         assert!((patch.scene.ground([64., 64.], 20.).unwrap().0 - 7.).abs() < 0.001);
         assert!((patch.scene.ground([84., 64.], 20.).unwrap().0 - 9.).abs() < 0.001);
+        if cells == 128 {
+            assert!((patch.scene.ground([65., 65.], 20.).unwrap().0 - 7.25).abs() < 0.001);
+        }
         assert_eq!(
             Zone::load(&output.join("authoring.zone.json")).unwrap(),
             original
@@ -214,12 +228,14 @@ mod tests {
         assert_eq!(masks.style(), style);
         let left = masks.tile(ChunkId { x: 11, z: 11 }).unwrap();
         let right = masks.tile(ChunkId { x: 12, z: 11 }).unwrap();
-        for z in 0..65 {
-            let a = (z * 65 + 64) * 4;
-            let b = z * 65 * 4;
+        let samples = cells + 1;
+        for z in 0..samples {
+            let a = (z * samples + cells) * 4;
+            let b = z * samples * 4;
             assert_eq!(&left[a..a + 4], &right[b..b + 4]);
         }
-        assert_eq!(&right[32 * 65 * 4..32 * 65 * 4 + 4], &[0, 255, 0, 0]);
+        let painted_centre = cells / 2 * samples * 4;
+        assert_eq!(&right[painted_centre..painted_centre + 4], &[0, 255, 0, 0]);
         assert_eq!(
             Zone::load(&painted.join("authoring.zone.json")).unwrap(),
             *editor.zone()

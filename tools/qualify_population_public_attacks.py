@@ -157,7 +157,7 @@ def run(args):
             shutil.rmtree(tickets)
     evidence['gpu'] = []
     server_log = (out/'server.log').read_text()
-    assert 'development_public_creature_attacks enabled=true contract=NP01' in server_log
+    assert 'development_public_creature_attacks enabled=true contract=NP02' in server_log
     transport = next(json.loads(line.removeprefix('transport_summary '))
                      for line in server_log.splitlines() if line.startswith('transport_summary '))
     assert transport['max_players'] == 2 and transport['public_attack_states_sent'] > 0

@@ -17,12 +17,6 @@ pub(super) enum Choice {
     Back,
     SignOut,
     Select(usize),
-    Category(creation::Category),
-    Appearance(usize, u8),
-    DyeChannel(usize),
-    DyePreset(usize),
-    DyeReset(bool),
-    Randomize,
     Rotate,
     Zoom(bool),
     ResetView,
@@ -128,7 +122,7 @@ pub(super) fn column() -> Node {
         ..default()
     }
 }
-pub(super) fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+pub(super) fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, menu: Res<Menu>) {
     let registration_art = registration::art(&mut images);
     let preview = preview::setup(&mut commands, &mut images);
     let camera = commands
@@ -218,10 +212,10 @@ pub(super) fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                 },
                 Pickable::IGNORE,
             ));
-            root.spawn((
+            let mut backdrop = root.spawn((
                 Placement::Backdrop(false),
                 ImageNode {
-                    image: courtyard,
+                    image: courtyard.clone(),
                     image_mode: NodeImageMode::Stretch,
                     ..default()
                 },
@@ -233,6 +227,12 @@ pub(super) fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                 },
                 Pickable::IGNORE,
             ));
+            if menu.sidekick_players {
+                backdrop.insert(crate::sidekick_customiser::BackdropImage::new(
+                    &mut images,
+                    courtyard,
+                ));
+            }
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
@@ -328,7 +328,6 @@ Create your first adventurer to begin your story.",
             root.commands()
                 .entity(back)
                 .insert((Screen(Page::Characters), Placement::ReturnToLogin));
-            creation::setup(root);
             // Shared live model, never shown for an empty account or on Login.
             root.spawn((
                 Screen(Page::Entering),
@@ -458,6 +457,17 @@ Create your first adventurer to begin your story.",
                 },
             ));
             login::links(root);
+            if menu.sidekick_players {
+                root.spawn((
+                    Screen(Page::Create),
+                    Placement::Creation,
+                    Node::default(),
+                    Pickable::IGNORE,
+                ))
+                .with_children(|creator| {
+                    crate::sidekick_customiser::spawn_game(creator, &mut images)
+                });
+            }
         });
 }
 pub(super) fn choose(event: On<Activate>, choices: Query<&Choice>, mut menu: ResMut<Menu>) {
@@ -506,7 +516,6 @@ pub(super) fn rotate_keyboard(
 #[allow(clippy::type_complexity)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sync(
-    dye: Res<dyes::Editor>,
     menu: Res<Menu>,
     preview: Res<preview::Preview>,
     mut commands: Commands,
@@ -554,12 +563,17 @@ pub(super) fn sync(
         .map(|w| Vec2::new(w.width(), w.height()) / scale.0)
         .unwrap_or(Vec2::new(1600., 900.));
     let art = size;
-    let stage = creation::stage(size, menu.page);
+    let stage = roster_stage(size);
     for (entity, mut node, screen, row, root, title, roster, placement) in &mut nodes {
         if roster {
             node.row_gap = px(if size.y < 800. { 4. } else { 10. });
         }
         if title {
+            node.display = if menu.page == Page::Create {
+                Display::None
+            } else {
+                Display::Flex
+            };
             let login = menu.page == Page::Login;
             let height = if login {
                 art.y * 0.34
@@ -590,7 +604,7 @@ pub(super) fn sync(
         }
         if let Some(screen) = screen {
             let show = if screen.0 == Page::Entering {
-                menu.preview_visible()
+                menu.preview_visible() && (placement.is_none() || menu.page != Page::Create)
             } else {
                 menu.page == screen.0
             };
@@ -753,26 +767,10 @@ pub(super) fn sync(
             **text = menu.message.clone();
         }
         if let Some(Label(i)) = label {
-            **text = if *i < 7 {
-                let v = menu.appearance.values()[*i];
-                format!(
-                    "{}  ·  {}",
-                    theia_core::appearance::LABELS[*i],
-                    if *i == 0 {
-                        if v == 0 {
-                            "Masculine".into()
-                        } else {
-                            "Feminine".into()
-                        }
-                    } else {
-                        (v + 1).to_string()
-                    }
-                )
-            } else {
-                menu.characters
-                    .get(*i - 10)
-                    .map_or_else(String::new, |c| c.name.clone())
-            };
+            **text = menu
+                .characters
+                .get(*i - 10)
+                .map_or_else(String::new, |c| c.name.clone());
         }
     }
     for (entity, choice, mut color, link, was_disabled, was_selected) in &mut buttons {
@@ -794,8 +792,8 @@ pub(super) fn sync(
                 || matches!(choice, Choice::Create) && !preview.ready
                 || matches!(choice, Choice::Zoom(true)) && menu.zoom >= 1.3
                 || matches!(choice, Choice::Zoom(false)) && menu.zoom <= 0.75
-                || matches!(choice, Choice::New) && menu.characters.len() >= 8
-                || matches!(choice, Choice::Appearance(field, value) if *value >= theia_core::appearance::choice_count(menu.appearance.values()[0], *field)));
+                || matches!(choice, Choice::New)
+                    && (!menu.sidekick_players || menu.characters.len() >= 8));
         if disabled != was_disabled {
             if disabled {
                 commands
@@ -807,11 +805,7 @@ pub(super) fn sync(
                     .remove::<bevy::ui::InteractionDisabled>();
             }
         }
-        let selected = matches!(choice,Choice::Select(i) if Some(*i)==menu.selected)
-            || matches!(choice, Choice::Category(c) if *c == menu.category)
-            || matches!(choice, Choice::DyeChannel(c) if *c == dye.0)
-            || matches!(choice, Choice::DyePreset(i) if dyes::PRESETS.get(*i).copied() == menu.appearance.dyes()[dye.0])
-            || matches!(choice, Choice::Appearance(field, value) if menu.appearance.values().get(*field) == Some(value));
+        let selected = matches!(choice,Choice::Select(i) if Some(*i)==menu.selected);
         if selected != was_selected {
             if selected {
                 commands.entity(entity).insert(crate::ui_theme::Selected);
@@ -898,8 +892,13 @@ pub(super) fn evidence(world: &mut World) {
     let path = menu.directory.join("frontend-evidence.json");
     let page = format!("{:?}", menu.page);
     let appearance = menu.appearance;
-    let preview_yaw = menu.yaw;
-    let preview_zoom = menu.zoom;
+    let creating = menu.page == Page::Create;
+    let (preview_yaw, preview_zoom) = if creating {
+        let orbit = world.resource::<crate::sidekick_lab::Orbit>();
+        (orbit.yaw, 4.4 / orbit.distance)
+    } else {
+        (menu.yaw, menu.zoom)
+    };
     let message = menu.message.clone();
     let preview_visible = menu.preview_visible();
     let character_count = menu.characters.len();
@@ -912,7 +911,7 @@ pub(super) fn evidence(world: &mut World) {
         .query_filtered::<&Node, With<login::DialogRoot>>()
         .iter(world)
         .any(|n| n.display != Display::None);
-    let geometry: serde_json::Map<String, serde_json::Value> = world
+    let mut geometry: serde_json::Map<String, serde_json::Value> = world
         .query::<(
             &ComputedNode,
             &bevy::ui::UiGlobalTransform,
@@ -952,6 +951,9 @@ pub(super) fn evidence(world: &mut World) {
             },
         )
         .collect();
+    if creating {
+        geometry.extend(crate::sidekick_customiser::game_widgets(world));
+    }
     let disabled: Vec<_> = world
         .query_filtered::<&Choice, With<bevy::ui::InteractionDisabled>>()
         .iter(world)
@@ -960,10 +962,9 @@ pub(super) fn evidence(world: &mut World) {
     let ready = world.resource::<preview::Preview>().ready;
     let registration = registration::evidence(world);
     let continuity = preview_continuity(world, preview_visible);
-    let options = creation::evidence(world);
-    let dye_controls = dyes::evidence(world);
     let heroes = crate::modular_hero::qualification(world);
-    let value = serde_json::json!({"options":options,"dye_controls":dye_controls,"modular_heroes":heroes,"preview_continuity":continuity,"registration":registration,"page":page,"appearance":appearance,"message":message,"invalid_name":invalid_name,"preview_yaw":preview_yaw,"preview_zoom":preview_zoom,"preview_ready":ready,"preview_visible":preview_visible,"character_count":character_count,"disabled":disabled,"widgets":geometry,"theme":crate::ui_theme::snapshot(world)});
+    let thumbnails = crate::sidekick_customiser::loaded_thumbnails(world);
+    let value = serde_json::json!({"modular_heroes":heroes,"thumbnails":thumbnails,"preview_continuity":continuity,"registration":registration,"page":page,"appearance":appearance,"message":message,"invalid_name":invalid_name,"preview_yaw":preview_yaw,"preview_zoom":preview_zoom,"preview_ready":ready,"preview_visible":preview_visible,"character_count":character_count,"disabled":disabled,"widgets":geometry,"theme":crate::ui_theme::snapshot(world)});
     let temporary = path.with_extension("tmp");
     if std::fs::write(&temporary, serde_json::to_vec(&value).unwrap()).is_ok() {
         let _ = std::fs::rename(temporary, path);
@@ -1029,7 +1030,7 @@ pub(super) fn anchor(world: &mut World) {
         return;
     };
     let menu = world.resource::<Menu>();
-    let stage = creation::stage(window_pixels / pixels_per_unit, menu.page);
+    let stage = roster_stage(window_pixels / pixels_per_unit);
     // A fractional size can round differently when moved. Feeding the rounded
     // layout size back into the anchor then moves the node again, alternating
     // its position and render target size. Snap both from the same inputs.
@@ -1039,7 +1040,15 @@ pub(super) fn anchor(world: &mut World) {
     let feet_fraction = Vec2::new((feet.x + 1.) * 0.5, (1. - feet.y) * 0.5);
     let position = (stage.truncate() * pixels_per_unit - size_pixels * feet_fraction).round()
         / pixels_per_unit;
-    let size = size_pixels / pixels_per_unit;
+    let (position, size) = if menu.page == Page::Create {
+        let window = window_pixels / pixels_per_unit;
+        (
+            Vec2::new(window.x * 0.25, 66.),
+            Vec2::new(window.x * 0.5, (window.y - 160.).max(1.)),
+        )
+    } else {
+        (position, size_pixels / pixels_per_unit)
+    };
     for (screen, mut node) in world
         .query_filtered::<(&Screen, &mut Node), Without<Placement>>()
         .iter_mut(world)
@@ -1061,6 +1070,61 @@ pub(super) fn anchor(world: &mut World) {
             }
         }
     }
+}
+
+fn roster_stage(size: Vec2) -> Vec3 {
+    Vec3::new(size.x * 0.4, size.y * 0.81, size.x * 0.28)
+}
+
+pub(crate) fn sidekick_creation_footer(row: &mut ChildSpawnerCommands) {
+    row.spawn(Node {
+        flex_grow: 1.,
+        ..default()
+    });
+    row.spawn(Node {
+        width: percent(35),
+        row_gap: px(4),
+        ..column()
+    })
+    .with_children(|name| {
+        name.spawn(Node {
+            column_gap: px(6),
+            ..default()
+        })
+        .with_children(|title| {
+            title.spawn(text("Character name", 16.));
+            title
+                .spawn((NameError, text("", 14.)))
+                .insert(TextColor(Color::srgb(1., 0.42, 0.32)));
+        });
+        name.spawn((
+            NameInput,
+            TabIndex(0),
+            bevy::ui_widgets::TextInput,
+            EditableText {
+                max_characters: Some(20),
+                allow_newlines: false,
+                ..default()
+            },
+            crate::ui_theme::input_box(false, false),
+            TextFont {
+                font_size: bevy::text::FontSize::Px(19.),
+                ..default()
+            },
+            TextColor(CREAM),
+            TextLayout::no_wrap(),
+            bevy::text::TextCursorStyle {
+                color: CREAM,
+                ..default()
+            },
+        ));
+    });
+    row.spawn(Node {
+        flex_grow: 1.,
+        ..default()
+    });
+    button(row, Choice::Back, "Back");
+    button(row, Choice::Create, "Create Character");
 }
 
 fn background_size(window: Vec2) -> Vec2 {
@@ -1090,36 +1154,11 @@ mod tests {
     #[test]
     fn native_widget_tree_builds_without_duplicate_components() {
         let mut app = App::new();
+        super::super::install(&mut app, PathBuf::new(), true);
         app.add_plugins(MinimalPlugins)
             .init_resource::<Assets<Image>>()
-            .init_resource::<bevy::picking::pointer::PointerMap>()
-            .add_systems(Startup, setup);
-        app.update();
-        let choices: Vec<_> = app
-            .world_mut()
-            .query::<&Choice>()
-            .iter(app.world())
-            .filter_map(|c| {
-                if let Choice::Appearance(field, value) = c {
-                    Some((*field, *value))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        let unique: std::collections::BTreeSet<_> = choices.iter().copied().collect();
-        assert_eq!(
-            unique.len(),
-            choices.len(),
-            "Every appearance option has exactly one control"
-        );
-        assert_eq!(
-            choices.len(),
-            theia_core::appearance::CHOICE_COUNTS
-                .iter()
-                .map(|&n| usize::from(n))
-                .sum::<usize>()
-        );
+            .init_resource::<bevy::picking::pointer::PointerMap>();
+        app.world_mut().run_schedule(Startup);
         assert_eq!(
             app.world_mut()
                 .query::<&NameInput>()

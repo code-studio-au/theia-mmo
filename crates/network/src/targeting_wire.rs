@@ -1,4 +1,4 @@
-//! Opt-in targeting profile 3. Bounded reliable messages; no client coordinates.
+//! Opt-in targeting profile 4. Bounded reliable messages; no client coordinates.
 use crate::{
     Result,
     targeting::{Kind, MAX_TARGETS, Snapshot, Target},
@@ -8,10 +8,11 @@ use theia_core::{
     identity::{EntityId, EntityKey, WorldEpoch},
 };
 pub const SELECTION_TAG: &[u8; 4] = b"TS01";
-pub const STATE_TAG: &[u8; 4] = b"TG03";
+pub const STATE_TAG: &[u8; 4] = b"TG04";
 pub const SELECTION_BYTES: usize = 28;
 const HEADER_BYTES: usize = 46;
-const TARGET_BYTES: usize = 33;
+const TARGET_BYTES: usize = 43;
+const _: () = assert!(HEADER_BYTES + MAX_TARGETS * TARGET_BYTES <= crate::wire::MAX_BYTES);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection {
     pub epoch: u64,
@@ -98,7 +99,7 @@ impl State {
             && self
                 .targets
                 .iter()
-                .all(|t| t.key.epoch.value() == self.epoch)
+                .all(|t| t.key.epoch.value() == self.epoch && t.kind.enemy_group() != Some(0))
             && self
                 .targets
                 .windows(2)
@@ -129,7 +130,7 @@ impl State {
             for coordinate in target.position.metres() {
                 bytes.extend(coordinate.to_le_bytes());
             }
-            bytes.push(target.kind as u8);
+            bytes.extend(target.kind.encode());
         }
         Ok(bytes)
     }
@@ -158,16 +159,7 @@ impl State {
                     entity,
                 },
                 position,
-                kind: match item[32] {
-                    0 => Kind::Creature,
-                    1 => Kind::Rabbit,
-                    2 => Kind::Fox,
-                    3 => Kind::NeutralWolf,
-                    4 => Kind::DangerousWolf,
-                    5 => Kind::VeteranNeutralWolf,
-                    6 => Kind::VeteranDangerousWolf,
-                    _ => return Err("Unknown target appearance kind".into()),
-                },
+                kind: Kind::decode(&item[32..]).ok_or("Invalid target appearance kind")?,
             });
         }
         let value = Self {

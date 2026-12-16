@@ -353,6 +353,14 @@ pub fn setup(mut commands: Commands) {
         );
         x += width + 8.;
     }
+    button(
+        &mut commands,
+        x,
+        143.,
+        95.,
+        "All clips",
+        Action::Browse(library::Input::Group(library::Group::Clips)),
+    );
     let e = text(&mut commands, 530., 103., 690., "", 16.);
     commands.entity(e).insert(Label::Combat);
     let mut x = 324.;
@@ -457,8 +465,9 @@ pub fn interact(
                     lab.look = original;
                 } else if !config.assets.join(combat::MODEL).is_file() {
                     lab.status = "Prepare the Knight demo asset first. See the lab guide.".into();
-                } else if let Some(index) = cat.presets.iter().position(|p| p.id == combat::PRESET)
-                {
+                } else if lab.look.uses_polygon_parts() {
+                    lab.original = Some(lab.look.clone());
+                } else if let Some(index) = cat.combat_preset_index() {
                     let look = cat.look(index);
                     lab.original = Some(std::mem::replace(&mut lab.look, look));
                     orbit.yaw = 0.26;
@@ -499,7 +508,9 @@ pub fn interact(
                     .parts
                     .iter()
                     .filter(|(_, p)| {
-                        p.slot == lab.slot && (lab.all_packs || p.packs.contains(&pack))
+                        p.slot == lab.slot
+                            && !p.hidden_in_wardrobe
+                            && (lab.all_packs || p.packs.contains(&pack))
                     })
                     .collect();
                 parts.sort_by_key(|(id, p)| (&p.name, *id));
@@ -566,8 +577,8 @@ pub fn interact(
             Action::Load => {
                 let result = (|| -> Result<Look, String> {
                     let data = std::fs::read(&config.save).map_err(|e| e.to_string())?;
-                    let look = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
-                    cat.validate(&look)?;
+                    let mut look = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
+                    cat.migrate(&mut look)?;
                     Ok(look)
                 })();
                 match result {
@@ -643,7 +654,14 @@ pub fn labels(
                 cat.packs.len()
             ),
             Label::Preset => format!("{} | {}", preset.name, preset.species),
-            Label::Slot => format!("{} | {}", lab.slot, cat.slots[&lab.slot]),
+            Label::Slot => {
+                let covered = if !cat.slot_is_visible(&lab.look, lab.slot) {
+                    " (covered)"
+                } else {
+                    ""
+                };
+                format!("{} | {}{covered}", lab.slot, cat.slots[&lab.slot])
+            }
             Label::Part => lab
                 .look
                 .parts
@@ -730,12 +748,12 @@ pub fn evidence(
     mut last: Local<f64>,
     config: Res<Config>,
     lab: Res<Lab>,
+    catalogue: Res<Catalogue>,
     mut stage: ResMut<Stage>,
     adapter: Res<RenderAdapterInfo>,
     buttons: Query<(&Action, &ComputedNode, &UiGlobalTransform)>,
-    meshes: Query<&MeshMaterial3d<StandardMaterial>>,
-    palette: Res<Palette>,
-    weights: Query<&MorphWeights>,
+    meshes: Query<(), With<CharacterMesh>>,
+    weights: Query<(&MorphWeights, Option<&Name>)>,
     animation: Res<combat::Combat>,
     browser: Res<library::Browser>,
     props: Query<(&GlobalTransform, &InheritedVisibility, Option<&ChildOf>)>,
@@ -744,14 +762,28 @@ pub fn evidence(
         return;
     }
     *last = time.elapsed_secs_f64();
-    stage.meshes = meshes.iter().filter(|m| m.0 == palette.material).count();
+    stage.meshes = meshes.iter().count();
     let buttons:Vec<_>=buttons.iter().map(|(action,node,transform)|serde_json::json!({"action":format!("{action:?}"),"center":transform.translation.to_array(),"size":node.size().to_array()})).collect();
     let position = |entity: Option<Entity>| {
         let (transform, _, _) = props.get(entity?).ok()?;
         Some(transform.translation().to_array())
     };
     let sword = animation.sword.and_then(|e| props.get(e).ok());
-    let value = serde_json::json!({"ready":stage.ready,"pending":stage.candidate.is_some(),"look":lab.look,"revision":lab.revision,"meshes":stage.meshes,"morph_nodes":weights.iter().count(),"nonzero_morph_weights":weights.iter().flat_map(|w|w.weights()).filter(|w|**w>0.).count(),"status":lab.status,"animation":{"active":lab.original.is_some(),"clip":animation.label(),"seconds":animation.time,"paused":animation.paused,"completed":animation.completed,"visited":animation.visited,
+    let weights_for = |target| {
+        weights.iter().find_map(|(weights, name)| {
+            name.filter(|name| name.as_str() == target)
+                .map(|_| weights.weights())
+        })
+    };
+    let muscle = catalogue.muscle_weight(&lab.look);
+    let body_weights = serde_json::json!({
+        "muscle": morph_weight("defaultBuff", &lab.look, muscle),
+        "leg_muscle": morph_weight("orcLegMuscle", &lab.look, muscle),
+        "elbow_volume": morph_weight("orcElbowVolume", &lab.look, muscle),
+        "skinny": morph_weight("defaultSkinny", &lab.look, muscle),
+        "heavy": morph_weight("defaultHeavy", &lab.look, muscle),
+    });
+    let value = serde_json::json!({"ready":stage.ready,"pending":stage.candidate.is_some(),"look":lab.look,"body_weights":body_weights,"revision":lab.revision,"meshes":stage.meshes,"morph_nodes":weights.iter().count(),"nonzero_morph_weights":weights.iter().flat_map(|(w,_)|w.weights()).filter(|w|**w>0.).count(),"polygon_torso_weights":weights_for("PolygonTorsoFit"),"shoulder_weights":[weights_for("SK_FANT_KNGT_01_29ASHL_HU01"),weights_for("SK_FANT_KNGT_01_30ASHR_HU01")],"status":lab.status,"animation":{"active":lab.original.is_some(),"clip":animation.label(),"seconds":animation.time,"paused":animation.paused,"completed":animation.completed,"visited":animation.visited,
     "sword":position(animation.sword),"wrist":position(animation.wrist),"socket":position(animation.socket),
     "root":position(animation.motion_root),"weapon_clip":browser.active_weapon_clip(),
     "sword_visible":sword.is_some_and(|(_, v, _)| v.get()),

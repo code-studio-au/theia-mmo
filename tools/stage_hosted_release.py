@@ -14,7 +14,8 @@ from retain_pages_release import STABLE_LAUNCHER, retain_previous
 from release_news import NEWS_FILE, NEWS_LIMIT, next_archive
 from hosted_release import (
     BUNDLE_FORMAT, CHANNEL, CHANNEL_FILE, DEFAULT_URL, DELTA_LIMIT, LAUNCHER_FEED, LAUNCHER_FORMAT,
-    MAX_REALM_FEED, MAX_RELEASE_BYTES, REALM_FEED, HostedLibrary, ZSTD, apply_delta, bundle_groups, delta_eligible, release_packages,
+    GITHUB_BUNDLES, MAX_PAGES_BYTES, MAX_REALM_FEED, MAX_RELEASE_BYTES, REALM_FEED, HostedLibrary,
+    ZSTD, apply_delta, bundle_groups, delta_eligible, release_packages,
     validate_bundles, validate_deltas, validate_launcher_metadata, verified_payload, verify_envelope,
 )
 from hosted_realm import PUBLIC_REALM_FORMAT, HostedRealm
@@ -102,11 +103,15 @@ def build_bundles(manifest, blobs, scratch):
 
 def stage(release, output, launcher_version, signing_key, retained=(), *, delta_base=None,
           live_mode=None, live_url=DEFAULT_URL, live_opener=None, expected_previous=None,
-          release_notes=None, native_auth_bundle=None, bundle_initial_install=False, public_realm_profile=None):
+          release_notes=None, native_auth_bundle=None, bundle_initial_install=False, public_realm_profile=None,
+          github_bundles=None):
     output = output.resolve()
     launcher_version = version(launcher_version)
     if output.exists():
         raise InstallError('Choose a new Pages artifact folder')
+    external = github_bundles is not None
+    if external and (retained or delta_base or github_bundles.exists()):
+        raise InstallError('Use a fresh release archive folder without individual files or deltas')
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.pages-', dir=output.parent) as temporary:
         scratch = Path(temporary)
@@ -114,19 +119,24 @@ def stage(release, output, launcher_version, signing_key, retained=(), *, delta_
         downloads = tree / 'downloads'
         blobs = downloads / 'blobs'
         blobs.mkdir(parents=True)
+        # Keep large client files entirely out of Pages. The signed index
+        # and launcher stay on Pages so existing installations can upgrade.
+        inputs = scratch / 'inputs' if external else blobs
+        inputs.mkdir(exist_ok=True)
+        limit = MAX_RELEASE_BYTES if external else MAX_PAGES_BYTES
         used = 0
         manifest = None
         for candidate in (*retained, release):
             candidate = candidate.resolve(strict=True)
             manifest, total = metadata(candidate)
-            if manifest['target'] != 'linux-x86_64' or total > MAX_RELEASE_BYTES:
-                raise InstallError('Expected a Linux client export within the Pages size budget')
+            if manifest['target'] != 'linux-x86_64' or total > limit:
+                raise InstallError('Expected a Linux client export within the delivery size budget')
             for row in manifest['files']:
-                destination = blobs / row['sha256']
+                destination = inputs / row['sha256']
                 new = not destination.exists()
                 if new:
                     used += row['bytes']
-                    if used > MAX_RELEASE_BYTES:
+                    if used > limit:
                         raise InstallError('Retained packages exceed the Pages size budget')
                 if copy_file(candidate / 'payload' / row['path'], destination if new else None,
                              row['bytes'], lambda _: None) != (row['bytes'], row['sha256']):
@@ -135,8 +145,11 @@ def stage(release, output, launcher_version, signing_key, retained=(), *, delta_
         root_key = scratch / 'public.der'
         subprocess.run(['/usr/bin/openssl', 'pkey', '-in', str(signing_key),
                         '-pubout', '-outform', 'DER', '-out', str(root_key)], check=True)
-        envelope = sign({'channel': CHANNEL, 'minimum_launcher': launcher_version, 'client': manifest,
-                         'packages': release_packages(manifest['files'])}, scratch, signing_key)
+        channel = {'channel': CHANNEL, 'minimum_launcher': launcher_version, 'client': manifest,
+                   'packages': release_packages(manifest['files'])}
+        if external:
+            channel['delivery'] = GITHUB_BUNDLES
+        envelope = sign(channel, scratch, signing_key)
         verify_envelope(envelope, (root_key,))
         launcher = downloads / launcher_package_name(launcher_version)
         package(launcher, launcher_version, (root_key,), native_auth_bundle=native_auth_bundle)
@@ -176,22 +189,36 @@ def stage(release, output, launcher_version, signing_key, retained=(), *, delta_
             if (downloads / REALM_FEED).stat().st_size > MAX_REALM_FEED:
                 raise InstallError('The signed public realm profile exceeds its size limit')
         bundle_path = downloads / 'bundles' / f"{manifest['version']}.json"
-        if bundle_initial_install and not bundle_path.exists():
-            payload = build_bundles(manifest, blobs, scratch)
+        if external or (bundle_initial_install and not bundle_path.exists()):
+            payload = build_bundles(manifest, inputs, scratch)
             validate_bundles(payload, manifest)
             bundle_path.parent.mkdir(exist_ok=True)
+            if external:
+                archives = scratch / 'archives'
+                archives.mkdir()
+                for row in payload['entries']:
+                    if row['bytes'] >= 2 * 1024**3:
+                        raise InstallError('Archive exceeds the GitHub Release asset size limit')
+                    digest = row['sha256']
+                    (inputs / digest).rename(archives / (digest + '.zip'))
+                if bundle_path.exists():
+                    if verified_payload(read_json(bundle_path, MAX_REALM_FEED), (root_key,)) != payload:
+                        raise InstallError('Existing release archives must remain immutable')
+                    bundle_path.unlink()
             write_json(bundle_path, sign(payload, scratch, signing_key))
         if delta_base is not None and (previous is None or previous['client'] != manifest):
             used = sum(path.stat().st_size for path in tree.rglob('*') if path.is_file())
             # Leave space for the signed sidecar even at the artifact limit.
-            payload = build_deltas(delta_base, manifest, blobs, scratch, MAX_RELEASE_BYTES - used - 512 * 1024)
+            payload = build_deltas(delta_base, manifest, blobs, scratch, MAX_PAGES_BYTES - used - 512 * 1024)
             if payload['entries']:
                 signed = sign(payload, scratch, signing_key)
                 validate_deltas(verified_payload(signed, (root_key,)), manifest)
                 (downloads / 'deltas').mkdir(exist_ok=True)
                 write_json(downloads / 'deltas' / f"{manifest['version']}.json", signed)
-        if sum(path.stat().st_size for path in tree.rglob('*') if path.is_file()) > MAX_RELEASE_BYTES:
+        if sum(path.stat().st_size for path in tree.rglob('*') if path.is_file()) > MAX_PAGES_BYTES:
             raise InstallError('Pages artifact exceeds the size budget')
+        if external:
+            archives.rename(github_bundles)
         tree.rename(output)
     return output
 
@@ -211,6 +238,7 @@ def main():
     parser.add_argument('--client-notes', default='', help='Reviewed client changes, one per line')
     parser.add_argument('--native-auth-bundle', type=Path)
     parser.add_argument('--bundle-initial-install', action='store_true')
+    parser.add_argument('--github-bundles', type=Path, help='Write immutable GitHub Release archives outside Pages')
     parser.add_argument('--public-realm-profile', type=Path, help='Public Theia connection profile with a PEM certificate')
     args = parser.parse_args()
     try:
@@ -219,7 +247,7 @@ def main():
                     expected_previous=version(args.expected_previous) if args.expected_previous else None,
                     release_notes={'launcher': args.launcher_notes, 'client': args.client_notes},
                     native_auth_bundle=args.native_auth_bundle, bundle_initial_install=args.bundle_initial_install,
-                    public_realm_profile=args.public_realm_profile))
+                    public_realm_profile=args.public_realm_profile, github_bundles=args.github_bundles))
     except (OSError, InstallError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'Could not stage the Pages downloads: {error}\n')
 

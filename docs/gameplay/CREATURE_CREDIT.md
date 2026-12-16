@@ -1,3 +1,38 @@
+## Covenant enemy credit — 15 December 2026
+
+P3-09 / P3-10 / P3-11. The same authoritative pursuit and retaliation
+definition supports the original wolves, additional enemies and named bosses.
+The server resolves a fatal life to its authored group before producing XP,
+journal or loot opportunities. The shared behavior template grants no credit
+by itself. The original tag owner, exact victim life and durable receipt rules
+still apply.
+
+| Authored source | Kill identity | Covenant XP per eligible kill |
+| --- | --- | --- |
+| Original wolf or escort wolf | `theia.dev.training-creature` | 25 |
+| `theia.foe.<species>.<level>` | `theia.foe.enemy` | 25 |
+| `theia.foe.<species>.<level>.boss` | `theia.foe.boss` | 100 |
+| Neutral wildlife | Its own `theia.wildlife.<species>` | No matching XP recipe |
+
+The XP amounts come from the Covenant package's `world/gameplay/progression.json`.
+Defeating a non-wolf enemy cannot advance a wolf objective or earn a wolf-only drop.
+Quest objectives and loot recipes must name the relevant kill identity. Boss
+names and species are presentation data. All named bosses share one kill
+category, so a boss objective using this identity counts any named boss.
+
+The enemy model key selects a known rig and an integer level from 1 to 32.
+A boss group must have exactly one member. With level `L`, ordinary health is
+`26 + 15 × L + L²` and boss health is three times that amount. These values
+are Theia playtest tuning. Incoming ordinary melee uses the existing combat
+profile with the authored level. Group and rank stay fixed across respawn,
+while the retired entity key can no longer qualify for another award.
+
+The [regional observer check](../client/PUBLIC_CREATURE_ATTACKS.md) verifies
+an eligible ordinary kill with one opportunity, a higher boss XP recipe and
+a fresh life at the same home after respawn. It does not exercise a durable
+boss grant or qualify the encounter balance. Earlier account and persistence
+evidence follows.
+
 P3-09 / P3-11 population kill and possession journal integration,
 14 November 2026: the frozen account/native qualifier now optionally combines
 one accepted kill objective with the one-pelt possession objective. A bounded

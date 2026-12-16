@@ -1,0 +1,79 @@
+{
+  "guide": {
+    "welcome": "If you're taking the freight road, give me a minute first. I've lost one courier this week. I don't mean to lose a second.",
+    "choices": {
+      "road": ["What happened on the road?", "The post mare came back with her reins trailing. The rider limped in a day later. He'd gone west to count the wolves and found more than he bargained for."],
+      "supplies": ["What should I take with me?", "Mara keeps iron and ash in stock just north of here. Take your pick. Water at the well is free, if you've the strength to wind up the bucket."],
+      "report": ["I'll see that Bram gets word.", "Good. Bram keeps the village rolls by the granary. He'll write your name in with the other hands we've got to spare."],
+      "training": ["How do I know which wolves to watch?", "Look for tracks near the western grove. The prints cross the path in threes. Our courier heard the first two coming."]
+    }
+  },
+  "voices": {
+    "steward": [
+      "Is that all the hands Alden can spare? Best take your name before someone puts you on a cart.",
+      "There. Your name goes in beside mine. Elowen's waiting up the road to the northeast. She'll be glad of another pair of eyes."
+    ],
+    "weapon-merchant": [
+      "Good valley iron, wands of hillside ash. I take old gear back, and I'll give you coin for any road tokens you've earned."
+    ],
+    "ranger": [
+      "Keep your voice down a little. When the crows lift out of the grove, I like to hear what startled them.",
+      "Bram sent you? Good. We meet beneath the old tree. Keep close when we set out. The wolves use the same path."
+    ],
+    "villager": [
+      "I can tell north by the sun, most days. My mother gave me that compass for the other days. I wish I'd checked the catch before I went out."
+    ]
+  },
+  "quests": {
+    "introduction": {
+      "title": "The Post Mare Came Home",
+      "description": "The courier walked home from the western grove. Ask Alden what happened and what supplies you'll need. Then offer to take word to Bram.",
+      "labels": ["Ask Alden what happened on the road", "Ask Alden about supplies", "Offer to carry Alden's report"]
+    },
+    "follow-up": {
+      "title": "Tracks in Threes",
+      "description": "Every morning the post mare shies at the same bend. Ask Alden how to recognise the pack, then thin the wolves around the western grove.",
+      "labels": ["Defeat three wolves", "Ask Alden which wolves to watch"]
+    },
+    "overlook": {
+      "title": "The Western Overlook",
+      "description": "The old lookout above the grove has a clear view of the road. Reach the overlook northwest of Alden, then return to Millhaven.",
+      "labels": ["Scout the western grove about 110 metres northwest of Alden"]
+    },
+    "wolf-pelts": {
+      "title": "A Lining for the Saddle",
+      "description": "The courier's saddle has rubbed clean through its lining. Collect three pelts from wolves and bring them to Alden in Millhaven."
+    },
+    "roadside-orders": {
+      "title": "A Letter in the Grass",
+      "description": "Part of the courier's satchel turned up by the grove. Search defeated wolves for the Roadside Orders. Read the letter and take one copy to Alden."
+    },
+    "steward-delivery": {
+      "title": "Another Pair of Hands",
+      "description": "Alden wants your name on the village rolls. Find Bram southwest of Alden by the granary and give him the report."
+    },
+    "meet-ranger": {
+      "title": "The Grove Watch",
+      "description": "Ranger Elowen needs help with the next watch. Follow the road northeast of the granary and introduce yourself."
+    },
+    "follow-ranger": {
+      "title": "Beneath the Old Tree"
+    },
+    "lost-compass": {
+      "title": "Rowan's Lost Compass",
+      "description": "Rowan dropped a family compass on the meadow path southwest of the fields. Look for a brass case on the ground about thirty metres southwest of Rowan and bring it back.",
+      "labels": ["Recover the Lost Compass in the meadow southwest of Rowan"]
+    }
+  },
+  "pages": [
+    "Alden,\n\nKeep an extra watch on the freight road. The last courier lost his satchel in the western grove. If more copies turn up, check the seal before you let the wagons go.",
+    "I used your old seal, the one with the nick in the rim. It leaves a little white crescent above the mill wheel.\n\nBram"
+  ],
+  "names": {
+    "Training Stone": "Millstone Chip",
+    "Training Token": "Road Token",
+    "Training Sword": "Valley Iron Sword",
+    "Training Wand": "Hillside Ash Wand",
+    "First Training Kill": "First Watch"
+  }
+}

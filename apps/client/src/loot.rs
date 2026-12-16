@@ -62,6 +62,8 @@ enum Action {
 #[derive(Component)]
 struct Pane;
 #[derive(Component)]
+struct Heading;
+#[derive(Component)]
 struct Row(usize);
 #[derive(Component)]
 struct Status;
@@ -112,6 +114,7 @@ pub(crate) fn install(app: &mut App, profile: Profile) {
         .init_resource::<Pending>()
         .add_observer(activate)
         .add_systems(Startup, setup)
+        .add_systems(Update, heading.after(update))
         .add_systems(
             Update,
             close_panel
@@ -152,6 +155,24 @@ fn button(action: Action, label: &str) -> impl Bundle {
         BackgroundColor(Color::srgb(0.08, 0.12, 0.16)),
     )
 }
+fn heading(
+    ui: Res<Ui>,
+    creatures: Option<Res<crate::creature_visual::Pending>>,
+    mut headings: Query<&mut Text, With<Heading>>,
+) {
+    if !ui.open {
+        return;
+    }
+    let name = creatures
+        .as_deref()
+        .and_then(|p| Some(p.name(p.observed(ui.life?.victim())?)));
+    for mut heading in &mut headings {
+        let title = name.map_or_else(|| "Loot".to_string(), |n| format!("{n} loot"));
+        if heading.0 != title {
+            heading.0 = title;
+        }
+    }
+}
 fn setup(mut commands: Commands, skin: Option<Res<crate::fantasy_ui::Skin>>) {
     commands
         .spawn((
@@ -178,12 +199,12 @@ fn setup(mut commands: Commands, skin: Option<Res<crate::fantasy_ui::Skin>>) {
             if skin.is_some() {
                 crate::fantasy_ui::window_header(
                     panel,
-                    text("Wolf loot"),
+                    (Heading, text("Loot")),
                     button(Action::Close, "Close loot"),
                     "Close loot",
                 );
             } else {
-                panel.spawn(text("Wolf loot"));
+                panel.spawn((Heading, text("Loot")));
             }
             for n in 0..MAX_VISIBLE_LIFE_CLAIMS {
                 panel

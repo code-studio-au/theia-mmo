@@ -645,7 +645,7 @@ async fn main() -> Result<()> {
     if public_creature_attacks {
         if population_bytes.is_some() {
             world.enable_public_population_attacks()?;
-            println!("development_public_creature_attacks enabled=true contract=NP01");
+            println!("development_public_creature_attacks enabled=true contract=NP02");
         } else {
             world.enable_public_creature_attacks()?;
             println!("development_public_creature_attacks enabled=true contract=NA01");

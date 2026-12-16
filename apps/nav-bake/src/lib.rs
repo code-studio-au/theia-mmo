@@ -44,7 +44,7 @@ pub fn bake_if_walkable(
         !p.iter().all(|v| v.is_finite())
             || p[0].abs() > 256.
             || p[2].abs() > 256.
-            || p[1].abs() > 128.
+            || p[1].abs() > theia_network::navigation::MAX_ELEVATION
     }) || geometry
         .triangles
         .iter()
@@ -59,6 +59,11 @@ pub fn bake_if_walkable(
         area_types: vec![AreaType::NOT_WALKABLE; geometry.triangles.len()],
     };
     let mut aabb = mesh.compute_aabb().ok_or("Empty navigation source")?;
+    // Elevation can vary across the realm, but a single voxel field retains
+    // its previous vertical extent budget.
+    if aabb.max.y - aabb.min.y > 256. {
+        return Err("Navigation tile exceeds 256 m of relief".into());
+    }
     aabb.min.y -= 1.;
     aabb.max.y += agent.height;
     let mut config = ConfigBuilder {
@@ -137,7 +142,7 @@ pub fn bake_if_walkable(
         }
         vertices.push(p);
     }
-    let tile = Tile {
+    let mut tile = Tile {
         schema: 1,
         id: [id.x, id.z],
         source,
@@ -165,9 +170,107 @@ pub fn bake_if_walkable(
                 .collect(),
         },
     };
+    discard_zero_area(&mut tile);
+    if tile.polygons.is_empty() {
+        return Ok(None);
+    }
     tile.validate()?;
     Ok(Some(tile))
 }
 
 // Preserve the offline tool API while sharing the reviewed query implementation.
 pub use theia_network::navigation::query::Query;
+
+// Collinear triangles can be emitted where a clipped contour runs along
+// a voxel boundary. Remove only zero-area surfaces, never reverse winding
+// or widen the walkable footprint. Keep detail indices local to the ring.
+fn discard_zero_area(tile: &mut Tile) {
+    let flat = |ring: &Vec<u16>| {
+        let point = |i: u16| {
+            let p = tile.vertices[usize::from(i)];
+            [0, 2].map(|k| (p[k] / tile.agent.cell_size).round() as i64)
+        };
+        ring.iter()
+            .zip(ring.iter().cycle().skip(1))
+            .map(|(&a, &b)| {
+                let [x, z] = point(a);
+                let [u, v] = point(b);
+                x * v - z * u
+            })
+            .sum::<i64>()
+            == 0
+    };
+    if !tile.polygons.iter().any(flat) {
+        return;
+    }
+    let old = std::mem::take(&mut tile.polygons);
+    let detail = std::mem::replace(
+        &mut tile.detail,
+        theia_network::navigation::Detail {
+            vertices: vec![],
+            triangles: vec![],
+            polygons: vec![],
+        },
+    );
+    for (ring, [base, count, start, len]) in old.into_iter().zip(detail.polygons) {
+        if flat(&ring) {
+            continue;
+        }
+        tile.polygons.push(ring);
+        tile.detail.polygons.push([
+            tile.detail.vertices.len() as u32,
+            count,
+            tile.detail.triangles.len() as u32,
+            len,
+        ]);
+        tile.detail
+            .vertices
+            .extend_from_slice(&detail.vertices[base as usize..(base + count) as usize]);
+        tile.detail
+            .triangles
+            .extend_from_slice(&detail.triangles[start as usize..(start + len) as usize]);
+    }
+}
+
+#[test]
+fn remove_collinear_boundary_without_moving_other_detail_faces() {
+    use theia_network::navigation::Detail;
+    let vertices = vec![
+        [0., 0., 0.],
+        [0., 0., 2.],
+        [2., 0., 0.],
+        [2., 0., 2.],
+        [1., 0., 0.],
+    ];
+    let polygons = vec![vec![0, 1, 2], vec![0, 4, 2], vec![2, 1, 3]];
+    let detail = Detail {
+        vertices: polygons
+            .iter()
+            .flatten()
+            .map(|&id| vertices[usize::from(id)])
+            .collect(),
+        triangles: vec![[0, 1, 2]; 3],
+        polygons: vec![[0, 3, 0, 1], [3, 3, 1, 1], [6, 3, 2, 1]],
+    };
+    let mut tile = Tile {
+        schema: 1,
+        id: [9, 26],
+        source: [5; 32],
+        agent: Agent::development(),
+        vertices,
+        polygons,
+        detail,
+    };
+    assert!(tile.validate().is_err());
+    discard_zero_area(&mut tile);
+    assert_eq!(tile.polygons, [vec![0, 1, 2], vec![2, 1, 3]]);
+    assert_eq!(tile.detail.polygons, [[0, 3, 0, 1], [3, 3, 1, 1]]);
+    assert_eq!(tile.detail.vertices.len(), 6);
+    assert_eq!(tile.detail.triangles.len(), 2);
+    tile.validate().unwrap();
+    // Reversed walkable faces must still fail validation.
+    tile.polygons[0].reverse();
+    discard_zero_area(&mut tile);
+    assert_eq!(tile.polygons.len(), 2);
+    assert!(tile.validate().is_err());
+}

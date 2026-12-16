@@ -22,11 +22,23 @@ impl Query {
         let agent = tiles[0].agent;
         let source = tiles[0].source;
         let mut ids = std::collections::BTreeSet::new();
-        let first = ChunkId {
-            x: tiles[0].id[0],
-            z: tiles[0].id[1],
-        };
-        let frame = LocalFrame::new(first.origin(128).ok_or("Invalid query frame")?);
+        // A sparse map can exceed 4096 m from its first tile. Centre the
+        // frame on the full footprint, including the far tile edges.
+        let (mut lo, mut hi) = (tiles[0].id, tiles[0].id);
+        for tile in tiles {
+            tile.validate()?;
+            if tile.agent != agent || tile.source != source || !ids.insert(tile.id) {
+                return Err("Navigation query has mismatched or duplicate tiles".into());
+            }
+            for axis in [0, 1] {
+                lo[axis] = lo[axis].min(tile.id[axis]);
+                hi[axis] = hi[axis].max(tile.id[axis]);
+            }
+        }
+        let midpoint = |axis: usize| (lo[axis] + hi[axis] + 1) as f64 * 64.;
+        let frame = LocalFrame::new(
+            GlobalPosition::new([midpoint(0), 0., midpoint(1)]).ok_or("Invalid query frame")?,
+        );
         let mut options = ArchipelagoOptions::from_agent_radius(agent.radius);
         // Independent tile rasterization/simplification can differ by a height
         // cell at a shared edge. Landmass's default 1cm tolerance disconnects
@@ -35,10 +47,6 @@ impl Query {
         options.edge_link_distance = (2. * agent.cell_height).min(0.1).min(agent.step).max(0.01);
         let mut nav = Archipelago::<XYZ>::new(options);
         for tile in tiles {
-            tile.validate()?;
-            if tile.agent != agent || tile.source != source || !ids.insert(tile.id) {
-                return Err("Navigation query has mismatched or duplicate tiles".into());
-            }
             let origin = ChunkId {
                 x: tile.id[0],
                 z: tile.id[1],

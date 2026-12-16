@@ -213,7 +213,7 @@ impl Graybox {
         }
     }
 }
-fn mesh(mut g: Geometry, cells: usize) -> Mesh {
+pub(crate) fn mesh(mut g: Geometry, cells: usize) -> Mesh {
     // Downward skirts hide LOD T-junction gaps; full-resolution collision stays
     // identical to the visible near terrain. Skirts never enter collision.
     for edge in [

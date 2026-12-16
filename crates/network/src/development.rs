@@ -77,9 +77,9 @@ pub async fn watch(
                     _ => break,
                 }
             }
-            if request.reset_nonce > last_reset
-                && matches!(control.development_reset().await, Ok(true))
-            {
+            // Consume a refused reset too. A request while dead or while
+            // multiple actors are present must not move a later player.
+            if request.reset_nonce > last_reset && control.development_reset().await.is_ok() {
                 last_reset = request.reset_nonce;
             }
         }

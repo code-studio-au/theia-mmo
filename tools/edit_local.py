@@ -145,6 +145,8 @@ def run(args):
                 env = environment(os.environ, identity, cluster, output, args.session_seconds)
                 if getattr(args, 'fantasy_ui', None):
                     env['THEIA_FANTASY_UI'] = str(args.fantasy_ui.resolve())
+                if getattr(args, 'map_directory', None):
+                    env['THEIA_ZONE_MAP_DIRECTORY'] = str(args.map_directory.resolve())
                 print('Opening the editor window...', flush=True)
                 with (output/'editor.log').open('w') as log:
                     editor = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,

@@ -632,13 +632,16 @@ pub fn tick(world: &mut World) {
                 )
                 .map(|(entity, epoch)| EntityKey { entity, epoch })
         });
-        if kind == 0 && world.get_resource::<Modular>().is_some_and(|m| m.0) {
-            let appearance = network_state
-                .as_ref()
-                .and_then(|s| s.player_identity.as_ref())
-                .and_then(|view| view.actors.iter().find(|a| Some(a.key) == actor_key))
-                .map(|a| a.appearance)
-                .unwrap_or_default();
+        let appearance = network_state
+            .as_ref()
+            .and_then(|s| s.player_identity.as_ref())
+            .and_then(|view| view.actors.iter().find(|a| Some(a.key) == actor_key))
+            .map(|a| a.appearance)
+            .unwrap_or_default();
+        if kind == 0
+            && appearance.sidekick().is_none()
+            && world.get_resource::<Modular>().is_some_and(|m| m.0)
+        {
             match crate::modular_hero::apply(world, root, appearance, "players") {
                 Ok(true) => {
                     world.entity_mut(root).insert(Visibility::Inherited);
@@ -666,14 +669,19 @@ pub fn tick(world: &mut World) {
         world
             .resource_mut::<LifeAnimationMetrics>()
             .remote_dead_frames += u64::from(dead && !local);
-        let directional = kind == 0
-            && world.resource::<locomotion::Metrics>().available
-            && network_state
-                .as_ref()
-                .and_then(|s| s.correction)
-                .is_some_and(|c| c.state.pose.facing.is_some());
+        let sidekick = kind == 0 && appearance.sidekick().is_some();
+        let has_facing = network_state
+            .as_ref()
+            .and_then(|s| s.correction)
+            .is_some_and(|c| c.state.pose.facing.is_some());
+        let directional =
+            kind == 0 && has_facing && world.resource::<locomotion::Metrics>().available;
+        let choose_direction = directional || sidekick && has_facing;
         let gait = if kind == 0 {
-            locomotion::gait(world.get::<Motion>(owner).map_or(0., |m| m.0), directional)
+            locomotion::gait(
+                world.get::<Motion>(owner).map_or(0., |m| m.0),
+                choose_direction,
+            )
         } else {
             Gait::Stand
         };
@@ -730,7 +738,8 @@ pub fn tick(world: &mut World) {
             gait,
             sword_stance,
         );
-        if directional && !dead && locomotion::moving(clip) {
+        let mut ground_clip = gait.index();
+        if choose_direction && !dead && gait != Gait::Stand {
             let segment = if local {
                 world
                     .get_resource::<crate::network::Network>()
@@ -741,13 +750,16 @@ pub fn tick(world: &mut World) {
                     .map(|p| p.global_endpoints())
             };
             if let Some(transform) = world.get::<Transform>(owner) {
-                clip = locomotion::choose(
-                    gait,
-                    segment,
-                    transform.rotation,
-                    world.get::<Visual>(root).unwrap().clip,
-                );
+                let previous = if sidekick {
+                    crate::sidekick_avatar::current_clip(world, root)
+                } else {
+                    world.get::<Visual>(root).unwrap().clip
+                };
+                ground_clip = locomotion::choose(gait, segment, transform.rotation, previous);
             }
+        }
+        if directional && !dead && locomotion::moving(clip) {
+            clip = ground_clip;
         }
         // Existing critical sword cues keep priority over this local cosmetic pose.
         let dodge = (local && !dead && attack.is_none())
@@ -922,6 +934,38 @@ pub fn tick(world: &mut World) {
             visual.dodge_key = dodge.map(|c| c.key);
             visual.layer_frames = 0;
         }
+        if kind == 0
+            && let Some(look) = appearance.sidekick()
+        {
+            let airborne = if local {
+                world
+                    .get_resource::<crate::network::Network>()
+                    .and_then(|n| n.prediction.as_ref())
+                    .and_then(|prediction| prediction.pose())
+                    .map_or(airborne, |pose| !pose.motion.grounded)
+            } else {
+                airborne
+            };
+            let motion = crate::sidekick_avatar::Motion {
+                base: if dead { 3 } else { ground_clip },
+                airborne,
+                sword: sword_stance && !dead,
+                attack: (sword_stance && !dead)
+                    .then(|| {
+                        world.get_resource::<attack::Cues>()?.playback(
+                            actor_key?,
+                            Instant::now(),
+                            true,
+                            0.8,
+                        )
+                    })
+                    .flatten(),
+            };
+            if let Err(error) = crate::sidekick_avatar::present(world, root, owner, look, motion) {
+                fail(world, &error);
+                return;
+            }
+        }
         if dead && clip == 4 {
             let visual = world.get::<Visual>(root).unwrap();
             let index = world.resource::<Catalog>().index(visual.kind, clip);
@@ -959,7 +1003,13 @@ pub fn tick(world: &mut World) {
             .any(|e| world.get::<Mesh3d>(*e).is_some())
     });
     let players_only = world.resource::<Config>().players_only;
+    let sidekick_ready = world
+        .query::<(Entity, &Visual)>()
+        .iter(world)
+        .filter(|(_, v)| world.get::<LocalPawn>(v.owner).is_some())
+        .all(|(entity, _)| crate::sidekick_avatar::world_ready(world, entity));
     if (house_ready || players_only)
+        && sidekick_ready
         && world
             .query::<&Visual>()
             .iter(world)

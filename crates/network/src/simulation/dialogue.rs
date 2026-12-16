@@ -347,7 +347,7 @@ impl World {
         let Some(position) = self.global_position(actor) else {
             return vec![];
         };
-        authority
+        let mut visible: Vec<_> = authority
             .contacts
             .iter()
             .filter(|(npc, c)| {
@@ -365,7 +365,33 @@ impl World {
                 },
                 cue: self.follow.cue(actor, npc, self.tick),
             })
-            .collect()
+            .collect();
+        // Keep the open conversation through a crowd crossing. DG02/DG03
+        // still require strictly increasing catalogue indices after selection.
+        let limit = crate::dialogue_wire::MAX_VISIBLE_CONTACTS;
+        if visible.len() > limit {
+            let open = authority
+                .actors
+                .get(&actor)
+                .and_then(|s| s.open.as_ref())
+                .map(|o| o.guide);
+            let distance = |guide: Guide| {
+                if Some(guide.key) == open {
+                    return -1.;
+                }
+                guide
+                    .position
+                    .metres()
+                    .into_iter()
+                    .zip(position.metres())
+                    .map(|(a, b)| (a - b).powi(2))
+                    .sum::<f64>()
+            };
+            visible.sort_by(|a, b| distance(a.guide).total_cmp(&distance(b.guide)));
+            visible.truncate(limit);
+            visible.sort_unstable_by(|a, b| a.npc.cmp(&b.npc));
+        }
+        visible
     }
     pub fn visible_guide(&self, actor: u64) -> Option<Guide> {
         let authority = self.dialogue.as_ref()?;

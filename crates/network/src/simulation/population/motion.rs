@@ -25,6 +25,7 @@ pub(in crate::simulation) struct Actor {
     wander_after: u64,
     wander_cycle: u64,
     flee_trail: Vec<GlobalPosition>,
+    flee_limit: f64,
 }
 impl Actor {
     pub fn new(
@@ -34,6 +35,15 @@ impl Actor {
         roaming: Vec<Vec<GlobalPosition>>,
     ) -> Result<Self> {
         let coverage = Coverage::procedural_cells(patch.frame, patch.ids.iter().copied())?;
+        let [x, _, z] = position.metres();
+        let flee_limit = roaming
+            .iter()
+            .flatten()
+            .fold(26_f64, |radius, point| {
+                let [a, _, b] = point.metres();
+                radius.max((a - x).hypot(b - z) + 6.)
+            })
+            .min(48.);
         Ok(Self {
             key,
             kind: Kind::Creature,
@@ -50,6 +60,7 @@ impl Actor {
             wander_after: 0,
             wander_cycle: 0,
             flee_trail: Vec::new(),
+            flee_limit,
         })
     }
     pub fn with_kind(mut self, kind: Kind) -> Self {
@@ -70,7 +81,7 @@ impl Actor {
         }
         self.home
     }
-    pub(super) fn position(&self) -> GlobalPosition {
+    pub(in crate::simulation) fn position(&self) -> GlobalPosition {
         self.position
     }
     pub fn advance(
@@ -101,9 +112,27 @@ impl Actor {
                 (2, 5)
             };
             if self.wander_after == 0 {
-                self.wander_after = world.tick.saturating_add(
-                    u64::from(world.rate.hz()) * (pause.0 + self.key.entity.value() % pause.1),
-                );
+                let hz = u64::from(world.rate.hz());
+                let delay = if self.kind.enemy_group().is_some()
+                    && world
+                        .population_slots
+                        .get(&self.key.entity.value())
+                        .is_some_and(|slot| *slot >= world.field_start())
+                {
+                    // Newly visible wild enemies often wake on the same tick.
+                    // Spread departures across the next six seconds without
+                    // changing the start of a resumed, interrupted segment.
+                    let seed = crate::navigation::field_routes::home_seed(self.home);
+                    hz / 5 + seed.rotate_left(17) % (6 * hz - 2 * (hz / 5))
+                } else {
+                    let pause = if self.kind.wildlife_id().is_some() && self.flee_limit > 26. {
+                        (1, 8)
+                    } else {
+                        pause
+                    };
+                    hz * (pause.0 + self.key.entity.value() % pause.1)
+                };
+                self.wander_after = world.tick.saturating_add(delay);
             }
             if world.tick >= self.wander_after {
                 let route = &self.roaming[self.excursion];
@@ -172,6 +201,18 @@ impl Actor {
             };
             let scale = if speed > limit { limit / speed } else { 1. };
             intent.axes = velocity.map(|v| (v * scale * 200.).round() as i16);
+        }
+        // The patch is immutable, and other bodies cannot push a standing
+        // actor. Preserve the last checked support while paused. Airborne
+        // actors and every moving step still go through normal collision.
+        if self.body.grounded() && intent.axes == [0, 0] && directive.goal.is_none() {
+            if let Some(facing) = directive
+                .look_at
+                .and_then(|target| Facing::towards(self.position, target))
+            {
+                self.facing = facing;
+            }
+            return;
         }
         let before = self.body;
         let Ok(position) = motion::step(
@@ -249,7 +290,7 @@ impl Actor {
                 .filter_map(|offset| {
                     let angle = away + offset;
                     let next = [x + angle.cos() * 2., y, z + angle.sin() * 2.];
-                    if (next[0] - hx).hypot(next[2] - hz) > 26. {
+                    if (next[0] - hx).hypot(next[2] - hz) > self.flee_limit {
                         return None;
                     }
                     GlobalPosition::new(next).filter(|&p| self.clear(p))
@@ -368,7 +409,17 @@ mod tests {
             patch.try_spawn(x + 6., z).unwrap(),
             patch.try_spawn(x, z).unwrap(),
         ];
-        for kind in [Kind::Rabbit, Kind::Fox] {
+        for kind in [
+            Kind::Rabbit,
+            Kind::Fox,
+            Kind::Deer,
+            Kind::Boar,
+            Kind::Goat,
+            Kind::Sheep,
+            Kind::Squirrel,
+            Kind::Hen,
+            Kind::Reindeer,
+        ] {
             let mut actor = Actor::new(key, home, patch.clone(), vec![route.clone()])
                 .unwrap()
                 .with_kind(kind);

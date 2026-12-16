@@ -1,6 +1,67 @@
 use super::*;
 
 #[test]
+fn optional_entry_pitch_preserves_the_orbit_about_the_same_focus() {
+    use crate::camera::Orbit;
+    let prepared = |metadata: &[u8]| {
+        let (data, image) = decode_map(metadata, MAP_PNG).unwrap();
+        Prepared {
+            data,
+            image,
+            mask: None,
+            detail: None,
+        }
+    };
+    let mut original = App::new();
+    install(&mut original, prepared(MAP_JSON));
+    original.init_resource::<Orbit>();
+    assert_eq!(
+        original.world().resource::<Orbit>().angles(),
+        Orbit::default().angles()
+    );
+
+    let mut metadata: serde_json::Value = serde_json::from_slice(MAP_JSON).unwrap();
+    metadata["entry_pitch_degrees"] = serde_json::json!(12);
+    for preset in [false, true] {
+        let mut app = App::new();
+        let mut before = Orbit::default();
+        if preset {
+            before.adjust(Vec2::new(180., 60.), 2.);
+        }
+        let yaw = before.angles().x;
+        let travel = before.world_direction(Vec2::NEG_Y);
+        let distance = before.distance();
+        if preset {
+            app.insert_resource(before);
+        }
+        install(&mut app, prepared(metadata.to_string().as_bytes()));
+        app.init_resource::<Orbit>();
+        let orbit = app.world().resource::<Orbit>();
+        assert_eq!(orbit.angles(), Vec2::new(yaw, 12_f32.to_radians()));
+        assert_eq!(orbit.world_direction(Vec2::NEG_Y), travel);
+        assert_eq!(orbit.distance(), distance);
+        let focus = Vec3::new(-12., 7., 18.);
+        let offset = orbit.unobstructed_eye(focus) - focus;
+        assert!((offset.length() - distance).abs() < 1e-5);
+        assert!((offset.y / distance - 12_f32.to_radians().sin()).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn entry_pitch_rejects_unsafe_or_nonfinite_elevations() {
+    let mut data: Data = serde_json::from_slice(MAP_JSON).unwrap();
+    assert!(data.entry_pitch_degrees.is_none());
+    for pitch in [0., 12.5, 60.] {
+        data.entry_pitch_degrees = Some(pitch);
+        assert!(data.valid());
+    }
+    for pitch in [-0.1, 60.1, 90., f32::NAN, f32::INFINITY] {
+        data.entry_pitch_degrees = Some(pitch);
+        assert!(!data.valid());
+    }
+}
+
+#[test]
 fn whole_zone_and_local_map_project_facing_and_right_side_consistently() {
     let d: Data = serde_json::from_slice(MAP_JSON).unwrap();
     let centre = [2048., 1810.];
@@ -265,4 +326,87 @@ fn invalid_external_map_is_rejected_and_cartography_samples_known_orientation() 
         )
         .is_none()
     );
+}
+
+#[test]
+fn local_chart_is_optional_and_bound_to_its_map() {
+    let temp = std::env::temp_dir().join(format!("theia-local-chart-{}", std::process::id()));
+    std::fs::create_dir(&temp).unwrap();
+    std::fs::write(temp.join("overview.json"), MAP_JSON).unwrap();
+    std::fs::write(temp.join("overview.png"), MAP_PNG).unwrap();
+    assert!(local_map(&temp).unwrap().2.is_none());
+    let mut document: serde_json::Value = serde_json::from_slice(MAP_JSON).unwrap();
+    document["local_chart_sha256"] = serde_json::json!(theia_network::terrain::sha256(MAP_PNG));
+    std::fs::write(temp.join("overview.json"), document.to_string()).unwrap();
+    std::fs::write(temp.join("local.png"), MAP_PNG).unwrap();
+    assert!(local_map(&temp).unwrap().2.is_some());
+    std::fs::write(temp.join("local.png"), &MAP_PNG[1..]).unwrap();
+    assert!(local_map(&temp).is_err());
+    std::fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn maximum_landmarks_scroll_only_the_list_and_leave_details_visible() {
+    let mut data: Data = serde_json::from_slice(MAP_JSON).unwrap();
+    let mut camp = data.landmarks[0].clone();
+    camp.major = false;
+    data.landmarks.resize(MAX_LANDMARKS, camp.clone());
+    assert!(data.valid());
+    data.landmarks.push(camp);
+    assert!(!data.valid());
+    data.landmarks.pop();
+
+    let mut app = App::new();
+    app.init_resource::<Ui>()
+        .insert_resource(data)
+        .add_observer(activate)
+        .add_message::<MouseWheel>()
+        .add_systems(Update, scroll_sidebar);
+    let window = app
+        .world_mut()
+        .spawn(Window {
+            focused: true,
+            ..default()
+        })
+        .id();
+    let scroll = |app: &mut App, unit, y| {
+        app.world_mut().write_message(MouseWheel {
+            unit,
+            x: 0.,
+            y,
+            window,
+            phase: bevy::input::touch::TouchPhase::Moved,
+        });
+        app.update();
+    };
+    let geometry = ComputedNode {
+        size: Vec2::new(440., 320.),
+        content_size: Vec2::new(440., 2640.),
+        inverse_scale_factor: 0.5,
+        ..default()
+    };
+    let list = app
+        .world_mut()
+        .spawn((LandmarkList, geometry, ScrollPosition::default()))
+        .id();
+    let frame = app
+        .world_mut()
+        .spawn((Sidebar, geometry, ScrollPosition::default()))
+        .id();
+    let last = app
+        .world_mut()
+        .spawn(Control::Landmark(MAX_LANDMARKS - 1))
+        .id();
+    let y = |app: &App, entity| app.world().get::<ScrollPosition>(entity).unwrap().y;
+    scroll(&mut app, MouseScrollUnit::Line, -50.);
+    assert_eq!(y(&app, list), 0.);
+    app.world_mut().resource_mut::<Ui>().open = true;
+    scroll(&mut app, MouseScrollUnit::Line, -50.);
+    assert_eq!(y(&app, list), 1160.);
+    assert_eq!(y(&app, frame), 0.);
+    app.world_mut().trigger(Activate { entity: last });
+    assert_eq!(app.world().resource::<Ui>().selected, MAX_LANDMARKS - 1);
+    scroll(&mut app, MouseScrollUnit::Pixel, 1500.);
+    assert_eq!(y(&app, list), 0.);
+    assert_eq!(app.world().resource::<Ui>().selected, MAX_LANDMARKS - 1);
 }

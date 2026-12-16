@@ -28,6 +28,14 @@ with `cargo build --release -p theia-client --example sidekick_lab`.
   named pack character rather than a shared base species preset.
 - Choose a Part Slot, then a part. Change scope enables cross-pack browsing;
   mixed species and outfits may require fitting. Remove hides that slot.
+- With an attachment on the head, the editor shows hair only if that exact
+  combination appears in a source preset. Otherwise it marks hair as covered
+  and restores the saved style when the attachment is removed. An independently
+  fitted pairing, such as the crown demo below, uses its own prepared asset.
+  The Linux X11/Vulkan check on llvmpipe loaded a long hairstyle with the
+  Knight's full helmet, confirmed that the hair mesh was omitted, and then
+  restored the same hairstyle after removing the helmet. Evidence is in
+  `build/sidekick-lab/hair-coverage-native/`.
 - The colour controls browse properties used by the selected part. Palette
   properties can be shared by several body parts. For example, changing Skin 01
   can recolour the torso while the nose and ears use separate properties.
@@ -45,6 +53,67 @@ with `cargo build --release -p theia-client --example sidekick_lab`.
 The current layout is designed for a 1600x1000 client area. Run with
 `--assets DIR`, `--save FILE` and `--evidence DIR` to use separate local test data.
 All prepared payloads, look files and screenshots stay under ignored `build/`.
+
+## POLYGON modular outfits on Sidekick rigs
+
+The P2-08/P2-09 conversion adds all 720 meshes from the local POLYGON modular
+catalogue to each of the human, elf, dwarf and Dominion halfling lab bundles.
+Human and elf also have a mixed preset with a native Sidekick head and a
+converted outfit. The dwarf uses the existing short, broad rig. The 1.25 m
+halfling starts at Muscle 0 and Skinny / Heavy −1 and uses the prepared short
+sword preview. The catalogue keeps both masculine and feminine POLYGON outfits
+selectable.
+
+The converter maps joints and attachment sockets, fits the main body seams and
+transfers Sidekick's four body shapes to the parts. Legs include their boots.
+POLYGON brow and ear pairs occupy one slot each. When a selected part already
+contains another part, the viewer hides the covered slot and retains the saved
+selection. Converted parts use the POLYGON texture. When the prepared source
+includes its colour masks, the lab exposes seven clothing channels plus hair
+and skin. The skin control retains the two source shadow tones.
+
+Build from the owned modular GLB and prepared Sidekick assets. The dwarf and
+halfling rig files come from the species-specific animation preparation below.
+
+```sh
+root=build/sidekick-lab
+profile=human
+rig_dir="$root/weapon-preview"
+build/blender-tools/bin/python tools/convert_polygon_sidekick.py \
+  --polygon build/polygon-animations-20261130/modular/character-variants.glb \
+  --sidekick-assets "$root/art" \
+  --human-rig "$root/art/fantasy-knight-combat.glb" \
+  --target-rig "$rig_dir/fantasy-knight-combat.glb" \
+  --profile "$profile" --output "$root/polygon-$profile-v4"
+build/blender-tools/bin/python tools/verify_sidekick_lab.py \
+  "$root/polygon-$profile-v4" --report "$root/polygon-$profile-v4/verification.json"
+python3 tools/run_sidekick_lab.py --assets "$root/polygon-$profile-v4" \
+  --save "$root/polygon-$profile-v4/look.json" \
+  --evidence "$root/polygon-$profile-v4/native"
+```
+
+The local builds use `weapon-preview` for human and elf,
+`dwarf-all-animations` for dwarf, and `dominion-halfling-shortsword` for
+halfling. **Knight demo / editor** previews the equipped parts on the profile's
+rig using the linked animation library. The local libraries expose 318 body
+clips each for human and elf and 1,328 each for dwarf and halfling.
+
+All four bundles passed verification of mesh hashes, finite morph data,
+normalized weights and inverse bind matrices. Linux X11 qualification used
+an isolated Xvfb display and Mesa llvmpipe Vulkan. The sample outfits loaded in
+the lab, played idle, walk, run, sword and bow, and rendered at max Muscle and
+Heavy. The human sample saved and reloaded a POLYGON skin dye. A mixed human
+kit preview retained all 34 selections while hiding hair and redundant boots.
+Removing the head covering restored the selected hair. The CPU pose check
+sampled 12 animation frames at three body settings per mesh, for 103,680
+evaluations across the four bundles. Each bundle has a `verification.json`,
+`pose-sweep.json` and `native-qualified/` captures. The extra human checks are
+in `native-final-mixed/` and `native-final-v4/`.
+
+These checks cover the lab and representative outfits. Individual mixed
+outfits and extreme body settings can still need fitting. Cape weights
+follow the back socket as a group. The POLYGON faces have the four body shapes
+and use their source static expression.
 
 ## Fantasy Knight sword demo
 
@@ -112,6 +181,270 @@ the corresponding weapon clips. The browser shows the attacks that play
 the ReturnToIdle clips. Sword combo plays the linked light attacks.
 The expanded package for this workstation is in
 `build/sidekick-lab/weapon-preview`.
+
+## Preview the Sidekick dwarf
+
+The dwarf prototype keeps the Sidekick human rig hierarchy and skin weights.
+It shortens the limbs and broadens the silhouette in the rest pose, reshaping
+the preview outfit and its blend shapes with the same proportion map. The
+animation bake adjusts joint offsets to the new body, keeps the sword socket
+relative to the wrist, and adjusts the pelvis so the lowest foot joint follows
+the source animation's height at the new scale.
+
+Prepare a separate package for the P2-08/P2-09 silhouette and animation review.
+Use the same Sidekick source cache and animation archives as the Knight demo.
+
+```sh
+build/blender-tools/bin/python tools/prepare_sidekick_combat.py \
+  --assets build/sidekick-lab/art --source-cache "$SIDEKICK_SOURCE_CACHE" \
+  --locomotion "$SIDEKICK_LOCOMOTION_ZIP" --sword "$SIDEKICK_SWORD_ZIP" \
+  --dwarf-preview --preview-output build/sidekick-lab/dwarf-review
+
+target/release/examples/sidekick_lab --combat \
+  --assets build/sidekick-lab/dwarf-review \
+  --evidence build/sidekick-lab/dwarf-review/native
+```
+
+Use **Idle**, **Walk**, **Run**, and **Sword combo** to review the proportions.
+The animated dwarf uses one prepared outfit. The general catalogue, equipment
+mixing, and in-game character creation still need a dwarf integration pass.
+
+Use `--halfling-preview` in place of `--dwarf-preview` and give the output a
+separate directory to build the Dominion Halfling. Its animated preset uses
+the shorter 1.25 m silhouette, Muscle 0, and Skinny/Heavy −1. The normal dwarf
+keeps its own proportions and animation library.
+
+Use `--orc-preview` for the separate Orc preset. It uses the Goblin face,
+ears and teeth, a widened Sidekick body, and the Fantasy Knights 03 plate outfit.
+The helmet and cape are left off so the face and arm fit are visible. The orc's
+rest-pose proportions are applied to the body, outfit, and shape keys together.
+The default silhouette targets about 2.02 m from sole to skull.
+Skinny/Heavy defaults to 0 on the scaled base. The Muscle slider defaults to
+0.5, which applies 0.8 of the authored muscle shape. Each 0.1 step changes
+the muscle weight by 0.16, with a weight of 1.6 at the top of the slider.
+Above 0.5, a second shape adds thigh and calf volume. The legwear, knee
+guards and boot tops follow the same shape, and hip accessories move with
+their mounts. Each elbow guard follows the Muscle shape of its adjacent
+upper arm and forearm across the slider range. The sleeve ends extend inside
+the bracers and their skin weights taper into the forearm across the hinge.
+Above 0.5, the elbow region also widens across the arm and guard, with the
+change tapering toward the shoulder and wrist. The wrist fit tapers the
+bracer into the glove cuff and maintains overlap as muscle increases.
+The preview movement uses Base Locomotion. Use the Base Locomotion source
+archive with the pack rebaker to browse the full movement set.
+The P2-09 replacement outfit has 20 new gear pieces. Both elbows were checked
+at Muscle 0.8 and Skinny/Heavy −0.1, and the outfit was previewed in Idle,
+Walk and Combo A at max Muscle and Heavy on Mesa llvmpipe Vulkan.
+Captures are in `build/sidekick-lab/orc-knight-plate/fit-review/`.
+
+### Browse the species animation packs
+
+P2-09/P3-14 adds a lab library for the six owned Synty animation source packs.
+Rebake the Sidekick character takes with
+`tools/rebake_sidekick_dwarf_animations.py --human-assets <stock-lab-dir>
+--dwarf-assets <dwarf-lab-dir> --archive <source-zip> --output <pack-dir>`.
+The output preserves the authored take names, frame timing, and root motion.
+The manifest identifies additive sources. Bow weapon tracks retain their
+own weapon rigs and accompany the dwarf's rebaked bow poses.
+
+Merge the pack directories with `--merge <pack-dir> ... --dwarf-assets
+<dwarf-lab-dir> --bow-assets <prepared-bow-dir> --output <new-library-dir>`.
+Open that library with `sidekick_lab --combat --assets <new-library-dir>`.
+Select **All clips** to browse the complete set or use the sword and bow
+buttons for the corresponding combat subsets. The pack manifests and merged
+manifest record exact sources, frame counts, and GLB hashes.
+
+The plate-armoured orc and 1.25 m Dominion Halfling each have the complete
+six-pack library. Each bundle has 1,318 source body clips plus ten demo clips,
+and 309 bow weapon tracks. The Orc still starts with Base Locomotion. Goblin
+Locomotion is available from **All clips**. The Halfling bundle uses the short
+sword on the existing right-hand socket.
+
+- Orc with plate armour and full library.
+  `build/sidekick-lab/orc-knight-plate-all-animations`
+- Dominion Halfling with short sword and full library.
+  `build/sidekick-lab/dominion-halfling-arm-fit`
+
+The Halfling proportions can be applied to a prepared Halfling GLB with
+`tools/fit_sidekick_halfling_arms.py <source.glb> <destination.glb>`.
+It updates the arm and lower-body meshes, bind transforms and translation
+tracks across all 1,328 character clips. Clip timing and the short-sword
+grip offsets are preserved. The default Idle also angles the upper arms
+inward for a closer fit at the torso, and hip attachments follow the
+narrower hips.
+
+The separate Orc face preview lengthens the chin and widens the corners of the
+jaw. The same deformation updates the mouth, teeth and facial shape targets.
+The animation definitions, keyframe bytes, skeleton and skin bindings remain
+identical to the complete plate-armoured Orc library. Build the fitted preview
+with `tools/fit_sidekick_orc_face.py --assets <orc-library-dir> --output
+<new-preview-dir>`. The local preview is in
+`build/sidekick-lab/orc-long-jaw-all-animations`.
+
+## Preview a fitted POLYGON crown
+
+The `Chr_HeadCoverings_Base_Hair_04` crown is a P2-08/P2-09 fitting trial on
+`FantasyKnights_01`. Its source vertices are weighted entirely to the POLYGON
+head. The converter uses the two rest-pose heads to align the crown, reduces
+width by 13% and depth by 2%, and raises the anchor 5 mm above the Sidekick
+skull crown. It places the result in the Sidekick head joint's local space.
+The Knight keeps its 91 joints and all ten demo animations. The crown replaces
+the stock helmet and keeps its original UVs and embedded POLYGON palette.
+
+Build a separate lab package from the locally prepared assets:
+
+```sh
+build/blender-tools/bin/python tools/fit_polygon_headwear.py \
+  --polygon build/polygon-animations-20261130/modular/character-variants.glb \
+  --knight-assets build/sidekick-lab/art \
+  --output build/sidekick-lab/polygon-headwear-review
+
+target/release/examples/sidekick_lab --combat \
+  --assets build/sidekick-lab/polygon-headwear-review \
+  --evidence build/sidekick-lab/polygon-headwear-review/native
+```
+
+Select **Face / full** for a close-up and right-drag to check the profile.
+Use **Walk** and **Sword combo** to inspect the attachment in motion. The
+generated package includes source hashes and fitting parameters. This fit is
+specific to the stock Knight's head and body settings. Hair, other species or
+head shapes, and pieces that cross animated joints need separate fitting checks.
+The experiment lives in the lab and has no equipment or character-creation entry.
+
+On 1 December 2026, the fitted Knight opened on the Radeon RX 7900 XTX and
+the creator approved the look. A separate Linux X11/Vulkan run on llvmpipe
+captured the stock helmet, fitted front and three-quarter views, walking and a
+paused Combo A swing. See `build/sidekick-lab/polygon-headwear-check/` for the
+captures and animation state. These are visual spot checks on one preset.
+
+Add `--with-hair` and choose a new output directory to preview the crown with
+POLYGON's short `Chr_Hair_03` style. Its 346 vertices use the same head joint
+and source palette as the crown. After the initial fit, the hair behind the
+crown band is tapered inward by up to 20%. The visible hair below the band
+keeps its fitted shape around the ears and nape. Front, angled and rear views
+and animation samples are in `build/sidekick-lab/polygon-crown-hair-final/`.
+
+## Preview a fitted POLYGON torso
+
+This P2-08/P2-09 trial replaces the stock Knight chest with the owned
+`Chr_Torso_Male_04` armoured torso. It aligns the rest mesh using Sidekick's
+pelvis, shoulder and neck landmarks and maps nine weighted POLYGON joints
+to the corresponding Sidekick joints. The torso keeps its mesh topology,
+original weight values, UVs and palette. It uses the Knight's existing skin
+and ten demo clips. Its fitted bind pose matches within 0.001 mm.
+
+The converter also transfers the Knight chest's feminine, muscular, skinny
+and heavy shapes. It projects each fitted vertex onto the nearest triangle on
+the stock chest and interpolates that triangle's authored displacement. It
+recalculates the converted surface's normal changes for lighting. The Lab's
+existing body sliders drive these shapes before skeletal animation. The
+projection distances and maximum displacement for each shape are recorded in
+`torso-fit.json`.
+
+```sh
+build/blender-tools/bin/python tools/fit_polygon_torso.py \
+  --polygon build/polygon-animations-20261130/modular/character-variants.glb \
+  --knight-assets build/sidekick-lab/art \
+  --output build/sidekick-lab/polygon-torso-review
+
+target/release/examples/sidekick_lab --combat \
+  --assets build/sidekick-lab/polygon-torso-review \
+  --evidence build/sidekick-lab/polygon-torso-review/native
+```
+
+This transfer is specific to this POLYGON torso and the Knight's adjacent
+arm and waist pieces. Each new wearer or armour combination needs its own
+seam and deformation checks.
+
+Linux X11/Vulkan spot checks on llvmpipe verified the torso's actual morph
+weights at each slider extreme and during a combined shape in idle, walk,
+and a paused Combo A swing. The Radeon RX 7900 XTX desktop preview loaded
+the same four shapes. See `build/sidekick-lab/polygon-torso-morph-final/`
+for captures and weight traces. The heavy shape visibly flares at the waist.
+
+The waist fit now tapers the Heavy blend below 1.19 m in the rest mesh and
+lifts the front of the hem by up to 28 mm to uncover the belt. At full Heavy,
+the lower hem measures 594 mm across, down from 660 mm. The upper Heavy
+positions, the other three morphs and the neutral geometry are unchanged.
+The X11/Vulkan checks repeated front and side Heavy views, walking and a
+paused Combo A swing with combined sliders. Compare the captures in
+`build/sidekick-lab/polygon-torso-waist-check-v1/`.
+
+The stock Knight's separate front and side hip plates, back shield and
+shoulder guards use the same four body sliders. The front plate tracks its
+original mount against the torso belt, and the side plates track their mounts
+against the top of the pants. Each plate moves with its local surface in all
+three axes, preserving the neutral mount offset without chasing the widest
+part of the thighs. The shoulder fit samples the torso and upper arms. The
+shield translates and tilts to follow the change in depth from chest to hips.
+All six keep their original neutral positions and skin weights. The Knight
+preset has no separate rear hip plate. `torso-fit.json` records the three hip
+mount translations and the shoulder and shield clearance measurements in the
+bind pose.
+Native Linux X11/Vulkan captures cover full Heavy from four sides, a full Muscle
+shoulder view, Skinny, and a combined blend in Walk and Combo A. See
+`build/sidekick-lab/polygon-torso-attachments-check-v3/`.
+The hip mount revision was checked separately at full Muscle with Heavy at
+zero, full Heavy with Muscle at zero, and both sliders at maximum during Walk
+and Combo A. See `build/sidekick-lab/polygon-torso-hip-mount-check-v1/`.
+
+The top of the pants also tapers toward the torso at full Heavy. The taper
+fades through the upper hip band, and the side plates follow the corrected
+pants surface at their original mounts. Across 90 matched side-seam samples,
+the median outward step fell from 9.5 mm to zero. The largest sampled step
+fell from 91.6 mm to 59.3 mm. Native front and side captures at full Heavy and
+combined Walk and Combo A captures are in
+`build/sidekick-lab/polygon-torso-waist-join-check-v2/`.
+
+The lower torso now follows the belt's downward slope at full Heavy. Its
+added drop from flank to front matches the pants at 48.7 mm, compared with
+32.1 mm before. This change adjusts only the vertical Heavy displacement
+below the chest. The front plate follows its revised mount. The radial
+taper remains, and the maximum outward step across the same 90 side samples
+fell to 46.3 mm. See `build/sidekick-lab/polygon-torso-belt-pitch-check-v1/`
+for the full Heavy views and combined Walk and Combo A captures.
+
+At full Heavy the side panels tuck up to 12 mm in the lower torso and 8 mm
+in the upper pants, under the hip plates. This preserves the plate offsets
+and the belt's drop. An offline posed mesh comparison found zero pants-to-side
+plate intersecting triangle pairs at bind pose, down from 36. Torso-to-side
+plate pairs dropped from 1,913 to 1,318 across bind pose and nine Idle, Walk,
+and Combo A samples. The clipped regions in moving poses still need a visual
+check. See `build/sidekick-lab/polygon-torso-hip-clearance-v2/offline-clearance.txt`.
+
+At full Skinny the lower torso and upper pants also tuck underneath the side
+plates. In the bind pose, torso-to-plate intersection pairs fell from 150 to
+101, and pants-to-plate pairs fell from 144 to 29. At full Muscle and full
+Heavy, each shoulder guard follows its mount on the converted torso. Against
+the torso and upper arms, the median change in seating clearance relative to
+neutral fell from 30–45 mm to 4–5 mm. Some intentional overlap around the mounts
+remains. The shape projection method is reusable, but its waist clearances are
+fit to this mesh and its neighbouring pieces. The separate slider extremes
+and Heavy movement samples are in
+`build/sidekick-lab/polygon-torso-skinny-shoulder-check-v2/`.
+
+At full Heavy the shoulder guards now reshape their outer sleeve rims with the
+upper arms while keeping the existing shoulder mount travel. The Muscle shape
+keeps the earlier mount fit. Both stock elbow guards in the original Fantasy
+Knights v1.0.7 FBXs have no shape keys. The upper-arm and forearm FBXs carry
+all four. The conversion derives corresponding elbow shapes from the two
+adjacent meshes and allows a small amount of room behind the elbow for Muscle
+and Heavy. At bind pose the paired median rear clearance changed from about
+−79 mm to +21 mm with Muscle and Heavy maxed, and from −35 mm to +16 mm with
+Muscle and Skinny maxed. Negative clearance means the sampled guard sits
+inside the sleeve. See the X11/Vulkan captures in
+`build/sidekick-lab/polygon-torso-elbows-check-v1/` and sampled pose clearance
+in `build/sidekick-lab/polygon-torso-elbows-v1/clearance-check.txt`.
+
+The front and rear shoulder edges have additional room at full Heavy. A
+fifth guard shape applies only when Muscle and Heavy are both above zero,
+weighted by their product. This keeps the Muscle-only fit and adds clearance
+to the rims when the arm shapes combine. With both sliders maxed, the sampled
+bind-pose sleeve intersections fell from 570 to 384 pairs across both guards.
+The neutral shape and shoulder mounts stay in place. Check the front, side,
+rear and moving poses in `build/sidekick-lab/polygon-torso-shoulder-edges-framing-v1/`.
+These clearances are tuned to the stock Knight lion-head guards. Other guards
+need a separate fit against the torso and upper-arm meshes.
 
 ## Test the Knight in Theia
 

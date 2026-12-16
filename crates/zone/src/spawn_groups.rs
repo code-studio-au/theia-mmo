@@ -4,9 +4,11 @@ use super::{Result, Zone, label, require};
 use serde::{Deserialize, Serialize};
 use theia_core::{content::ContentId, spawn_volume::PolygonVolume};
 
-pub const MAX_GROUPS: usize = 16;
+/// An authored region set can contain many small packs. The runtime still
+/// validates each group, aggregate count, and its separate snapshot budget.
+pub const MAX_GROUPS: usize = 12_288;
 pub const MAX_ALIVE_PER_GROUP: u16 = 64;
-pub const MAX_REQUESTED_ALIVE: usize = 256;
+pub const MAX_REQUESTED_ALIVE: usize = 12_288;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -512,7 +514,7 @@ mod tests {
             .is_err()
         );
         let mut excessive = before.clone();
-        excessive.spawn_groups = (1..=5)
+        excessive.spawn_groups = (1..=(MAX_REQUESTED_ALIVE as u64 / 64) + 1)
             .map(|id| {
                 let mut g = original.clone();
                 g.id = id;

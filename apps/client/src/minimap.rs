@@ -207,7 +207,7 @@ fn setup(
                         ImageNode::new(arrow),
                         Pickable::IGNORE,
                     ));
-                    for index in 0..theia_core::dialogue::catalog::MAX_CONTACTS {
+                    for index in 0..theia_network::dialogue_wire::MAX_VISIBLE_CONTACTS {
                         map.spawn((
                             Guide(index),
                             label("G", 18.),
@@ -420,6 +420,7 @@ fn raster(world: &mut World, view: View, cache: &authored::Cache) -> (Vec<u8>, u
         })
         .collect();
     let authored = world.get_resource::<crate::authored_scene::Scene>();
+    let detail = world.contains_resource::<crate::zone_map::LocalChart>();
     let mut data = vec![0; PIXELS * PIXELS * 4];
     let mut known = 0;
     for z in 0..PIXELS {
@@ -432,22 +433,30 @@ fn raster(world: &mut World, view: View, cache: &authored::Cache) -> (Vec<u8>, u
                     tiles.get(&id)?.height(p)
                 }
             });
-            let color = match height {
-                Some(h) => {
-                    known += 1;
-                    let tint = ((h + 40.) / 80.).clamp(0., 1.);
-                    let contour = if h.rem_euclid(4.) < 0.35 { 0.8 } else { 1. };
-                    [
-                        ((42. + tint * 72.) * contour) as u8,
-                        ((73. + tint * 68.) * contour) as u8,
-                        ((48. + tint * 45.) * contour) as u8,
-                        255,
-                    ]
+            let street = detail
+                .then(|| crate::zone_map::cartography_pixel(world, view.pixel(x, z)?))
+                .flatten();
+            let color = if let Some(ink) = street {
+                known += usize::from(height.is_some());
+                ink
+            } else {
+                match height {
+                    Some(h) => {
+                        known += 1;
+                        let tint = ((h + 40.) / 80.).clamp(0., 1.);
+                        let contour = if h.rem_euclid(4.) < 0.35 { 0.8 } else { 1. };
+                        [
+                            ((42. + tint * 72.) * contour) as u8,
+                            ((73. + tint * 68.) * contour) as u8,
+                            ((48. + tint * 45.) * contour) as u8,
+                            255,
+                        ]
+                    }
+                    None => view
+                        .pixel(x, z)
+                        .and_then(|p| crate::zone_map::cartography_pixel(world, p))
+                        .unwrap_or([15, 20, 26, 255]),
                 }
-                None => view
-                    .pixel(x, z)
-                    .and_then(|p| crate::zone_map::cartography_pixel(world, p))
-                    .unwrap_or([15, 20, 26, 255]),
             };
             data[(z * PIXELS + x) * 4..(z * PIXELS + x) * 4 + 4].copy_from_slice(&color);
         }

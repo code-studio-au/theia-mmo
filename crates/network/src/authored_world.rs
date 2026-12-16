@@ -13,7 +13,12 @@ use std::{path::Path, sync::Arc};
 use theia_core::coordinates::{ChunkId, GlobalPosition, LocalFrame};
 
 pub const ANCHOR_FILE: &str = "authored.world.json";
-pub const MAX_ANCHOR_BYTES: usize = 16 * 1024;
+/// Compact modular appearance settings and positions for an entire region.
+/// Schemas 1 and 2 retain their separate 4 KiB limit.
+pub const MAX_ANCHOR_BYTES: usize = 96 * 1024;
+/// Static world geometry, shared biome atlases and the regional instance
+/// table. Both the editor's final GLB assembly and the authority use this cap.
+pub const MAX_AUTHORED_GLB_BYTES: usize = 104 * 1024 * 1024;
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Anchor {
@@ -152,7 +157,8 @@ impl Store {
                 );
             }
         }
-        let visual = content::read_bounded(&path(&root, "terrain.glb")?, 64 * 1024 * 1024)?;
+        let visual =
+            content::read_bounded(&path(&root, "terrain.glb")?, MAX_AUTHORED_GLB_BYTES as u64)?;
         if sha256(&visual) != terrain.visual_sha256 {
             return Err("Authored visual changed after collision admission".into());
         }
@@ -375,7 +381,12 @@ impl Store {
                     collider.center = centre;
                     Some(collider)
                 }));
-                patch.scene = StaticScene::new(colliders);
+                self.terrain
+                    .trunks
+                    .append(Vec3::from_array(offset), &mut colliders);
+                if colliders.len() > patch.scene.colliders.len() {
+                    patch.scene = StaticScene::new(colliders);
+                }
             }
             return Ok(patch);
         }
@@ -469,8 +480,7 @@ mod tests {
         }
         (Folder(root), anchor)
     }
-    #[test]
-    fn imported_village_uses_one_streamed_ground_and_retains_objects_across_tiles() {
+    fn imported_fixture() -> (Folder, Anchor) {
         let (folder, mut anchor) = spawn_fixture([8192., 0., 8192.], true, false);
         let root = folder.0.join("heightfield");
         std::fs::create_dir(&root).unwrap();
@@ -494,6 +504,51 @@ mod tests {
             directory: "heightfield".into(),
             identity: saved.identity(),
         });
+        (folder, anchor)
+    }
+    #[test]
+    fn regional_trunks_are_digest_bound_and_only_block_nearby_imported_patches() {
+        let (folder, mut anchor) = imported_fixture();
+        let root = &folder.0;
+        let read = |path| -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(root.join(path)).unwrap()).unwrap()
+        };
+        let mut profile = read("terrain.json");
+        let mut manifest = read(content::MANIFEST_FILE);
+        profile["regional"] = json!(true);
+        profile["bounds"] = json!([[-32, -32], [2560, 200]]);
+        profile["trunks"] = json!([[1280, -1, 24, 0.4, 6], [1281, -1, 25, 0.2, 4]]);
+        let collision = serde_json::to_vec(&profile).unwrap();
+        std::fs::write(root.join("terrain.json"), &collision).unwrap();
+        manifest["collision_sha256"] = json!(sha256(&collision));
+        manifest["collision_bytes"] = json!(collision.len());
+        let manifest = serde_json::to_vec(&manifest).unwrap();
+        std::fs::write(root.join(content::MANIFEST_FILE), &manifest).unwrap();
+        anchor.world_identity = content::Manifest::decode(&manifest).unwrap().identity();
+        std::fs::write(root.join(ANCHOR_FILE), serde_json::to_vec(&anchor).unwrap()).unwrap();
+        let store = Store::open(root).unwrap();
+        let spawn = store.patch(ChunkId { x: 64, z: 64 }).unwrap();
+        assert_eq!(spawn.scene.colliders.len(), spawn.ids.len() + 2);
+        for x in [73, 74] {
+            let patch = store.patch(ChunkId { x, z: 64 }).unwrap();
+            assert_eq!(patch.scene.colliders.len(), patch.ids.len() + 1);
+            let point = |z| GlobalPosition::new([9472., 0.05, 8192. + z]).unwrap();
+            assert!(patch.try_spawn_near(point(24.)).is_none());
+            assert!(patch.try_spawn_near(point(28.)).is_some());
+        }
+        profile["trunks"][0][3] = json!(0.8);
+        std::fs::write(
+            root.join("terrain.json"),
+            serde_json::to_vec(&profile).unwrap(),
+        )
+        .unwrap();
+        assert!(Store::open(root).is_err());
+    }
+    #[test]
+    fn imported_village_uses_one_streamed_ground_and_retains_objects_across_tiles() {
+        let (folder, mut anchor) = imported_fixture();
+        let root = folder.0.join("heightfield");
+        let saved = crate::saved_terrain::Store::open(&root).unwrap();
         let publish = |a: &Anchor| {
             std::fs::write(folder.0.join(ANCHOR_FILE), serde_json::to_vec(a).unwrap()).unwrap()
         };
@@ -585,6 +640,40 @@ mod tests {
         }
         assert_eq!(store.identity(), identity);
         assert_eq!(store.spawn(0).unwrap(), spawn);
+    }
+    #[test]
+    fn regional_contact_anchor_supports_modular_residents_within_both_budgets() {
+        let (folder, mut anchor) = fixture();
+        anchor.schema = 3;
+        let settings = theia_core::npc::Settings {
+            appearance: Some(theia_core::npc::looks()[0].appearance),
+            assist: None,
+        };
+        anchor.contacts = (0..theia_core::dialogue::catalog::MAX_CONTACTS)
+            .map(|i| Contact {
+                npc: format!("theia.covenant.road-resident-{i}"),
+                feet: [7982. + (i % 18) as f64, 0.03, 7982. + (i / 18) as f64],
+                settings: Some(settings),
+                yaw_degrees: Some(242.38),
+                escort_destination: None,
+            })
+            .collect();
+        let file = folder.0.join(ANCHOR_FILE);
+        let mut bytes = serde_json::to_vec(&anchor).unwrap();
+        std::fs::write(&file, &bytes).unwrap();
+        let loaded = Store::open(&folder.0).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&loaded.contacts).unwrap(),
+            serde_json::to_vec(&anchor.contacts).unwrap()
+        );
+        bytes.resize(MAX_ANCHOR_BYTES + 1, b' ');
+        std::fs::write(&file, bytes).unwrap();
+        assert!(Store::open(&folder.0).is_err());
+        let mut extra = anchor.contacts[0].clone();
+        extra.npc = "theia.covenant.extra".into();
+        anchor.contacts.push(extra);
+        std::fs::write(file, serde_json::to_vec(&anchor).unwrap()).unwrap();
+        assert!(Store::open(&folder.0).is_err());
     }
     #[test]
     fn contact_collection_requires_bijection_and_supported_distinct_versioned_placements() {
@@ -896,6 +985,92 @@ mod tests {
         );
     }
 
+    #[test]
+    fn authored_developer_reset_uses_the_saved_floor_and_clears_falling() {
+        use crate::{
+            commands::Command,
+            prediction_wire::Commands,
+            simulation::World,
+            wire::{ChunkReady, Intent, VERSION},
+        };
+        let (folder, _) = spawn_fixture([8192., 0., 8192.], true, false);
+        let source = procedural::Source::Authored(Arc::new(Store::open(&folder.0).unwrap()));
+        let mut world = World::with_terrain_source([8192., 8192.], 1., source).unwrap();
+        world.enable_prediction().unwrap();
+        world.enable_classic().unwrap();
+        let spawn = world.development_player_spawn(1).unwrap();
+        let mut checkpoint = world.development_player_spawn(2).unwrap().metres();
+        checkpoint[1] += 1.;
+        let checkpoint = GlobalPosition::new(checkpoint).unwrap();
+        let mut ordinary = World::with_terrain_source(
+            [8192., 8192.],
+            1.,
+            world.procedural().unwrap().source.clone(),
+        )
+        .unwrap();
+        ordinary.enable_prediction().unwrap();
+        ordinary.enable_classic().unwrap();
+        ordinary.join_restored(checkpoint).unwrap();
+        assert!(!ordinary.reset_development_position());
+
+        world.enable_development_speed().unwrap();
+        assert!(world.set_development_speed(4));
+        let id = world.join_restored(checkpoint).unwrap();
+        let epoch = world.epoch();
+        let ready = ChunkReady {
+            version: VERSION,
+            epoch,
+            sequence: 1,
+            chunks: world
+                .procedural()
+                .unwrap()
+                .patch(spawn)
+                .unwrap()
+                .ids
+                .iter()
+                .map(|c| [c.x, c.z])
+                .collect(),
+        };
+        assert!(world.client_ready(id, &ready));
+        world.step();
+        let before = world.correction(id).unwrap().state;
+        assert!(before.pose.motion.vertical_speed < 0.);
+        let input = |stream_epoch| Commands {
+            epoch,
+            stream_epoch,
+            ready_sequence: 1,
+            commands: vec![Command {
+                tick: before.input.tick + 1,
+                sequence: 1,
+                intent: Intent {
+                    axes: [0, -1000],
+                    facing: before.pose.facing,
+                    ..Intent::default()
+                },
+            }],
+        };
+        assert_eq!(world.command(id, &input(before.input.stream_epoch)), 1);
+        assert!(world.reset_development_position());
+        let reset = world.correction(id).unwrap();
+        assert_eq!(reset.speed, 4);
+        assert_eq!(reset.state.pose.motion.vertical_speed, 0.);
+        assert_eq!(
+            reset.state.input.stream_epoch,
+            before.input.stream_epoch + 1
+        );
+        assert_eq!(world.global_position(id), Some(spawn));
+        assert_eq!(world.command(id, &input(before.input.stream_epoch)), 0);
+        assert_eq!(world.command(id, &input(reset.state.input.stream_epoch)), 1);
+        world.poll_terrain();
+        world.step();
+        // The client will not resend an unchanged chunk set after a short reset.
+        let end = world.global_position(id).unwrap().metres();
+        assert!((end[2] - spawn.metres()[2]).abs() > 0.05);
+        assert!((end[1] - spawn.metres()[1]).abs() < 0.05);
+        assert_eq!(world.movement_recoveries(), 0);
+        world.join().unwrap();
+        assert!(!world.reset_development_position());
+    }
     #[test]
     fn authored_spawn_keeps_ground_and_roof_layers_for_all_player_slots() {
         let (folder, _) = spawn_fixture([8192., 0., 8192.], true, false);

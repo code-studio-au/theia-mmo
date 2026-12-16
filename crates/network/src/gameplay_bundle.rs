@@ -313,18 +313,26 @@ fn check(
     {
         return Err("Per-life loot requires schema 17 with a per-life recipe".into());
     }
+    // The two Covenant kill categories share the pursuit/attack template.
+    // Actual actor bindings are required when the World installs this bundle.
+    let declared = |id: &ContentId| {
+        id == creature.id()
+            || (journal
+                && creature.aggro().is_some()
+                && matches!(
+                    id.as_str(),
+                    crate::targeting::ORDINARY_ID | crate::targeting::BOSS_ID
+                ))
+    };
     if rewards
         .definitions()
-        .any(|r| r.ground().is_none() && r.creature() != creature.id())
+        .any(|r| r.ground().is_none() && !declared(r.creature()))
     {
         return Err("Reward references an undeclared creature".into());
     }
     let progression = progression::Profile::from_json(&bytes["progression"])
         .map_err(|_| "Invalid progression profile")?;
-    if progression
-        .kill_rewards()
-        .any(|(id, _)| id != creature.id())
-    {
+    if progression.kill_rewards().any(|(id, _)| !declared(id)) {
         return Err("Progression references an undeclared creature".into());
     }
     if !journal && guide.catalog().is_some() {
@@ -348,7 +356,7 @@ fn check(
             .transpose()?;
         if let Some(areas) = &areas {
             areas.validate_quests(&catalog)?;
-            let aliases = |id: &ContentId| guide.defines(id) || id == creature.id();
+            let aliases = |id: &ContentId| guide.defines(id) || declared(id);
             if aliases(areas.id()) || areas.areas().any(|a| aliases(a.id())) {
                 return Err("Area definitions alias declared World content".into());
             }
@@ -377,7 +385,7 @@ fn check(
             if let Some(areas) = &areas {
                 documents.validate_areas(areas)?;
             }
-            let aliases = |id: &ContentId| guide.defines(id) || id == creature.id();
+            let aliases = |id: &ContentId| guide.defines(id) || declared(id);
             if aliases(documents.id()) || documents.documents().any(|d| aliases(d.id())) {
                 return Err("Document definitions alias declared World content".into());
             }
@@ -385,7 +393,7 @@ fn check(
         if let Some(raw) = bytes.get("quest_item_rewards") {
             let fixed = quests::item_rewards::Catalog::from_json(raw, &catalog, &items)?;
             fixed.validate_context(areas.as_ref(), documents.as_ref())?;
-            let aliases = |id: &ContentId| guide.defines(id) || id == creature.id();
+            let aliases = |id: &ContentId| guide.defines(id) || declared(id);
             if aliases(fixed.id())
                 || fixed
                     .rewards()
@@ -415,7 +423,7 @@ fn check(
                                 .into(),
                         );
                     }
-                    quests::catalog::EventKey::Kill(id) if id != creature.id() => {
+                    quests::catalog::EventKey::Kill(id) if !declared(id) => {
                         return Err("Journal references an undeclared creature".into());
                     }
                     quests::catalog::EventKey::NpcInteraction { npc, interaction }

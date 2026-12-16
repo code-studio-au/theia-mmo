@@ -34,7 +34,7 @@ impl World {
         if profile
             .profile()
             .kill_rewards()
-            .any(|(id, _)| id != definition)
+            .any(|(id, _)| id != definition && !self.has_creature_definition(id))
         {
             return Err("Progression creature differs from installed creature definition".into());
         }
@@ -53,11 +53,11 @@ impl World {
             let Some((actor, target)) = self.kill_recipient(event)? else {
                 continue;
             };
-            let Some(definition) = self.combat_creature_definition(target) else {
+            let Some(definition) = self.kill_definition(target) else {
                 continue;
             };
             if self.entity_key(actor.entity.value()) != Some(actor)
-                || profile.profile().kill_experience(definition.id()).is_none()
+                || profile.profile().kill_experience(&definition).is_none()
             {
                 continue;
             }
@@ -65,7 +65,7 @@ impl World {
                 actor,
                 event: KillEvent {
                     id: KillId::from_victim(target),
-                    creature: definition.id().clone(),
+                    creature: definition,
                 },
             };
             if facts.contains(&fact) {

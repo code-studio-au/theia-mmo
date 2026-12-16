@@ -232,12 +232,17 @@ pub(crate) fn find_path<'a, CS: CoordinateSystem>(
     return Ok(path_points);
   }
 
+  // A walkable portal can emit either of its two endpoints before the
+  // funnel advances. Degenerate seams can alternate them forever. Abort
+  // before allocating another waypoint if both have already been visited.
+  let mut stationary_steps = 0;
   // Keep looping until we reach the end index. If it's the last index, but the
   // previous step was an animation link, run once more to get the waypoint to
   // the end point.
   while current_index != last_index
     || matches!(path_points.last().unwrap(), PathStep::AnimationLink { .. })
   {
+    let previous_index = current_index;
     let next_step;
     (current_index, next_step) = path.find_next_point_in_straight_path(
       &archipelago.nav_data,
@@ -246,6 +251,17 @@ pub(crate) fn find_path<'a, CS: CoordinateSystem>(
       last_index,
       last_point,
     );
+    if current_index < previous_index {
+      return Err(FindPathError::NoPathFound);
+    }
+    if current_index == previous_index {
+      stationary_steps += 1;
+      if stationary_steps > 2 {
+        return Err(FindPathError::NoPathFound);
+      }
+    } else {
+      stationary_steps = 0;
+    }
     let next_path_step;
     (current_point, next_path_step) = match next_step {
       StraightPathStep::Waypoint(point) => {

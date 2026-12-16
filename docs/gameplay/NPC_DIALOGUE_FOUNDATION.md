@@ -25,6 +25,33 @@ Older packages keep their existing escort behavior. The ranger's cast uses the
 sword stance and a left-hand effect. Movement and sword strikes use the rig's
 existing animation clips.
 
+## Covenant regional contacts (P3-12 and P3-15)
+
+The Seven Roads roster adds 52 roadside workers, 84 workers at 28 larger
+sites and 12 residents of Valecrown's outer districts to the existing 64
+contacts. Each of the seven regions has four large working sites, a ruined
+abbey and a burial ground. Crews can direct players to local residents,
+other workplaces or haunted sites. Bearings and straight-line distances
+use the final marker and site coordinates. These conversations offer
+directions and local stories without awarding quest credit or items.
+
+Edit [the roster](../../content/zones/covenant/residents-waysides.json) to
+change the names, trades, outfits and dialogue. The generator matches each
+roadside stop by road, kind and occurrence, each large site by region and kind,
+and each city station by district and order. Keep the character's first name
+stable to preserve the generated NPC and dialogue IDs. Run
+`PYTHONPATH=tools python3 -m unittest tools.test_covenant_residents` to check
+the roster, appearance fields, matching positions and dialogue branches.
+
+The schema 2 dialogue catalogue accepts up to 216 contacts within 256 KiB.
+An authored world anchor can use 96 KiB in schemas 3 and 4 for positions and
+modular appearances. Schemas 1 and 2 retain the 4 KiB limit. The server sends
+up to 16 nearby contacts in one presence frame. Run
+`cargo test -p theia-network --lib regional_contact` to check anchor admission
+and local selection with a full roster.
+
+## Earlier implementation notes
+
 15 November 2026 — editor travel inspection:
 Validated NPC quest cards now include escort marker/name/coordinates, run speed,
 wait range and Ready/conversation semantics. Collection cards resolve item names,

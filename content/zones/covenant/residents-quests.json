@@ -1,0 +1,206 @@
+[
+  {
+    "id": "witness-copy",
+    "title": "A Copy for the Witness",
+    "description": "I've seen a page change hands three times on this bridge and come back with another line of ink. Head east to Valecrown. Find out where Lysa keeps the copies that anyone can read.",
+    "giver": "correspondent",
+    "turn_in": "lysa",
+    "experience": 90,
+    "stages": [
+      [["reach", "valecrown", "Travel east from Stoneford to Valecrown"]],
+      [["talk", "lysa.paper", "Ask Lysa where to leave a witness copy"]]
+    ]
+  },
+  {
+    "id": "flour-mark",
+    "title": "A Bird's Foot in Flour",
+    "description": "Rain took the name of a baker who fed half the north ward last winter. The rack at North Stores still has her old ration sheets. Find out how I ought to sign her back into the book.",
+    "giver": "lysa",
+    "turn_in": "lysa",
+    "experience": 85,
+    "stages": [
+      [["talk", "lysa.water", "Ask Lysa which names the water took"]],
+      [["reach", "valecrown_trail", "Visit North Stores northeast of Valecrown"]],
+      [["talk", "netta.mark", "Ask Netta Reed to show you her family's mark"]]
+    ]
+  },
+  {
+    "id": "last-heat",
+    "title": "The Last Heat in the Brick",
+    "description": "You found the Reeds! I can spare a sack of grain if Netta can bake ten more loaves. See if her boy Devon has a way to get them here before the watch changes.",
+    "giver": "arden",
+    "turn_in": "arden",
+    "after": "flour-mark",
+    "experience": 100,
+    "stages": [
+      [
+        ["talk", "netta.loaves", "Ask Netta at North Stores for ten more loaves"],
+        ["talk", "devon.round", "Agree on a delivery door with Devon"]
+      ]
+    ]
+  },
+  {
+    "id": "hands-needed",
+    "title": "A Place on the Shift",
+    "description": "Two of my apprentices have kin in Orndal. They want to make the long trip northwest. Before I let them go, I'd like to know if there's a place for them on Borin's shift.",
+    "giver": "torren",
+    "turn_in": "borin",
+    "experience": 100,
+    "stages": [
+      [["reach", "orndal", "Climb northwest to Orndal"]],
+      [["talk", "borin.road", "Ask Borin what work is left in the hold"]]
+    ]
+  },
+  {
+    "id": "empty-hooks",
+    "title": "The Empty Hooks",
+    "description": "The old crews left their tools behind when they went down the mountain. Dagna can put a few to rights. Help me find their owners before the metal goes back into the forge.",
+    "giver": "borin",
+    "turn_in": "borin",
+    "experience": 120,
+    "stages": [
+      [
+        ["talk", "borin.hooks", "Learn how the crews claimed their tools"],
+        ["talk", "dagna.handles", "Ask Dagna which tools she can save"]
+      ],
+      [["talk", "torven.tally", "Find Torven at the Old Mine southeast of Orndal and ask for the tallies"]],
+      [["pickup", "orndal_trail", "Paired Tallies", "Collect the Paired Tallies from the brass case by Torven"]]
+    ]
+  },
+  {
+    "id": "second-strike",
+    "title": "The Second Strike",
+    "description": "The last time we rang the forge bell to call the mine watch in, nobody came. I can spare one more pin from the scrap tray. Help me see if the sound carries.",
+    "giver": "dagna",
+    "turn_in": "dagna",
+    "after": "empty-hooks",
+    "experience": 85,
+    "stages": [
+      [["talk", "dagna.bell", "Ask Dagna what the bell needs"]],
+      [["reach", "orndal_trail", "Stand outside the Old Mine"]],
+      [["talk", "torven.ring", "Check whether Torven heard the forge bell"]]
+    ]
+  },
+  {
+    "id": "jars-of-mint",
+    "title": "The Inn's Empty Jars",
+    "description": "I have a shelf of empty jars here at the inn. The carters will take them southwest if the healer at Boughstead has a use for them. Ask Nivelle how she wants them packed.",
+    "giver": "oda",
+    "turn_in": "nivelle",
+    "experience": 95,
+    "stages": [
+      [["reach", "greenward", "Travel southwest to Boughstead in the Greenward"]],
+      [["talk", "nivelle.jars", "Ask Nivelle whether she can take the jars"]]
+    ]
+  },
+  {
+    "id": "press-day",
+    "title": "Before the Fruit Turns",
+    "description": "Two carts are due at the press and the healer needs to get through with her jars. Go ahead of the drivers and find out who gets the covered bay.",
+    "giver": "talan",
+    "turn_in": "maerin",
+    "experience": 85,
+    "stages": [
+      [
+        ["talk", "talan.paths", "Ask Talan about a safe path for the crew"],
+        ["talk", "nivelle.rounds", "Ask Nivelle how she makes her rounds"]
+      ],
+      [["reach", "greenward_trail", "Follow the orchard lane east to the press"]],
+      [["talk", "maerin.bays", "Ask Maerin which cart needs the dry bay"]]
+    ]
+  },
+  {
+    "id": "before-dawn",
+    "title": "The Dawn Key",
+    "description": "I promised the relief crew a warm bed in Boughstead. Forgot to give them a way back into the press. Take the key to Nivelle. She's usually up before any of us.",
+    "giver": "maerin",
+    "turn_in": "nivelle",
+    "after": "press-day",
+    "experience": 75,
+    "stages": [
+      [["talk", "maerin.keys", "Ask Maerin for the relief crew's key"]],
+      [["pickup", "greenward_trail", "Press Key", "Collect the Press Key from the brass case by Maerin"]]
+    ]
+  },
+  {
+    "id": "high-haul",
+    "title": "On the High Haul",
+    "description": "I can't send another load of Greyfall stone south until I know where the watch stops. The last driver brought me a cracked wheel and a story about a road that walked away in the rain.",
+    "giver": "joss",
+    "turn_in": "rhael",
+    "experience": 95,
+    "stages": [
+      [["reach", "canopy", "Travel south to Ridgewatch in the Canopy Marches"]],
+      [["talk", "rhael.patrol", "Ask Rhael where the patrol ends"]]
+    ]
+  },
+  {
+    "id": "two-whistles",
+    "title": "Two Whistles",
+    "description": "Veyrien's holding the next cart at the Slate Shelf. Find out whether we're sending up a second team or clearing a table for the injured.",
+    "giver": "rhael",
+    "turn_in": "veyrien",
+    "experience": 90,
+    "stages": [
+      [["talk", "thaelis.splints", "Check the supply of splints with Thaelis"]],
+      [["reach", "canopy_trail", "Climb northeast to the Slate Shelf"]],
+      [["talk", "veyrien.spur", "Ask Veyrien for a route past the washout"]]
+    ]
+  },
+  {
+    "id": "two-missing",
+    "title": "Two Voices Short",
+    "description": "I counted six voices on the way up. Four came down. Help me get the last two haulers clear of the shelf. Then let Rhael know we can move again.",
+    "giver": "veyrien",
+    "turn_in": "rhael",
+    "after": "two-whistles",
+    "experience": 135,
+    "stages": [
+      [["talk", "veyrien.roll", "Ask Veyrien about the missing haulers"]],
+      [["reach", "shelf_wolves", "Check the bank 50 metres east of the Slate Shelf"]],
+      [["kill", "shelf_wolves", 2, "Defeat two wolves"]]
+    ]
+  },
+  {
+    "id": "lamp-code",
+    "title": "A Light at the Pass",
+    "description": "The northbound wagons carry lamps now. The last driver swears he saw two burning together above a broken cart. Ask the warden at the Border Pass how to reach the camp that lent them out.",
+    "giver": "evin",
+    "turn_in": "merrin",
+    "experience": 90,
+    "stages": [
+      [["reach", "treaty", "Head north from Stoneford to the Border Pass"]],
+      [["talk", "merrin.pass", "Ask Merrin for the road to Parley Camp"]]
+    ]
+  },
+  {
+    "id": "two-lights",
+    "title": "Two Lights Together",
+    "description": "Pell saw the distress signal at the bend. By the time he got there both lamps were gone. Check the evening count at Parley Camp and see who made it in on foot.",
+    "giver": "merrin",
+    "turn_in": "isen",
+    "experience": 90,
+    "stages": [
+      [["reach", "treaty_trail", "Follow the road northeast to Parley Camp"]],
+      [["talk", "isen.count", "Ask Isen Marr for the evening count"]],
+      [["talk", "els.axle", "Ask Els what happened at the bend"]]
+    ]
+  },
+  {
+    "id": "one-warm-handle",
+    "title": "One Warm Handle",
+    "description": "My father will forgive the axle. He'll never forgive me for leaving a debt at the pass. Take the record of my loan to Pell, and tell him the porter and I owe him a hot supper.",
+    "giver": "els",
+    "turn_in": "pell",
+    "after": "two-lights",
+    "experience": 100,
+    "stages": [
+      [["talk", "isen.stamp", "Ask Isen where the lamp tallies are kept"]],
+      [
+        ["pickup", "treaty_trail", "Lamp Tallies", "Collect the Lamp Tallies from the brass case by Isen"],
+        ["talk", "pell.loan", "Confirm the loan with Pell at the Border Pass"],
+        ["talk", "merrin.watch", "Ask Merrin who takes the second watch"]
+      ]
+    ]
+  }
+]

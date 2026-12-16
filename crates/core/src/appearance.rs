@@ -2,6 +2,8 @@
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
+pub mod sidekick;
+
 pub const FIELD_COUNT: usize = 29;
 pub const DYE_COUNT: usize = 7;
 pub const BYTE_COUNT: usize = FIELD_COUNT + DYE_COUNT * 4;
@@ -146,18 +148,24 @@ pub fn option_label(body: u8, field: usize, value: u8) -> String {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Raw", into = "Raw")]
-pub struct Appearance([u8; FIELD_COUNT], Dyes);
+pub struct Appearance([u8; FIELD_COUNT], Dyes, Option<sidekick::Look>);
 impl Default for Appearance {
     fn default() -> Self {
         let mut values = [0; FIELD_COUNT];
         values[2] = 1;
         values[7] = 1;
-        Self(values, [None; DYE_COUNT])
+        Self(values, [None; DYE_COUNT], None)
     }
 }
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Raw {
+    Polygon(PolygonForm),
+    Sidekick(sidekick::Form),
+}
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Raw {
+struct PolygonForm {
     schema: u8,
     body: u8,
     face: u8,
@@ -174,6 +182,10 @@ struct Raw {
 impl TryFrom<Raw> for Appearance {
     type Error = &'static str;
     fn try_from(v: Raw) -> Result<Self, Self::Error> {
+        let v = match v {
+            Raw::Polygon(form) => form,
+            Raw::Sidekick(form) => return Ok(Self::from_sidekick(form.try_into()?)),
+        };
         let old = [
             v.body,
             v.face,
@@ -194,6 +206,7 @@ impl TryFrom<Raw> for Appearance {
                 Ok(Self(
                     Self::new(values)?.0,
                     v.dyes.unwrap_or([None; DYE_COUNT]),
+                    None,
                 ))
             }
             _ => Err("Unsupported appearance version or catalogue"),
@@ -202,8 +215,11 @@ impl TryFrom<Raw> for Appearance {
 }
 impl From<Appearance> for Raw {
     fn from(v: Appearance) -> Self {
+        if let Some(look) = v.sidekick() {
+            return Self::Sidekick(look.into());
+        }
         let [body, face, hair, facial_hair, skin, hair_colour, outfit, ..] = v.0;
-        Self {
+        Self::Polygon(PolygonForm {
             schema: 3,
             body,
             face,
@@ -214,10 +230,18 @@ impl From<Appearance> for Raw {
             outfit,
             parts: Some(v.0[7..].try_into().unwrap()),
             dyes: Some(v.1),
-        }
+        })
     }
 }
 impl Appearance {
+    pub fn from_sidekick(look: sidekick::Look) -> Self {
+        Self(Self::default().0, [None; DYE_COUNT], Some(look))
+    }
+
+    pub fn sidekick(self) -> Option<sidekick::Look> {
+        self.2
+    }
+
     /// Seven-byte callers retain the legacy starter look; part choices are exactly FIELD_COUNT; dyes have their own bounded bytes.
     pub fn new<const N: usize>(values: [u8; N]) -> Result<Self, &'static str> {
         if N != 7 && N != FIELD_COUNT {
@@ -232,7 +256,7 @@ impl Appearance {
         {
             return Err("Appearance option is outside the supported catalogue");
         }
-        Ok(Self(all, [None; DYE_COUNT]))
+        Ok(Self(all, [None; DYE_COUNT], None))
     }
     pub fn values(self) -> [u8; FIELD_COUNT] {
         self.0
@@ -241,13 +265,18 @@ impl Appearance {
         self.1
     }
     pub fn with_dye(mut self, channel: usize, colour: Option<[u8; 3]>) -> Self {
-        if let Some(slot) = self.1.get_mut(channel) {
+        if self.sidekick().is_none()
+            && let Some(slot) = self.1.get_mut(channel)
+        {
             *slot = colour;
         }
         self
     }
     /// Canonical bounded database/wire representation. Disabled dyes have zero RGB bytes.
-    pub fn to_bytes(self) -> [u8; BYTE_COUNT] {
+    pub fn to_bytes(self) -> Vec<u8> {
+        if let Some(look) = self.sidekick() {
+            return look.to_bytes().to_vec();
+        }
         let mut bytes = [0; BYTE_COUNT];
         bytes[..FIELD_COUNT].copy_from_slice(&self.0);
         for (chunk, colour) in bytes[FIELD_COUNT..]
@@ -261,9 +290,16 @@ impl Appearance {
                 chunk[1..].copy_from_slice(&colour);
             }
         }
-        bytes
+        bytes.to_vec()
     }
-    pub fn from_bytes(bytes: [u8; BYTE_COUNT]) -> Result<Self, &'static str> {
+    pub fn from_bytes(bytes: impl AsRef<[u8]>) -> Result<Self, &'static str> {
+        let bytes = bytes.as_ref();
+        if bytes.first() == Some(&sidekick::MARKER) {
+            return Ok(Self::from_sidekick(sidekick::Look::from_bytes(bytes)?));
+        }
+        if bytes.len() != BYTE_COUNT {
+            return Err("Invalid appearance length");
+        }
         let mut value = Self::new::<FIELD_COUNT>(bytes[..FIELD_COUNT].try_into().unwrap())?;
         for (slot, chunk) in value
             .1
@@ -279,7 +315,9 @@ impl Appearance {
         Ok(value)
     }
     pub fn select(self, field: usize, value: u8) -> Self {
-        if value >= choice_count(if field == 0 { value } else { self.0[0] }, field) {
+        if self.sidekick().is_some()
+            || value >= choice_count(if field == 0 { value } else { self.0[0] }, field)
+        {
             return self;
         }
         let mut values = self.0;
@@ -295,7 +333,9 @@ impl Appearance {
         if field == 6 {
             values[8..18].fill(0);
         }
-        Self::new(values).map(|v| Self(v.0, self.1)).unwrap_or(self)
+        Self::new(values)
+            .map(|v| Self(v.0, self.1, self.2))
+            .unwrap_or(self)
     }
     pub fn cycle(self, field: usize, forward: bool) -> Self {
         let count = choice_count(self.0[0], field);
@@ -345,10 +385,6 @@ impl Appearance {
                 result.push(name.clone());
             }
         }
-        // Base-hair hats are authored for the short base hairstyle.
-        if self.0[1] < 23 && (1..=11).contains(&self.0[18]) {
-            result.push("Chr_Hair_01".into());
-        }
         result
     }
 }
@@ -356,6 +392,34 @@ impl Appearance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sidekick_appearance_has_canonical_json_and_binary_roundtrips() {
+        let look =
+            sidekick::Look::new(5, true, [0; sidekick::SLOTS.len()], [(1, 4), (3, 7)]).unwrap();
+        let appearance = Appearance::from_sidekick(look);
+        let json = serde_json::to_value(appearance).unwrap();
+        assert_eq!(json["schema"], 4);
+        assert_eq!(
+            serde_json::from_value::<Appearance>(json.clone()).unwrap(),
+            appearance
+        );
+        assert_eq!(
+            Appearance::from_bytes(appearance.to_bytes()).unwrap(),
+            appearance
+        );
+        for (field, value) in [
+            ("race", serde_json::json!(8)),
+            ("colours", serde_json::json!([16])),
+        ] {
+            let mut invalid = json.clone();
+            invalid[field] = value;
+            assert!(serde_json::from_value::<Appearance>(invalid).is_err());
+        }
+        let mut bytes = appearance.to_bytes();
+        *bytes.last_mut().unwrap() |= 0x10;
+        assert!(Appearance::from_bytes(bytes).is_err());
+    }
+
     #[test]
     fn dyes_roundtrip_preserve_choices_and_require_canonical_encoding() {
         let a = Appearance::default()
@@ -448,5 +512,25 @@ mod tests {
         assert_eq!(female.values()[7], 0);
         assert_eq!(female.values()[2], 38);
         assert_eq!(female.select(3, 1), female);
+    }
+    #[test]
+    fn hats_and_hoods_hide_all_hair_and_face_only_coverings_keep_it() {
+        for body in 0..=1 {
+            for hair in [0, 1, 38] {
+                let original = Appearance::default().select(0, body).select(2, hair);
+                for cover in 1..choice_count(body, 18) {
+                    let covered = original.select(18, cover);
+                    let face_only = (12..=15).contains(&cover);
+                    let parts = covered.parts();
+                    assert!(parts.iter().any(|p| p.starts_with("Chr_HeadCoverings_")));
+                    assert_eq!(
+                        parts.iter().any(|p| p.starts_with("Chr_Hair_")),
+                        face_only && hair != 0
+                    );
+                    assert_eq!(covered.values()[2], hair);
+                    assert_eq!(covered.select(18, 0).parts(), original.parts());
+                }
+            }
+        }
     }
 }

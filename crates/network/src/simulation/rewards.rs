@@ -80,11 +80,11 @@ impl World {
                     .map(|binding| binding.definition().id())
             })
             .ok_or("Rewards require an authoritative creature")?;
-        if profile
-            .catalog()
-            .definitions()
-            .any(|d| d.ground().is_none() && d.creature() != creature)
-        {
+        if profile.catalog().definitions().any(|d| {
+            d.ground().is_none()
+                && d.creature() != creature
+                && !self.has_creature_definition(d.creature())
+        }) {
             return Err("Reward definition does not match installed creature".into());
         }
         for ground in profile.catalog().definitions().filter_map(|d| d.ground()) {
@@ -153,7 +153,7 @@ impl World {
             let Some((actor, target)) = self.kill_recipient(event)? else {
                 continue;
             };
-            let Some(creature) = self.combat_creature_definition(target) else {
+            let Some(creature) = self.kill_definition(target) else {
                 continue;
             };
             if self.entity_key(actor.entity.value()) != Some(actor) {
@@ -165,14 +165,14 @@ impl World {
             for definition in profile
                 .catalog()
                 .definitions()
-                .filter(|d| d.ground().is_none() && d.creature() == creature.id())
+                .filter(|d| d.ground().is_none() && d.creature() == &creature)
             {
                 let opportunity = Opportunity {
                     actor,
                     reward: definition.id().clone(),
                     event: KillEvent {
                         id: KillId::from_victim(target),
-                        creature: creature.id().clone(),
+                        creature: creature.clone(),
                     },
                     position,
                 };

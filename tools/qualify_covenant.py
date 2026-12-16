@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""Linux authenticated world entry, map and optional in-world quest through isolated Xvfb.
+
+Example from the repository root
+    python3 tools/qualify_covenant.py PACKAGE MAP --checkpoint 5892 4882 \
+        --accept theia.covenant.flour-mark --ask theia.covenant.lysa.water
+
+All account and character changes belong to temporary local services. A checkpoint
+sets only the initial body centre before admission. Further input goes through the
+game window on the new display. The default software Vulkan adapter makes this
+a functional check, unsuitable for measuring native GPU performance.
+"""
+
+import argparse
+from contextlib import ExitStack
+import json
+import math
+import os
+from pathlib import Path
+import re
+import secrets
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from edit_local import environment
+from launch_environment import client_environment
+from play_local import stop_launcher
+from prepare_covenant_settlements import surface_sampler
+from private_identity import Identity
+from private_postgres import Cluster
+from qualify_world_input_os import Desktop, capture_ready, wait
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / 'build'
+
+
+def isolated_display(stack, scratch, out, executable, resolution='1280x800'):
+    auth = scratch / 'Xauthority'
+    auth.touch(mode=0o600)
+    cookie = secrets.token_hex(16)
+
+    def allow(display):
+        subprocess.run(['xauth', '-f', str(auth)], input=f'add {display} . {cookie}\n',
+                       text=True, check=True, stdout=subprocess.DEVNULL)
+
+    allow(':9999')
+    read, write = os.pipe()
+    try:
+        xvfb = subprocess.Popen(
+            [executable, '-displayfd', str(write), '-screen', '0', resolution+'x24',
+             '-nolisten', 'tcp', '-noreset', '-auth', str(auth)],
+            pass_fds=(write,), start_new_session=True, stderr=subprocess.STDOUT,
+            stdout=stack.enter_context((out / 'x11.log').open('w')))
+        stack.callback(stop_launcher, xvfb)
+        os.close(write)
+        write = None
+        if not select.select([read], [], [], 15)[0]:
+            raise RuntimeError('Virtual display did not start')
+        display = ':' + os.read(read, 32).decode('ascii').strip()
+    finally:
+        os.close(read)
+        if write is not None:
+            os.close(write)
+    if not display[1:].isdecimal() or display == os.getenv('DISPLAY') or xvfb.poll() is not None:
+        raise RuntimeError('Expected a private Xvfb display')
+    allow(display)
+    for key, value in [('DISPLAY', display), ('XAUTHORITY', str(auth))]:
+        if key in os.environ:
+            stack.callback(os.environ.__setitem__, key, os.environ[key])
+        else:
+            stack.callback(os.environ.pop, key, None)
+        os.environ[key] = value
+    return display
+
+
+def game_window(pid):
+    # A bare Xvfb display has no window manager to query via wmctrl.
+    lines = subprocess.check_output(['xwininfo', '-root', '-tree'], text=True)
+    for xid in re.findall(r'(0x[0-9a-f]+) "[^"]*Theia[^"]*"', lines):
+        owner = subprocess.check_output(['xprop', '-id', xid, '_NET_WM_PID'], text=True)
+        if owner.rsplit('=', 1)[-1].strip() == str(pid):
+            geometry = subprocess.check_output(['xwininfo', '-id', xid], text=True)
+            if 'Map State: IsViewable' in geometry:
+                return int(xid, 16)
+
+
+def set_checkpoint(cluster, package, x, z):
+    zone = json.loads((package / 'zone.json').read_text())
+    terrain = Path(zone['imported_terrain']['package'])
+    # Stored body centre includes half the 1.8 m capsule plus controller skin.
+    y = float(surface_sampler(terrain)(x, z)) + .908
+    if not all(map(math.isfinite, (x, y, z))):
+        raise ValueError('Invalid checkpoint')
+    changed = cluster.query(f"""
+        UPDATE theia.characters AS c SET x={x}, y={y}, z={z}
+        FROM theia.character_names AS n WHERE n.character_id=c.character_id
+        AND n.realm_id=c.realm_id AND n.display_name='Stonewatch' RETURNING 1;
+    """)
+    if changed.returncode != 0 or changed.stdout.splitlines().count('1') != 1:
+        raise RuntimeError('Failed to set isolated synthetic position')
+
+
+def enter_world(desktop, menu, state, identity, cluster, args):
+    def click(label):
+        x, y, w, h = wait(lambda: menu()['widgets'].get(label), 20)
+        desktop.click(desktop.window, [x + w / 2, y + h / 2], 1, 1)
+        time.sleep(.4)
+
+    def type_field(label, value):
+        click(label)
+        for char in value:
+            if char.isupper():
+                desktop.key_state('Shift_L', True)
+            try:
+                desktop.key('minus' if char == '-' else char.lower())
+            finally:
+                if char.isupper():
+                    desktop.key_state('Shift_L', False)
+            time.sleep(.14)
+
+    wait(lambda: menu()['page'] == 'Login' and menu()['widgets'].get('Username'), 45)
+    wait(lambda: state()['cursor']['focused'])
+    type_field('Username', identity.username)
+    type_field('Account(Password)', identity.password)
+    click('Login')
+    wait(lambda: menu()['page'] == 'Characters', 70)
+    click('New')
+    wait(lambda: menu()['page'] == 'Create' and menu()['preview_ready'], 65)
+    type_field('Name', 'Stonewatch')
+    click('Create')
+    wait(lambda: menu()['page'] == 'Characters' and menu()['character_count'] == 1, 60)
+    if args.checkpoint:
+        set_checkpoint(cluster, args.package, *args.checkpoint)
+    click('Enter')
+
+    def loaded():
+        sample = state()
+        loading = sample['loading']
+        if loading['phase'] == 'Failed':
+            raise RuntimeError(loading['failure'])
+        return (loading['phase'] == 'Playing' and sample['connected']
+                and all(loading['entered_with'].values()) and sample['rendered_body'])
+
+    position = wait(loaded, 210)
+    if args.checkpoint and math.dist(position[::2], args.checkpoint) > 1.5:
+        raise RuntimeError('Connected player did not restore at the requested checkpoint')
+
+
+def press_widget(desktop, state, point, button=1, pressed=None):
+    # Give the software renderer time to paint hover and see mouse-down.
+    desktop.move(desktop.window, point, state()['window'][2])
+    wait(lambda: math.dist(state()['cursor']['position'] or [-100,-100], point) < 2., 15)
+    time.sleep(.35)
+    desktop.button(button, True)
+    try:
+        if pressed is None:
+            time.sleep(.75)
+        else:
+            wait(pressed, 15)
+    finally:
+        desktop.button(button, False)
+
+
+def accept_quest(desktop, state, args, capture):
+    rows = json.loads((args.package / 'world/gameplay/quest.json').read_text())['quests']
+    quest = next(row for row in rows if row['id'] == args.accept)
+
+    def journal():
+        return state()['quest_journal']
+
+    def progress():
+        return next((q for q in journal()['quests'] if q['id'] == args.accept), None)
+
+    def widget(kind, key, value):
+        return next((w['point'] for w in journal()[kind] if w[key] == value), None)
+
+    player = state()['rendered_body']
+    nearest = min(state()['contacts'], key=lambda c: math.dist(c['global'], player))
+    if nearest['npc'] != quest['giver'] or math.dist(nearest['global'], player) > 3:
+        raise ValueError('Place the player within 3 m of the requested giver')
+    desktop.key('f')
+    wait(lambda: state()['dialogue_open'])
+    offer = wait(lambda: widget('buttons', 'quest', args.accept))
+    capture('offer')
+    press_widget(desktop, state, offer, pressed=lambda: any(
+        w['quest'] == args.accept and w['pressed'] for w in journal()['buttons']))
+    wait(lambda: progress() and progress()['status'] == 'Active', 35)
+    if args.ask:
+        objective = next(o for o in quest['stages'][0]['objectives']
+                         if o.get('interaction') == args.ask and o['npc'] == quest['giver'])
+        choice = wait(lambda: widget('choices', 'choice', args.ask))
+        press_widget(desktop, state, choice)
+        wait(lambda: progress()['counts'][objective['id']] > 0)
+    capture('quest')
+    return progress()
+
+
+def inspect_camp(desktop, state, capture):
+    """Enter from the south, observe the pickets and select an actual enemy."""
+    def members():
+        return [row for row in state()['target_entities'] or []
+                if 61000 <= (row.get('group') or 0) <= 61004]
+
+    wait(lambda: len(members()) == 11, 30)
+    leader, = [row for row in members() if row['boss']]
+    if leader['name'] != 'Grinny Two-Sacks' or leader['level'] != 3:
+        raise RuntimeError('Unexpected camp leader')
+    if state()['main_hand_item'] != 'theia.dev.training-wand':
+        desktop.hold_key('i', .32)
+        point = wait(lambda: state()['wand_slot_screen'], 25)
+        press_widget(desktop, state, point, 3)
+        equip = wait(lambda: state()['inventory_context']['actions'].get('Equip'), 25)
+        press_widget(desktop, state, equip)
+        wait(lambda: state()['main_hand_item'] == 'theia.dev.training-wand', 25)
+        desktop.hold_key('Escape', .32)
+        wait(lambda: not state()['inventory_open'], 20)
+    desktop.key_state('w', True)
+    try:
+        wait(lambda: state()['rendered_body'][2] < 3409, 35)
+    finally:
+        desktop.key_state('w', False)
+    desktop.hold_key('Tab', .35)
+    selected = wait(lambda: state()['selected_hostile'], 15)
+    target = next(t for t in members() if t['entity'] == selected)
+    def health():
+        return next(row['current'] for row in state()['combat_targets'] if row['entity'] == selected)
+
+    before = health()
+    for _ in range(3):
+        desktop.hold_key('1', .35)
+        time.sleep(1.8)
+        if health() < before:
+            break
+    after = health()
+    capture('encounter')
+    snapshot = state()
+    if after >= before:
+        raise RuntimeError(f"No health change after casting. Last reply {snapshot['ability_reply']}")
+    return dict(leader=leader,selected=target,health=[before,after],actors=members(),position=snapshot['rendered_body'],
+                visuals=snapshot['creature_visuals'],ability=snapshot['ability_reply'])
+
+
+def qualify(args):
+    os.umask(0o077)
+    base = BUILD / 'covenant-realm'
+    base.mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix='xvfb-', dir=base))
+    print(out, flush=True)
+    with ExitStack() as stack:
+        scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=BUILD)))
+        display = isolated_display(stack, scratch, out, args.xvfb)
+        fixture = Identity(scratch / 'provider', BUILD / 'identity-sdk', token_seconds=1800,
+                           interactive=True)
+        fixture.password = 't7' + secrets.token_hex(13)
+        fixture.users = [(fixture.username, fixture.password)]
+        identity = stack.enter_context(fixture)
+        cluster = stack.enter_context(Cluster(scratch / 'cluster', BUILD / 'postgres-sdk',
+                                              isolate_process=True))
+        env = environment(client_environment(os.environ), identity, cluster, out, 1800)
+        env.update(DISPLAY=display, WINIT_UNIX_BACKEND='x11', WGPU_BACKEND='vulkan',
+                   VK_DRIVER_FILES=str(args.vulkan_icd.resolve()), BROWSER='/bin/false',
+                   THEIA_WORLD_INPUT_OS_QUALIFY=str(out), THEIA_ZONE_MAP_DIRECTORY=str(args.map))
+        env.pop('WAYLAND_DISPLAY', None)
+        command = [sys.executable, 'tools/account_population_playtest.py',
+                   '--package', str(args.package), '--players', str(BUILD / 'modular-hero-v2/art'),
+                   '--binaries', str(args.binaries.resolve()), '--output', str(out / 'owned'),
+                   '--gameplay-manifest', str(args.package / 'world/gameplay/gameplay.manifest.json'),
+                   '--window-size', '1280x800', '--fantasy-ui', str(BUILD / 'sidekick-lab/game-hud'),
+                   '--ui-preferences', str(out / 'interface.json')]
+        launcher = subprocess.Popen(command, env=env, cwd=ROOT, stdin=subprocess.PIPE,
+                                    stdout=stack.enter_context((out / 'launcher.log').open('w')),
+                                    stderr=subprocess.STDOUT, start_new_session=True)
+        stack.callback(stop_launcher, launcher)
+
+        def load(name):
+            if launcher.poll() is not None:
+                raise RuntimeError('Owned game stopped. Check launcher.log')
+            return json.loads((out / name).read_text())
+
+        def state():
+            return load('input-os.json')
+
+        def capture(name):
+            time.sleep(.8)
+            (out / 'capture.request').write_text(name)
+            wait(lambda: capture_ready(out / 'input-os.png'), 60)
+            (out / 'input-os.png').rename(out / f'{name}.png')
+
+        window = wait(lambda: game_window(state()['pid']), 240)
+        desktop = Desktop(display)
+        stack.callback(desktop.close)
+        desktop.window = window
+        desktop.x.XSetInputFocus(desktop.display, window, 2, 0)
+        desktop.x.XFlush(desktop.display)
+        enter_world(desktop, lambda: load('owned/runtime/frontend-evidence.json'),
+                    state, identity, cluster, args)
+        time.sleep(5)
+        capture('world')
+        sample = state()
+        result = dict(phase=sample['loading']['phase'], entered=sample['loading']['entered_with'],
+                      world_position=sample['rendered_body'], checkpoint=args.checkpoint,
+                      adapter=sample['adapter'], package=str(args.package),
+                      contacts=[c['npc'] for c in sample['contacts']])
+        if args.camp:
+            result['camp'] = inspect_camp(desktop, state, capture)
+        desktop.key('m')
+        capture('map')
+        desktop.key('m')
+        if args.accept:
+            time.sleep(1)
+            result['quest'] = accept_quest(desktop, state, args, capture)
+        if not state()['connected']:
+            raise RuntimeError('Client disconnected during qualification')
+    (out / 'qualification.json').write_text(json.dumps(result, indent=2) + '\n')
+    print(result, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('package', type=Path)
+    parser.add_argument('map', type=Path)
+    parser.add_argument('--checkpoint', type=float, nargs=2, metavar=('X', 'Z'))
+    parser.add_argument('--camp', action='store_true', help='Walk through Crowsack Yard and target a guard')
+    parser.add_argument('--accept', help='Quest ID offered by a visible giver within 3 m')
+    parser.add_argument('--ask', help='First-stage interaction ID on the same contact')
+    parser.add_argument('--binaries', type=Path, default=ROOT / 'target/release')
+    parser.add_argument('--xvfb', type=Path, default=shutil.which('Xvfb') or
+                        BUILD / 'sprinkles-review/xvfb-root/usr/bin/Xvfb')
+    parser.add_argument('--vulkan-icd', type=Path, default=Path('/usr/share/vulkan/icd.d/lvp_icd.json'))
+    args = parser.parse_args()
+    if args.ask and not args.accept:
+        parser.error('--ask requires --accept')
+    if args.camp:
+        if args.checkpoint or args.accept:
+            parser.error('--camp supplies its own starting point')
+        args.checkpoint = [1216, 3423]
+    args.package, args.map = args.package.resolve(), args.map.resolve()
+    for path in (args.package / 'population.json', args.map / 'overview.json', args.xvfb, args.vulkan_icd):
+        if not path.is_file():
+            parser.error(f'Missing {path}')
+    qualify(args)
+
+
+if __name__ == '__main__':
+    main()

@@ -51,6 +51,10 @@ mod reference_smoke;
 mod runtime_materials;
 mod scene;
 mod shared_images;
+mod sidekick_avatar;
+mod sidekick_customiser;
+#[path = "../examples/sidekick_lab.rs"]
+mod sidekick_lab;
 mod smoke;
 mod spell_feedback;
 mod status_effects;
@@ -84,6 +88,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     theia_network::simulation::population::configuration::validate_launch(&args)
         .map_err(|e| e.to_string())?;
     if !cfg!(feature = "public-client") {
+        if args.first().is_some_and(|a| a == "--sidekick-customiser") {
+            sidekick_lab::run(args.into_iter().skip(1), Some(sidekick_customiser::install));
+            return Ok(());
+        }
+        if args.first().is_some_and(|a| a == "--sidekick-editor") {
+            let defaults = [
+                "--save",
+                "build/sidekick-customiser/editor-look.json",
+                "--evidence",
+                "build/sidekick-customiser/editor-native",
+            ];
+            sidekick_lab::run(
+                defaults
+                    .into_iter()
+                    .map(String::from)
+                    .chain(args.into_iter().skip(1)),
+                Some(sidekick_customiser::install_editor),
+            );
+            return Ok(());
+        }
         if args.first().is_some_and(|a| a == "--preview-fantasy-ui") {
             return fantasy_ui::preview::run(&args);
         }
@@ -277,7 +301,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("Missing population configuration".into());
         }
         Some(
-            theia_network::simulation::population::configuration::Loaded::open(
+            theia_network::simulation::population::configuration::Presentation::open(
                 std::path::Path::new(&args.remove(i)),
                 &source,
             )
@@ -329,14 +353,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         None
     };
-    let creature_asset =
-        creature_visual::parse(&mut args, patrol_binding.is_some() || population.is_some())?;
-    let wildlife_models = population
-        .as_ref()
-        .map(|p| p.wildlife_models())
-        .transpose()
-        .map_err(|e| e.to_string())?
-        .unwrap_or_default();
+    let creature_assets = creature_visual::Library::parse(
+        &mut args,
+        patrol_binding.is_some() || population.is_some(),
+        population.as_ref(),
+    )?;
     let classic_combat = classic && combat_catalog.is_some();
     let legacy_ui_source = fantasy_ui::parse(&mut args, classic_combat)?;
     let fantasy_skin =
@@ -1044,37 +1065,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("Game front end requires the prepared modular hero player assets".into());
     }
-    if frontend_directory.is_some() {
-        let references = references.as_ref().unwrap();
-        let metadata: serde_json::Value = serde_json::from_slice(&std::fs::read(
-            references.directory.join("modular-hero.json"),
-        )?)?;
-        let thumbnails = std::fs::read(references.directory.join("appearance-options.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
-        let ready = thumbnails.is_some_and(|options| {
-            options["schema"] == 1
-                && options["full_colour"] == true
-                && options["skin_colours"] == 12
-                && options["colour_pipeline"] == "linear-reinhard-v1"
-                && options["tile_size"] == frontend::OPTION_TILE_SIZE
-                && options["columns"] == frontend::OPTION_ATLAS_COLUMNS
-                && (0..2).all(|body| {
-                    (0..12).all(|skin| {
-                        references
-                            .directory
-                            .join(format!("appearance-options-body-{body}-skin-{skin}.png"))
-                            .is_file()
-                    })
-                })
-        });
-        if !ready {
-            return Err("Character customisation requires the high-resolution option sheets for both bodies and all skin tones; run tools/render_character_thumbnails.py".into());
-        }
-        if metadata["catalogue_schema"] != 2 || metadata["dye_channels"] != 7 {
-            return Err("Character customisation requires the complete modular hero assets with dye masks; rebuild the player package with tools/convert_modular_hero.py".into());
-        }
-    }
+    let mut app = App::new();
+    let sidekick_players = sidekick_avatar::register(&mut app, &mut args)?;
     if let Some(references) = &references
         && content_world != references.players_only
     {
@@ -1114,9 +1106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_or(base, |(profile, navigation, _)| {
                 theia_network::simulation::creatures::profile_identity(base, profile, *navigation)
             });
-        let base = population
-            .as_ref()
-            .map_or(base, |p| p.profile_identity(base));
+        let base = population.as_ref().map_or(base, |p| p.identity());
         let base = if let Some((bytes, _)) = &combat_catalog {
             use theia_network::simulation::combat::{self, DEVELOPMENT_HEALTH};
             if let Some((stats, _)) = &character_stats {
@@ -1278,7 +1268,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "interface": {"enabled": fantasy_skin, "preferred_scale": ui_scale, "saved_preferences": ui_preferences.is_some(), "world_effects_visible": world_effects_visible},
                 "fixed_reward_catalog": journal_profile.as_ref().and_then(|p|p.item_rewards()).map(|r|r.id().as_str()),
                 "population": population.as_ref().map(|p| serde_json::json!({"count":p.count(), "respawn_ms":p.respawn_ms()})),
-                "creature_appearance": creature_asset.is_some(),
+                "creature_appearance": creature_assets.len() != 0,
+                "creature_models": creature_assets.len(),
                 "renderer_started": false, "network_started": false, "saved_state_admitted": false
             }))?
         );
@@ -1364,7 +1355,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         smoke::Run::from_args(args.into_iter())?
     };
     let scripted = smoke.is_some();
-    let mut app = App::new();
     if let Some(directory) = legacy_ui_source {
         fantasy_ui::register(&mut app, directory);
     }
@@ -1544,10 +1534,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .before(bevy::transform::TransformSystems::Propagate),
             );
     }
-    if let Some(path) = creature_asset {
-        creature_visual::install(&mut app, path);
-    }
-    creature_visual::wildlife::install(&mut app, wildlife_models)?;
+    creature_assets.install(&mut app);
     app.insert_resource(ClearColor(Color::srgb(0.16, 0.23, 0.33)))
         .insert_resource(Time::<Fixed>::from_hz(60.))
         .init_resource::<MoveIntent>()
@@ -1725,7 +1712,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     info!("Theia; connected mode: {connected}; offline smoke mode: {scripted}");
     if let Some(directory) = frontend_directory {
-        frontend::install(&mut app, directory);
+        frontend::install(&mut app, directory, sidekick_players);
+        if sidekick_players {
+            sidekick_customiser::install_game(&mut app);
+        }
     }
     match app.run() {
         AppExit::Success => Ok(()),

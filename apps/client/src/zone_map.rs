@@ -1,5 +1,6 @@
 //! Whole-zone cartography. Immutable presentation data, no terrain requests or gameplay actions.
 use bevy::{
+    input::mouse::{MouseScrollUnit, MouseWheel},
     picking::hover::Hovered,
     prelude::*,
     text::FontSize,
@@ -29,12 +30,18 @@ struct Data {
     schema: u32,
     title: String,
     terrain_identity: [u8; 32],
+    #[serde(default)]
+    local_chart_sha256: Option<[u8; 32]>,
+    /// Starting elevation above the horizon. This only applies on map installation.
+    #[serde(default)]
+    entry_pitch_degrees: Option<f32>,
     bounds: [[f64; 2]; 2],
     north_positive_z: bool,
     landmarks: Vec<Landmark>,
     #[serde(default)]
     regions: Vec<regions::Region>,
 }
+const MAX_LANDMARKS: usize = 96;
 impl Data {
     fn project(&self, xz: [f64; 2]) -> Option<Vec2> {
         if !(0..2)
@@ -53,7 +60,10 @@ impl Data {
         self.schema == 2
             && !self.title.is_empty()
             && self.title.len() <= 64
-            && (1..=16).contains(&self.landmarks.len())
+            // Keep the initial eye at or above the focus and out of steep
+            // overhead views. Player controls retain the full orbit range.
+            && self.entry_pitch_degrees.is_none_or(|pitch| (0.0..=60.0).contains(&pitch))
+            && (1..=MAX_LANDMARKS).contains(&self.landmarks.len())
             && regions::valid(&self.regions)
             && (0..2).all(|i| {
                 self.bounds[0][i].is_finite()
@@ -88,6 +98,10 @@ struct Root;
 #[derive(Component)]
 struct Surface;
 #[derive(Component)]
+struct Sidebar;
+#[derive(Component)]
+struct LandmarkList;
+#[derive(Component)]
 struct Player;
 #[derive(Component)]
 struct Pin(usize);
@@ -99,8 +113,6 @@ struct MapLabelText(usize);
 struct Detail;
 #[derive(Component)]
 struct PositionText;
-#[derive(Component)]
-struct RowText(usize);
 #[derive(Component, Clone, Copy)]
 pub(crate) enum Control {
     Toggle,
@@ -110,6 +122,9 @@ pub(crate) enum Control {
 
 #[derive(Resource)]
 struct MapImage(Image);
+/// Optional road and roof detail at minimap scale, from the admitted chart only.
+#[derive(Resource)]
+pub(crate) struct LocalChart(Image);
 pub(crate) fn cartography_pixel(
     world: &World,
     position: theia_core::coordinates::GlobalPosition,
@@ -117,7 +132,11 @@ pub(crate) fn cartography_pixel(
     let data = world.get_resource::<Data>()?;
     let p = position.metres();
     let uv = data.project([p[0], p[2]])?;
-    let image = &world.get_resource::<MapImage>()?.0;
+    let image = if let Some(detail) = world.get_resource::<LocalChart>() {
+        &detail.0
+    } else {
+        &world.get_resource::<MapImage>()?.0
+    };
     let x = ((uv.x * image.width() as f32) as usize).min(image.width() as usize - 1);
     let y = ((uv.y * image.height() as f32) as usize).min(image.height() as usize - 1);
     let i = (y * image.width() as usize + x) * 4;
@@ -157,7 +176,7 @@ fn decode_image(png: &[u8]) -> Result<Image, String> {
     }
     Ok(image)
 }
-fn local_map(path: &std::path::Path) -> Result<(Data, Image), String> {
+fn local_map(path: &std::path::Path) -> Result<(Data, Image, Option<LocalChart>), String> {
     use std::io::Read;
     let read = |name: &str, limit: u64| -> Result<Vec<u8>, String> {
         let mut bytes = Vec::new();
@@ -171,12 +190,23 @@ fn local_map(path: &std::path::Path) -> Result<(Data, Image), String> {
         }
         Ok(bytes)
     };
-    decode_map(
+    let (data, image) = decode_map(
         &read("overview.json", 65536)?,
         &read("overview.png", 8 * 1024 * 1024)?,
-    )
+    )?;
+    let detail = if let Some(digest) = data.local_chart_sha256 {
+        let bytes = read("local.png", 8 * 1024 * 1024)?;
+        if theia_network::terrain::sha256(&bytes) != digest {
+            return Err("Local chart does not match the zone map".into());
+        }
+        Some(LocalChart(decode_image(&bytes)?))
+    } else {
+        None
+    };
+    Ok((data, image, detail))
 }
 pub(crate) struct Prepared {
+    detail: Option<LocalChart>,
     data: Data,
     image: Image,
     mask: Option<regions::Mask>,
@@ -206,9 +236,9 @@ pub(crate) fn prepare(source: &Source, args: &mut Vec<String>) -> Result<Option<
     let loaded = if let Some(path) = &directory {
         local_map(path)
     } else {
-        decode_map(MAP_JSON, MAP_PNG)
+        decode_map(MAP_JSON, MAP_PNG).map(|(data, image)| (data, image, None))
     };
-    let (data, image) = match loaded {
+    let (data, image, detail) = match loaded {
         Ok(value) => value,
         Err(error) if explicit.is_some() => return Err(error),
         Err(error) => {
@@ -234,10 +264,33 @@ pub(crate) fn prepare(source: &Source, args: &mut Vec<String>) -> Result<Option<
         },
         None => None,
     };
-    Ok(Some(Prepared { data, image, mask }))
+    Ok(Some(Prepared {
+        data,
+        image,
+        mask,
+        detail,
+    }))
 }
 
-pub(crate) fn install(app: &mut App, Prepared { data, image, mask }: Prepared) {
+pub(crate) fn install(
+    app: &mut App,
+    Prepared {
+        data,
+        image,
+        mask,
+        detail,
+    }: Prepared,
+) {
+    if let Some(degrees) = data.entry_pitch_degrees {
+        // Maps install before the default Orbit is initialized. Only adjust
+        // pitch, preserving any configured yaw, movement direction and zoom.
+        app.world_mut()
+            .get_resource_or_init::<crate::camera::Orbit>()
+            .pitch = degrees.to_radians();
+    }
+    if let Some(detail) = detail {
+        app.insert_resource(detail);
+    }
     if let Some(mask) = mask {
         app.insert_resource(mask);
     }
@@ -255,6 +308,7 @@ pub(crate) fn install(app: &mut App, Prepared { data, image, mask }: Prepared) {
                 .before(crate::input),
         )
         .add_observer(activate)
+        .add_systems(Update, scroll_sidebar)
         .add_systems(PostUpdate, present.before(bevy::ui::UiSystems::Layout));
     qualification::install(app);
 }
@@ -521,35 +575,56 @@ fn setup(
                     ));
                 });
                 body.spawn((
+                    Sidebar,
                     Node {
                         width: px(220),
                         flex_direction: FlexDirection::Column,
-                        row_gap: px(5),
+                        row_gap: px(3),
                         ..default()
                     },
                     Pickable::IGNORE,
                 ))
                 .with_children(|side| {
-                    crate::ui_theme::heading(
-                        side,
-                        if data.regions.is_empty() {
-                            "Landmarks"
-                        } else {
-                            "Zones"
+                    crate::ui_theme::heading(side, "Landmarks");
+                    // Scroll only the rows. The selected location stays readable
+                    // alongside its pin while browsing a long list of camps.
+                    side.spawn((
+                        LandmarkList,
+                        ScrollPosition::default(),
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(3),
+                            height: px(0),
+                            min_height: px(56),
+                            flex_grow: 1.,
+                            overflow: Overflow::scroll_y(),
+                            ..default()
                         },
-                    );
-                    for (i, p) in data.landmarks.iter().enumerate() {
-                        side.spawn(button(Control::Landmark(i), &p.name))
-                            .with_child((
-                                RowText(i),
-                                label(format!("{}. {}", i + 1, p.name), 13., Color::WHITE),
-                            ));
-                    }
+                        Pickable::IGNORE,
+                    ))
+                    .with_children(|rows| {
+                        for (i, p) in data.landmarks.iter().enumerate() {
+                            rows.spawn(button(Control::Landmark(i), &p.name))
+                                .insert(Node {
+                                    min_height: px(30),
+                                    flex_shrink: 0.,
+                                    padding: UiRect::axes(px(10), px(4)),
+                                    align_items: AlignItems::Center,
+                                    ..default()
+                                })
+                                .with_child(label(
+                                    format!("{}. {}", i + 1, p.name),
+                                    13.,
+                                    Color::WHITE,
+                                ));
+                        }
+                    });
                     side.spawn((
                         crate::ui_theme::Panel,
                         Node {
                             padding: UiRect::all(px(10)),
                             width: percent(100),
+                            flex_shrink: 0.,
                             ..default()
                         },
                         Pickable::IGNORE,
@@ -622,6 +697,30 @@ fn activate(
         _ => (),
     }
 }
+// The map owns the wheel while open. On very short displays or large UI
+// scales the last landmark and its description must still be reachable.
+fn scroll_sidebar(
+    ui: Res<Ui>,
+    mut wheel: MessageReader<MouseWheel>,
+    mut side: Query<(&ComputedNode, &mut ScrollPosition), With<LandmarkList>>,
+) {
+    let mut delta = 0.;
+    for event in wheel.read() {
+        delta -= event.y
+            * if event.unit == MouseScrollUnit::Line {
+                28.
+            } else {
+                1.
+            };
+    }
+    if ui.open {
+        for (node, mut offset) in &mut side {
+            let max = (node.content_size().y - node.size().y) * node.inverse_scale_factor();
+            offset.y = (offset.y + delta).clamp(0., max.max(0.));
+        }
+    }
+}
+
 fn layout(size: Vec2, aspect: f32) -> (Vec2, Vec2) {
     let map_width = (size.x - 284.)
         .min((size.y - 152.) * aspect)
@@ -673,6 +772,12 @@ fn present(world: &mut World) {
         return;
     }
     for mut node in world
+        .query_filtered::<&mut Node, With<Sidebar>>()
+        .iter_mut(world)
+    {
+        node.height = px(map.y.max(320.));
+    }
+    for mut node in world
         .query_filtered::<&mut Node, With<Surface>>()
         .iter_mut(world)
     {
@@ -716,10 +821,6 @@ fn present(world: &mut World) {
             PANEL
         };
     }
-    for (row, mut text) in world.query::<(&RowText, &mut Text)>().iter_mut(world) {
-        let l = &data.landmarks[row.0];
-        **text = format!("{}. {}", row.0 + 1, l.name);
-    }
     for (label, mut node) in world.query::<(&MapLabel, &mut Node)>().iter_mut(world) {
         let q = data.project(data.landmarks[label.0].xz).unwrap() * map;
         node.left = px(q.x + 14.);
@@ -758,7 +859,9 @@ fn present(world: &mut World) {
     {
         let l = &data.landmarks[selected];
         **text = format!(
-            "{:.0} m from you\nX {:.0} | Z {:.0}\n{}",
+            "{}. {}\n{:.0} m from you\nX {:.0} | Z {:.0}\n{}",
+            selected + 1,
+            l.name,
             (p[0] - l.xz[0]).hypot(p[2] - l.xz[1]),
             l.xz[0],
             l.xz[1],

@@ -36,10 +36,15 @@ def matrix(node):
     return result
 
 
-def verify(root):
+def verify(root, report_path=None):
     cat = json.loads((root/'catalogue.json').read_text())
     assert cat['schema'] == 1 and len(cat['base_palette']) == 4096
     property_ids = {str(p['id']) for p in cat['properties']}
+    if size := cat.get('polygon_palette'):
+        mask = (root/'polygon-palette.mask').read_bytes()
+        pixels = (root/'polygon-palette.rgba').read_bytes()
+        assert len(mask) == size['width'] * size['height'] and len(pixels) == 4 * len(mask)
+        assert set(mask) == set(range(12))
     for p in cat['properties']:
         assert 0 <= p['u'] < 16 and 0 <= p['v'] < 16
     for preset in cat['presets']:
@@ -51,7 +56,9 @@ def verify(root):
     max_rest_error = 0.
     max_weight_error = 0.
     vertices = 0
-    for part in cat['parts'].values():
+    for part_id, part in cat['parts'].items():
+        assert {str(id_) for id_ in part['colour_ids']} <= property_ids
+        assert set(part.get('covers_slots') or []) <= {int(slot) for slot in cat['slots']}
         raw = (root/part['glb']).read_bytes()
         assert hashlib.sha256(raw).hexdigest() == part['glb_sha256']
         magic,version,total = struct.unpack_from('<4sII',raw)
@@ -97,6 +104,12 @@ def verify(root):
                 max_weight_error = max(max_weight_error,error)
                 assert error < 1e-5, (part['name'],error)
                 assert len(primitive.get('targets',[])) == len(names)
+                if part_id.startswith('POLYGON/'):
+                    assert set(names) == {'masculineFeminine', 'defaultBuff',
+                                          'defaultSkinny', 'defaultHeavy'}
+                    for target in primitive['targets']:
+                        assert accessor(doc, binary, target['POSITION']).shape == positions.shape
+                        assert accessor(doc, binary, target['NORMAL']).shape == positions.shape
                 homogeneous = np.column_stack([positions,np.ones(len(positions))])
                 blended = np.zeros_like(homogeneous)
                 for influence in range(4):
@@ -111,11 +124,13 @@ def verify(root):
               'exported_vertices':vertices,'max_bind_pose_matrix_error':max_rest_error,
               'max_weight_sum_error':max_weight_error,'catalogue':cat['fingerprint'],
               'scope':'All GLB hashes, bind matrices, four-weight sums, finite base attributes, joint ranges and preset references. Does not qualify animated source weight approximation.'}
-    (root.parent/'verification.json').write_text(json.dumps(report,indent=2)+'\n')
+    (report_path or root.parent/'verification.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
 
 
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root',type=Path)
-    verify(parser.parse_args().root)
+    parser.add_argument('--report', type=Path)
+    args = parser.parse_args()
+    verify(args.root, args.report)

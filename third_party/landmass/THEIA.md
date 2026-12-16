@@ -9,3 +9,10 @@ The previous hardcoded tolerance disconnected adjoining Millhaven tiles whose
 most two height cells, capped at 0.1 m and the admitted step height (with the
 original 0.01 m minimum). Strict floor sampling, obstacle erosion and independent
 collision/clearance checks remain in force. No agents or crowd avoidance used.
+
+On 16 December 2026 Theia added a progress check to the public path query.
+Some coincident portals in the regional bake sent the straight path funnel
+back and forth at one corridor index. Each portal has at most two endpoint
+choices. A third step at the same index, or a backwards step, now returns
+NoPathFound. Callers can try another bearing without building an unbounded
+waypoint vector. The ordinary final step after an animation link is retained.

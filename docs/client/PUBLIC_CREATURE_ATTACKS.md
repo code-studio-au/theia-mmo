@@ -1,3 +1,86 @@
+## Covenant regional population — 16 December 2026
+
+P3-06 / P3-09 / P3-14 / P5-17. The admission bounds allow 12,288 group
+lives and 196,608 individual homes. The R9 package uses 54,987 lives.
+In a population larger than 16, the server selects up to
+16 targets for each player within 160 metres horizontally. An existing Classic
+selection keeps its place when out of range. Remaining places go to the nearest
+actors, with entity ID breaking distance ties. Target health and public attack
+timings follow the same local view. A standing actor on immutable ground keeps
+its checked support. Distant idle actors can sleep while engagements, returns,
+escort activity and respawn deadlines continue.
+
+| Profile | Purpose | Maximum frame |
+| --- | --- | --- |
+| `TG04` | Target life, position, kind, hostile species, level, group ID, boss and neutral flags | 46 + 16 × 43 = 734 bytes |
+| `NP02` | Public attack timing for visible hostile lives | 54 + 32 × 33 = 1,110 bytes |
+
+The `NP02` codec admits at most 32 rows. The current player view sends at most
+16. Each new frame fully replaces the previous visible set. Omission ends the
+effect. A living actor can return in a later frame under the same key. Stale
+frames cannot restore earlier windups. Death retires that key and a respawn
+always gets a fresh one. Existing private health, public timing and explicit
+manual targeting rules apply. The singleton public timing profile stays `NA01`.
+
+The authority checks the complete spawn, clearance and roaming routes against
+the immutable world and navigation package before admission. The schema-4
+client verifies the world, zone, configuration, creature, model and portrait
+inputs, all navigation tiles and the exported population identity. This lets
+it use the published route digest without rebuilding the pathfinding graph.
+Packages without this digest still run the full loader. The server always
+recomputes the identity independently. The input and route digests bind both
+peers to the same content. They provide no publisher authentication.
+
+The local Linux check uses real fixed steps, two or eight simulated observers,
+the path worker and wire codecs. It checks selected actors, public boss windups,
+normal melee damage, one XP opportunity and off-screen respawn. Run it against
+a published Covenant package with the normal release build environment.
+
+```sh
+export THEIA_COVENANT_PACKAGE="$PWD/build/covenant-realm/seven-roads-r9/playtest"
+THEIA_COVENANT_OBSERVERS=8 cargo test --locked --offline --release \
+  -p theia-network --lib -- covenant_population_observers covenant_group_diagnostics \
+  covenant_rank_controls covenant_r9_field_enemies_patrol --ignored --nocapture --test-threads=1
+```
+
+The R9 patrol check verifies closed routes inside all 84 guard posts across
+21 camps. It then uses eight observers for 18 seconds and decodes their
+target frames. Ten individual enemies and 30 guards walked out and returned.
+The three observed bosses stayed in place. The closest pair of observed
+individual enemies was 15.31 m apart during movement. This is a sample.
+The roster survey separately measures every individual home against all
+other hostile homes. The 2,083 navigation tiles support both the group
+patrols and the individual excursions.
+
+Omit `THEIA_COVENANT_OBSERVERS` for the two-observer combat case. The runs below
+used eight simulated observers over 240 steps and reached the 16-target cap.
+The R8 checks verified 2,089 tiles, a public boss attack, ordinary melee
+damage, a single XP award and a new life at home after 30 seconds. An
+ordinary hit can kill the target before a wounded snapshot is available.
+The test uses the authoritative hit result and checks the subsequent view.
+R3 and R5 used 884 tiles and 3,666 actors.
+
+| Export | Median | p95 | Maximum | Log under `build/covenant-realm` |
+| --- | ---: | ---: | ---: | --- |
+| seven-roads-r9 | 21.24 ms | 28.22 ms | 30.52 ms | `r9-quiet.log` |
+| seven-roads-r9 during other builds | 28.99 ms | 38.07 ms | 41.35 ms | `r9-authority.log` |
+| seven-roads-r8 | 7.07 ms | 8.43 ms | 48.18 ms | `r8-quiet.log` |
+| seven-roads-r8 during other builds | 10.43 ms | 13.82 ms | 81.22 ms | `r8-authority.log` |
+| seven-roads-r5 | 7.74 ms | 10.27 ms | 11.26 ms | `authority-r5.log` |
+| seven-roads-r3 | 9.05 ms | 20.47 ms | 37.75 ms | `seven-roads-r3-authority.log` |
+
+The R9 run after the editor exports and the private game exited stayed
+within 33.33 ms per step at 30 Hz. The concurrent R9 run and both R8
+samples include steps over budget. These
+short simulations do not establish sustained server or player capacity.
+The R3 check overlapped a release build and its longest tick exceeded the
+30 Hz interval. The R5 check ran after the connected sessions had closed.
+The different workloads preclude attributing the timing change to the map.
+
+The timings cover local simulation and snapshot work. They exclude network
+latency, database transactions, rendering and input. Earlier native
+qualifications below used different content and protocol versions.
+
 ## Population adoption — 14 November 2026
 
 P3-06 / P3-09 / P3-14 / P5-17 public population attack presentation,

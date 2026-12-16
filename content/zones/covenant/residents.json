@@ -1,0 +1,217 @@
+{
+  "sites": {
+    "valecrown": "Valecrown",
+    "valecrown_trail": "North Stores",
+    "orndal": "Orndal",
+    "orndal_trail": "Old Mine",
+    "greenward": "Boughstead",
+    "greenward_trail": "Orchard Press",
+    "canopy": "Ridgewatch",
+    "canopy_trail": "Slate Shelf",
+    "treaty": "Border Pass",
+    "treaty_trail": "Parley Camp"
+  },
+  "residents": {
+    "lysa": {
+      "name": "Lysa - Records clerk",
+      "site": "valecrown",
+      "look": "Weapons merchant",
+      "features": [13, 22, 0, 7, 1],
+      "colours": ["45477c", "d8b171", "77533c"],
+      "welcome": "Ink runs down a page. Ask me how I know. The rain got in above the old public index and now half the bakers in the city share a surname.",
+      "choices": {
+        "paper": ["Where can I leave a witness copy?", "Here. The witness keeps the second sheet. I keep the third in the public room, where anyone can see if a line has been added."],
+        "water": ["Which names did the water take?", "The bakers in the north ward. Look for a flour mark on the old ration sheets. It's how the ovens signed before they had seals of their own."]
+      }
+    },
+    "arden": {
+      "name": "Arden Pike - Quartermaster",
+      "site": "valecrown",
+      "look": "Village guide",
+      "features": [8, 3, 7, 3, 0],
+      "colours": ["253e68", "d3ab6a", "51392d"],
+      "welcome": "Forty soldiers on the night watch. Thirty loaves on the board. My cooks are cutting thinner slices every day.",
+      "choices": {
+        "bread": ["Has the night watch gone hungry?", "Not yet. The cooks share their supper. I can borrow grain from North Stores if someone can tell me which baker still has an oven going after dark."],
+        "seal": ["What was on the barrel seal?", "A wheatsheaf under a crown. The court buys from the same farms as the barracks. A royal stamp on a flour barrel tells you very little."]
+      }
+    },
+    "netta": {
+      "name": "Netta Reed - Night baker",
+      "site": "valecrown_trail",
+      "look": "Weapons merchant",
+      "features": [15, 13, 0, 9, 3],
+      "colours": ["aa5336", "ecd7af", "674123"],
+      "welcome": "Mind where you put those boots. I leave the flour down so I can see whether the mice or the watch get here first.",
+      "choices": {
+        "loaves": ["Can your oven take ten more loaves?", "After the inn pies come out. I'll use the heat left in the brick. Ask Arden for the grain and give my boy a hand with the long walk home."],
+        "mark": ["Show me your family's flour mark.", "Two fingers and a thumb, like a bird's foot. My father lost the other fingers to a mill wheel. He left his mark on every batch."]
+      }
+    },
+    "devon": {
+      "name": "Devon - Store porter",
+      "site": "valecrown_trail",
+      "look": "Villager",
+      "features": [4, 17, 0, 9, 3],
+      "colours": ["49705c", "d6b991", "774b36"],
+      "welcome": "I load the barley by daylight. After dark I run bread to the watch. Mum thinks the road's too long, but there's a lamp above every turn.",
+      "choices": {
+        "round": ["Which door takes the night delivery?", "The little watch door. Ten men come off duty early to fetch the bread. I'll meet them there if Arden sends a porter back with me."]
+      }
+    },
+    "borin": {
+      "name": "Borin - Shift foreman",
+      "site": "orndal",
+      "look": "Village guide",
+      "features": [6, 4, 16, 1, 3],
+      "colours": ["795034", "c9944e", "533c28"],
+      "welcome": "There used to be two crews waiting to take my shift. Now I hang a lamp by every empty peg so the children don't ask who left in the night.",
+      "choices": {
+        "road": ["How much work is left here?", "The old entrance still needs watching. Plenty for a few pairs of hands, less every month for a whole hold."],
+        "hooks": ["How did a crew claim its tools?", "We punched a pair of brass tallies. One hung on the lamp hook. The other went home with the miner. A family could claim the tools with either half."]
+      }
+    },
+    "dagna": {
+      "name": "Dagna - Smith",
+      "site": "orndal",
+      "look": "Guard",
+      "features": [12, 6, 0, 5, 0],
+      "colours": ["68322c", "d0854d", "46312c"],
+      "welcome": "A cracked hinge, a bent pin and six requests for a better bell. On a clear day you can hear this one from the Old Mine.",
+      "choices": {
+        "bell": ["What would make the bell carry?", "The clapper hangs crooked on its pin. I'll rehang it. I want Torven out by the mine to listen when I strike it."],
+        "handles": ["Can you save the worn tools?", "A few. A good handle keeps the shape of your hand long after the head wears out. Bring me those first."]
+      }
+    },
+    "torven": {
+      "name": "Torven - Tool keeper",
+      "site": "orndal_trail",
+      "look": "Villager",
+      "features": [10, 11, 13, 2, 2],
+      "colours": ["465359", "bc8148", "674132"],
+      "welcome": "The men took what they could carry. I've spent a month sorting the rest from the spoil. There's a box here for every family that went down the mountain.",
+      "choices": {
+        "tally": ["Where are the paired tallies?", "In the brass case on the ground beside me. If you bring it back to Borin, he can match the punches to the families who stayed."],
+        "ring": ["Did you hear the forge bell?", "Once, clear as a hammer on a rail. I felt the second strike through my boots. Tell Dagna the new pin will do."]
+      }
+    },
+    "nivelle": {
+      "name": "Nivelle - Healer",
+      "site": "greenward",
+      "look": "Weapons merchant",
+      "features": [10, 32, 0, 4, 2],
+      "colours": ["427863", "e3d6a7", "794d37"],
+      "welcome": "Leave a hand's width between the jars, please. When they knock together the little ones wake, and I've only just got them all to sleep.",
+      "choices": {
+        "jars": ["Will you take jars from the valley?", "Every one they can spare. Put a sprig of mint in each lid so my apprentices know those jars have already been boiled."],
+        "rounds": ["How do you get through at harvest?", "The orchard folk let me pass before the first loaded cart. After that I take the footpath and pray the handles hold."]
+      }
+    },
+    "talan": {
+      "name": "Talan - Hunt guide",
+      "site": "greenward",
+      "look": "Village guide",
+      "features": [18, 31, 0, 6, 1],
+      "colours": ["405436", "bea36a", "624530"],
+      "welcome": "Walk the orchard with open ears. Every bird in these trees knows who's coming down the lane before I do.",
+      "choices": {
+        "paths": ["Which path is safe for the press crew?", "Follow the pressed grass north of the laden carts. The animals use the other side to reach the windfalls. If you meet one, give it room."],
+        "wind": ["How can I tell when a cart is near?", "Listen for the jays. They follow the wheels all the way down to the press for the fruit that shakes loose."]
+      }
+    },
+    "maerin": {
+      "name": "Maerin - Orchard keeper",
+      "site": "greenward_trail",
+      "look": "Weapons merchant",
+      "features": [19, 16, 0, 10, 0],
+      "colours": ["98502e", "e2b963", "6a3e25"],
+      "welcome": "I can press the bruised fruit or I can argue about whose turn it is. The fruit gives me about an hour to make up my mind.",
+      "choices": {
+        "bays": ["Which load needs the dry bay?", "The first cart came through rain. Let that fruit dry under cover. I'll take the second load straight to the press while the skins are still firm."],
+        "keys": ["Where is the relief crew's key?", "In the little brass box at my feet. The next crew sleeps in Boughstead. Leave the key with Nivelle so they can let themselves in before dawn."]
+      }
+    },
+    "rhael": {
+      "name": "Rhael - Watch captain",
+      "site": "canopy",
+      "look": "Guard",
+      "features": [9, 3, 0, 2, 1],
+      "colours": ["234f4c", "b99a58", "553a34"],
+      "welcome": "When you take the high path, count the voices on your way out. Make sure you hear just as many when you come back.",
+      "choices": {
+        "patrol": ["Where does the ridge patrol end?", "At the Slate Shelf, above the hauling track. Veyrien walks it after every storm. If you hear two whistles, hold the next cart."],
+        "wolves": ["What brought the wolves down?", "The quarry hands left scraps on the shelf. They won't again. Keep a watch on the eastern side while the last load comes through."]
+      }
+    },
+    "thaelis": {
+      "name": "Thaelis - Infirmary keeper",
+      "site": "canopy",
+      "look": "Village steward",
+      "features": [14, 24, 2, 5, 0],
+      "colours": ["66796c", "e2d7ac", "695744"],
+      "welcome": "I can make another bed by the fire. I need the game hall to keep a table clear for splints until the last cart comes down.",
+      "choices": {
+        "splints": ["How many splints can you spare?", "Two full sets. Use one if you must. The other stays here. Even a quiet night on the ridge can turn in a moment."]
+      }
+    },
+    "veyrien": {
+      "name": "Veyrien - Trail keeper",
+      "site": "canopy_trail",
+      "look": "Ranger",
+      "features": [11, 6, 0, 1, 2],
+      "colours": ["315444", "ac833e", "805538"],
+      "welcome": "Two signs pointed along the same spur this morning. One of them had a whole bank of shale behind it where the road used to be.",
+      "choices": {
+        "spur": ["Which way should a loaded cart go?", "Back toward the game hall. Take a wide turn below the shelf and keep both wheels on the grass until the cart clears the loose stone."],
+        "roll": ["Have all the haulers come down?", "The last pair are waiting for the pack to move on. Check the eastern bank for wolves, then send word to Rhael."]
+      }
+    },
+    "merrin": {
+      "name": "Merrin Vale - Pass warden",
+      "site": "treaty",
+      "look": "Guard",
+      "features": [14, 3, 0, 7, 1],
+      "colours": ["512f55", "d1a454", "573d31"],
+      "welcome": "Travel parties get a lamp at the pass. One light on the road means a party coming through. Two close together mean someone needs a hand.",
+      "choices": {
+        "pass": ["Which road takes me to the camp?", "Take the road northeast to Parley Camp. The reader there takes the count at sundown. Anyone short a lamp can borrow one of ours."],
+        "watch": ["Who takes the second watch?", "Pell walks the first half, I walk the second. Our hands meet on the same warm handle every night."]
+      }
+    },
+    "pell": {
+      "name": "Pell - Lamp tender",
+      "site": "treaty",
+      "look": "Villager",
+      "features": [17, 8, 9, 4, 2],
+      "colours": ["754633", "ddb269", "473734"],
+      "welcome": "An hour for the oil to settle. All day for the smell to come off your hands. You can always tell who took the last watch.",
+      "choices": {
+        "loan": ["Who has the spare lantern?", "A carter borrowed it when he broke an axle. He left his tally with the camp reader. We'll know him by the cut of the wood."],
+        "shade": ["Why does a lamp need two shutters?", "One keeps the rain out. The other lets a driver read the road without blinding the poor soul coming the other way."]
+      }
+    },
+    "isen": {
+      "name": "Isen Marr - Camp reader",
+      "site": "treaty_trail",
+      "look": "Village steward",
+      "features": [11, 9, 17, 8, 0],
+      "colours": ["394055", "c59772", "6e3d25"],
+      "welcome": "We seat the drivers on one side and the porters on the other. By the end of supper they're passing the same pot across the table.",
+      "choices": {
+        "count": ["Read me the names at the last count.", "Three drivers, four porters, one apprentice. The apprentice came in on foot. His cart's still down by the bend."],
+        "stamp": ["Where are the lamp tallies kept?", "In that brass case on the ground. Take them back to Pell before the second watch. He's owed a lantern and a word of thanks."]
+      }
+    },
+    "els": {
+      "name": "Els - Apprentice carter",
+      "site": "treaty_trail",
+      "look": "Villager",
+      "features": [3, 27, 0, 5, 1],
+      "colours": ["51606b", "bba67c", "603d31"],
+      "welcome": "First crossing without my father. I'd hoped to tell him the wheels had lasted all the way to Stoneford.",
+      "choices": {
+        "axle": ["Who helped you when the axle broke?", "I set two lamps down like the warden told me. A porter turned back before I even had time to shout. I owe him supper."]
+      }
+    }
+  }
+}

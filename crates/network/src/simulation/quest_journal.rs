@@ -309,7 +309,7 @@ impl World {
             let Some((actor, victim)) = self.kill_recipient(source)? else {
                 continue;
             };
-            let Some(definition) = self.combat_creature_definition(victim) else {
+            let Some(definition) = self.kill_definition(victim) else {
                 continue;
             };
             if self.entity_key(actor.entity.value()) != Some(actor) {
@@ -319,7 +319,7 @@ impl World {
                 actor,
                 event: theia_core::progression::KillEvent {
                     id: theia_core::progression::KillId::from_victim(victim),
-                    creature: definition.id().clone(),
+                    creature: definition,
                 },
             };
             if occurrences.contains(&occurrence) {

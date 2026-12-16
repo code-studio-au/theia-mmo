@@ -42,7 +42,7 @@ pub(crate) fn install(app: &mut App) {
         );
 }
 fn setup(mut commands: Commands) {
-    for index in 0..theia_core::dialogue::catalog::MAX_CONTACTS {
+    for index in 0..theia_network::dialogue_wire::MAX_VISIBLE_CONTACTS {
         commands.spawn((
             Marker(index),
             Text::new(""),

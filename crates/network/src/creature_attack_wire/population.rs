@@ -1,5 +1,6 @@
-//! Bounded whole-population public windups. No health, results or life generations.
-//! Full frames retire omitted actors; this is not interest-area re-entry support.
+//! Bounded per-observer windups. Omission ends the visible effect. A living
+//! actor can re-enter interest in a newer full frame with the same entity key.
+//! Dead lives are retired by authority. Stale frames can never revive them.
 use super::{Applied, Observation, Profile, Windup};
 use std::sync::Arc;
 use theia_core::{
@@ -7,8 +8,8 @@ use theia_core::{
     time::TickRate,
 };
 
-pub const MAX_ACTORS: usize = crate::targeting::MAX_HOSTILES;
-pub const TAG: &[u8; 4] = b"NP01";
+pub const MAX_ACTORS: usize = 32;
+pub const TAG: &[u8; 4] = b"NP02";
 pub const HEADER_BYTES: usize = 54;
 pub const MAX_FRAME_BYTES: usize = HEADER_BYTES + MAX_ACTORS * 33;
 const _: () = assert!(MAX_FRAME_BYTES <= crate::wire::MAX_BYTES);
@@ -19,7 +20,7 @@ pub struct PopulationProfile {
 }
 impl PopulationProfile {
     pub fn new(source: Arc<Profile>) -> Self {
-        let mut bytes = b"theia-public-population-attack-profile-v1\0".to_vec();
+        let mut bytes = b"theia-public-population-attack-profile-v2\0".to_vec();
         bytes.extend(source.hash());
         bytes.push(MAX_ACTORS as u8);
         Self {
@@ -173,7 +174,6 @@ pub struct PopulationState {
     rate: TickRate,
     world: [u8; 32],
     current: Option<Frame>,
-    high_water_entity: u64,
 }
 impl PopulationState {
     pub fn new(
@@ -191,7 +191,6 @@ impl PopulationState {
             rate,
             world,
             current: None,
-            high_water_entity: 0,
         })
     }
     pub fn profile(&self) -> &PopulationProfile {
@@ -232,20 +231,7 @@ impl PopulationState {
                     Err("Conflicting population attacks at one tick")
                 };
             }
-            if frame.actors.iter().any(|v| {
-                v.creature.entity.value() <= self.high_water_entity
-                    && !old.actors.iter().any(|o| o.creature == v.creature)
-            }) {
-                return Err("Retired population creature ID reused");
-            }
         }
-        self.high_water_entity = frame
-            .actors
-            .iter()
-            .map(|v| v.creature.entity.value())
-            .max()
-            .unwrap_or(0)
-            .max(self.high_water_entity);
         self.current = Some(frame);
         Ok(Applied::Changed)
     }

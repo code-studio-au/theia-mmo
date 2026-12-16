@@ -55,6 +55,26 @@ pub fn proposals(
     seed: u64,
     attempts: usize,
 ) -> Result<Vec<GlobalPosition>> {
+    proposals_inner(tiles, volume, seed, attempts, false)
+}
+
+/// The loader has already verified every tile against one immutable manifest.
+/// Restrict triangle work to tiles which bound this volume. Their canonical
+/// order and the weighted proposal sequence are unchanged.
+pub(super) fn verified_proposals(
+    tiles: &[Tile],
+    volume: &PolygonVolume,
+    seed: u64,
+) -> Result<Vec<GlobalPosition>> {
+    proposals_inner(tiles, volume, seed, MAX_ATTEMPTS, true)
+}
+fn proposals_inner(
+    tiles: &[Tile],
+    volume: &PolygonVolume,
+    seed: u64,
+    attempts: usize,
+    verified: bool,
+) -> Result<Vec<GlobalPosition>> {
     if tiles.is_empty() || tiles.len() > MAX_TILES || !(1..=MAX_ATTEMPTS).contains(&attempts) {
         return Err("Spawn proposals exceed tile or attempt budget".into());
     }
@@ -78,7 +98,14 @@ pub fn proposals(
     let mut total_area = 0.;
     let mut previous = None;
     for tile in ordered {
-        tile.validate()?;
+        if !verified {
+            tile.validate()?;
+        } else if (0..2).any(|axis| {
+            let origin = tile.id[axis] as f64 * 128.;
+            max[axis] < origin - 1. || min[axis] > origin + 129.
+        }) {
+            continue;
+        }
         if tile.source != tiles[0].source
             || tile.agent != tiles[0].agent
             || previous == Some(tile.id)

@@ -2,6 +2,10 @@
 use super::*;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+
+const MAX_IMPORTED_VISUAL_TRIANGLES: usize = 1_048_576;
+const MAX_REGIONAL_VISUAL_TRIANGLES: usize = 1_572_864;
+
 pub(super) fn geometry_with_ground(
     zone: &Zone,
     gameplay_areas: bool,
@@ -17,8 +21,10 @@ pub(super) fn geometry_with_ground(
         export::geometry_with_ground(&base, gameplay_areas, ground)?;
     let mut glb = scenery_glb::Glb::read(&visual)?;
     let mut meshes = BTreeMap::new();
+    let mut prototypes = BTreeMap::new();
     let mut collision_meshes = BTreeMap::new();
     let mut triangles = 0;
+    let mut decorative_triangles = 0;
     let mut bodies = 0;
     for placement in &zone.scenery {
         let asset = library
@@ -34,9 +40,12 @@ pub(super) fn geometry_with_ground(
             index
         };
         glb.instance(index, &placement.name, transform)?;
+        prototypes.insert(placement.asset.as_str(), (index, &asset.entry));
         triangles += asset.entry.triangles;
         match &asset.entry.collision {
-            Some(scenery_collision::Binding::Decorative) => {}
+            Some(scenery_collision::Binding::Decorative) => {
+                decorative_triangles += asset.entry.triangles;
+            }
             Some(scenery_collision::Binding::TriangleMesh { sha256, .. }) => {
                 let mesh = asset
                     .collision
@@ -64,11 +73,23 @@ pub(super) fn geometry_with_ground(
             }
         }
     }
-    let total = report["visual_triangles"]
+    let base_triangles = report["visual_triangles"]
         .as_u64()
-        .ok_or("Missing triangle count")?
-        + triangles as u64;
-    if total > 262_144 {
+        .ok_or("Missing triangle count")? as usize;
+    let total = base_triangles + triangles;
+    // Regional catalogues carry a bounded set of prototypes. Collision still
+    // passes the same static shape and triangle checks in Terrain::decode.
+    let admitted = if let Some(layer) = &library.regional_layer {
+        report["regional_layer"] =
+            layer.append(zone, &prototypes, &mut glb.document, &mut profile)?;
+        total <= MAX_REGIONAL_VISUAL_TRIANGLES
+    } else if ground.is_some() {
+        total <= MAX_IMPORTED_VISUAL_TRIANGLES
+            && total - decorative_triangles <= export::MAX_VISUAL_TRIANGLES
+    } else {
+        total <= export::MAX_VISUAL_TRIANGLES
+    };
+    if !admitted {
         return Err("Scenery export exceeds visual triangle budget".into());
     }
     let visual = glb.finish()?;

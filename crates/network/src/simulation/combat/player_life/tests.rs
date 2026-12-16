@@ -450,6 +450,11 @@ fn fatal_competing_damage_never_publishes_an_earlier_attackers_pending_windup() 
             if population {
                 let combat = world.combat.as_mut().unwrap();
                 let pve = combat.pve.take().unwrap();
+                // Mirror population admission so the initial hit resolves
+                // through the same authority index as a real pack attack.
+                combat
+                    .retaliator_slots
+                    .insert(pve.npc.entity.value(), combat.retaliators.len());
                 combat.retaliators.push(pve);
             }
             let actor = join(&mut world, [8006., 8000.]);

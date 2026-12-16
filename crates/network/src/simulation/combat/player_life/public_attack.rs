@@ -40,8 +40,15 @@ impl World {
             .pve
             .as_ref()
             .ok_or("Public creature attacks lost life authority")?;
+        self.check_public_attack_authority()?;
         self.creature_attack_observation(combat, pve, profile)
             .map(Some)
+    }
+    fn check_public_attack_authority(&self) -> Result<()> {
+        if self.creature_threat_error().is_some() || self.creature_reset_error().is_some() {
+            return Err("Public creature attack authority unavailable".into());
+        }
+        Ok(())
     }
     fn creature_attack_observation(
         &self,
@@ -49,17 +56,11 @@ impl World {
         pve: &super::Authority,
         profile: &Profile,
     ) -> Result<Observation> {
-        if pve.error.is_some()
-            || pve.profile.hash() != profile.life().hash()
-            || self.creature_threat_error().is_some()
-            || self.creature_reset_error().is_some()
-        {
+        if pve.error.is_some() || pve.profile.hash() != profile.life().hash() {
             return Err("Public creature attack authority unavailable".into());
         }
-        let alive = combat
-            .creatures
-            .iter()
-            .any(|c| c.key == pve.npc && c.current > 0);
+        let creature = combat.creature_at(self, pve.npc);
+        let alive = creature.is_some_and(|c| c.current > 0);
         let can_attack = pve
             .pursuit
             .as_ref()
@@ -84,26 +85,21 @@ impl World {
                 .ok_or("Escort wolf clock exhausted")?;
             let cycle = duration + u64::from(self.rate.hz());
             let phase = self.tick % cycle;
-            combat
-                .creatures
-                .iter()
-                .find(|wolf| wolf.key == pve.npc)
-                .and_then(|wolf| {
-                    let distance = wolf
-                        .position
-                        .metres()
-                        .into_iter()
-                        .zip(guide.position.metres())
-                        .map(|(a, b)| (a - b).powi(2))
-                        .sum::<f64>();
-                    (phase < duration
-                        && distance <= pve.profile.retaliation().reach_metres().powi(2))
+            creature.and_then(|wolf| {
+                let distance = wolf
+                    .position
+                    .metres()
+                    .into_iter()
+                    .zip(guide.position.metres())
+                    .map(|(a, b)| (a - b).powi(2))
+                    .sum::<f64>();
+                (phase < duration && distance <= pve.profile.retaliation().reach_metres().powi(2))
                     .then_some(Windup {
                         target: guide.key,
                         starts: self.tick - phase,
                         completes: self.tick - phase + duration,
                     })
-                })
+            })
         } else if alive && can_attack {
             match target.zip(pve.policy.windup_until()) {
                 Some((target, completes)) => {
@@ -170,8 +166,31 @@ impl World {
     ) -> Option<&Arc<crate::creature_attack_wire::population::PopulationProfile>> {
         self.combat.as_ref()?.public_population_attack.as_ref()
     }
+    /// Single-view diagnostic. Larger realms require a player neighbourhood.
     pub fn public_population_attack_snapshot(
         &self,
+    ) -> Result<Option<crate::creature_attack_wire::population::Frame>> {
+        let regional = self.combat.as_ref().is_some_and(|combat| {
+            combat.retaliators.len() > crate::creature_attack_wire::population::MAX_ACTORS
+        });
+        if regional && let Some(&actor) = self.players.keys().next() {
+            return self.public_population_attack_snapshot_for(actor);
+        }
+        self.attack_frame(None)
+    }
+    pub fn public_population_attack_snapshot_for(
+        &self,
+        actor: u64,
+    ) -> Result<Option<crate::creature_attack_wire::population::Frame>> {
+        let observer = self
+            .players
+            .get(&actor)
+            .ok_or("Missing population attack observer")?;
+        self.attack_frame(Some(&self.visible_targets(observer)))
+    }
+    fn attack_frame(
+        &self,
+        view: Option<&[crate::targeting::Target]>,
     ) -> Result<Option<crate::creature_attack_wire::population::Frame>> {
         let Some(combat) = &self.combat else {
             return Ok(None);
@@ -180,15 +199,33 @@ impl World {
             return Ok(None);
         };
         if combat.retaliators.len() + combat.wildlife_count != combat.creatures.len()
-            || combat.retaliators.len() > crate::creature_attack_wire::population::MAX_ACTORS
+            || combat.retaliators.len() != combat.retaliator_slots.len()
         {
             return Err("Public population attack identities unavailable".into());
         }
-        let mut actors = combat
-            .retaliators
-            .iter()
-            .map(|pve| self.creature_attack_observation(combat, pve, profile.source()))
-            .collect::<Result<Vec<_>>>()?;
+        // Validate shared state once per observer, outside the visible list.
+        self.check_public_attack_authority()?;
+        let observe = |pve| self.creature_attack_observation(combat, pve, profile.source());
+        let mut actors = if let Some(targets) = view {
+            targets
+                .iter()
+                .filter(|target| target.kind.wildlife_id().is_none())
+                .map(|target| {
+                    let pve = combat
+                        .retaliator(target.key)
+                        .ok_or("Population attack lost exact visible creature")?;
+                    observe(pve)
+                })
+                .collect::<Result<Vec<_>>>()?
+        } else if combat.retaliators.len() <= crate::creature_attack_wire::population::MAX_ACTORS {
+            combat
+                .retaliators
+                .iter()
+                .map(observe)
+                .collect::<Result<Vec<_>>>()?
+        } else {
+            Vec::new()
+        };
         actors.sort_by_key(|v| v.creature.entity);
         let frame = crate::creature_attack_wire::population::Frame {
             epoch: self.epoch,

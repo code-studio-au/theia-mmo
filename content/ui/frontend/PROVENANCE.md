@@ -1,3 +1,29 @@
+# Sidekick capital backdrops
+
+The Sidekick faction picker uses two original wide illustrations generated
+with the built-in image generation tool on 2 December 2026. The Dominion
+capital is a highland city and the Covenant capital is a coastal city, as
+described in the Theia Story world bible.
+
+## Dominion High Capital
+
+`dominion-high-capital-v1.png` prompt
+
+> Create a new wide 16:9 painterly fantasy game backdrop for Theia's Dominion character customiser. View the Dominion High Capital from an empty paved highland overlook at eye level. The multicultural stone city steps up a broad windswept plateau in distinct elevated terraces connected by ramps, stairways, and bridges. Sheer escarpments, deep ravines, and a narrow approach form its natural defensive barriers. Show both the stacked city and the drop-offs prominently in the middle distance. Use dark stone, restrained crimson accents, cool mountain haze, and soft late-afternoon light. Match the grounded, richly painted environmental style of the existing customiser, with a quiet open centre for a live full-body character and a clear stone foreground. Landscape background only. No people, animals, text, logos, borders, or UI.
+
+## Covenant High Capital
+
+`covenant-high-capital-v1.png` prompt
+
+> Create a new wide 16:9 painterly fantasy game backdrop for Theia's Covenant character customiser, a companion illustration to a richly painted Dominion highland-capital panorama. View the Covenant High Capital from an empty stone terrace at eye level. The city is a vast multicultural coastal metropolis, with pale stone districts, blue-slate roofs, fortified quays, and a great harbour curving around an open bay. Layer towers, arches, seawalls, and compact neighbourhoods in the middle distance; let the sea and distant headlands show the coastal geography clearly. Use grounded architecture, restrained deep-blue and gold accents, blue sea haze, and soft warm late-afternoon light. Keep the lower third an unobstructed paved foreground and leave the central full-body silhouette area comparatively calm. Landscape background only. No people, animals, text, logos, borders, or UI.
+
+# Sidekick faction crests
+
+`covenant-crest.png` is the Covenant crest from `public/ui/crest.png` in
+Theia Website. `dominion-crest.png` is a PNG copy of that site's published
+`public/ui/dominion-crest.webp`. Both source files are used on the website's
+race selector. The native faction tabs embed the PNGs with their alpha channels.
+
 # Sunset title background
 
 `sunset.png` is a UI-free derivative of the user-supplied

@@ -58,6 +58,17 @@ class FullCatalogue(unittest.TestCase):
                     validate(dict(schema=2, **dict(zip(FIELDS,values[:7])),parts=values[7:]))
         self.assertEqual(len(seen),720)
 
+    def test_hat_does_not_add_fallback_hair(self):
+        from character_appearance import default_values, selected_parts
+        values = default_values()
+        values[2] = 38
+        values[18] = 4
+        self.assertFalse(any(part.startswith('Chr_Hair_') for part in selected_parts(values)))
+        values[18] = 12
+        self.assertIn('Chr_Hair_38', selected_parts(values))
+        values[18] = 0
+        self.assertIn('Chr_Hair_38', selected_parts(values))
+
     def test_custom_dyes_are_bounded_and_preserve_legacy_schemas(self):
         from character_appearance import default_values
         values=default_values()

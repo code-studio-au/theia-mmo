@@ -1,10 +1,18 @@
 //! Bounded startup configuration shared by authority and client identity setup.
 use super::{Binding, EscortPack, Wildlife, authoring};
 use crate::{Result, navigation, procedural, simulation::creatures, targeting::Kind};
+use navigation::spawn_preparation::FieldReport;
 use serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
+use theia_core::coordinates::GlobalPosition;
 
 const MAX_BYTES: u64 = 4096;
+
+mod field;
+mod presentation;
+pub use field::read_field;
+pub use presentation::Presentation;
+pub(super) use presentation::published_identity;
 
 /// Keep pools separate from singleton configuration and unqualified grant modes.
 pub fn validate_launch(args: &[String]) -> Result<()> {
@@ -55,22 +63,24 @@ struct Document {
     access_from: [f64; 3],
     #[serde(default)]
     access_path: Option<u64>,
+    /// The raw schema-4 configuration participates in the input digest.
+    /// Omitting this flag preserves previously published route identities.
+    #[serde(default)]
+    field_enemy_patrols: bool,
 }
 
-/// Fully prepared before simulation or network admission; never deserialized.
-pub struct Loaded {
-    prepared: navigation::spawn_preparation::Prepared,
-    binding: Binding,
+struct Inputs {
+    root: PathBuf,
+    document: Document,
+    zone: theia_zone::Zone,
     creature_bytes: Vec<u8>,
-    navigation: navigation::Store,
-    destinations: Vec<theia_zone::markers::Marker>,
-    directory: PathBuf,
+    definition: creatures::Definition,
+    nav: navigation::Store,
+    digest: Option<[u8; 32]>,
+    field: Option<field::Homes>,
 }
-impl Loaded {
-    pub fn open(path: &Path, source: &procedural::Source) -> Result<Self> {
-        let procedural::Source::Authored(store) = source else {
-            return Err("Population configuration requires an authored world".into());
-        };
+impl Inputs {
+    fn open(path: &Path, store: &crate::authored_world::Store) -> Result<Self> {
         let path = path.canonicalize()?;
         let root = path
             .parent()
@@ -96,10 +106,77 @@ impl Loaded {
         authoring::binding(&zone, document.group, definition.clone())?;
         let nav =
             navigation::Store::open(&contained(root, &document.navigation)?, store.identity())?;
+        let mut digest = if document.schema == 4 {
+            Some(presentation::digest(
+                root,
+                &path,
+                &document,
+                &zone,
+                &creature_bytes,
+                &nav,
+            )?)
+        } else {
+            None
+        };
+        let field = field::Homes::open(root, &zone, &mut digest, document.field_enemy_patrols)?;
+        Ok(Self {
+            root: root.to_path_buf(),
+            document,
+            zone,
+            creature_bytes,
+            definition,
+            nav,
+            digest,
+            field,
+        })
+    }
+}
+
+/// Fully prepared before simulation or network admission; never deserialized.
+pub struct Loaded {
+    prepared: navigation::spawn_preparation::Prepared,
+    binding: Binding,
+    creature_bytes: Vec<u8>,
+    navigation: navigation::Store,
+    query: std::sync::Arc<navigation::query::Query>,
+    destinations: Vec<theia_zone::markers::Marker>,
+    directory: PathBuf,
+}
+impl Loaded {
+    pub fn open(path: &Path, source: &procedural::Source) -> Result<Self> {
+        Ok(Self::load(path, source, false)?.0)
+    }
+    /// Editor-only admission of proposed homes in a staging directory.
+    /// The world server rechecks every published home and refuses any failure.
+    pub fn open_for_export(
+        path: &Path,
+        source: &procedural::Source,
+    ) -> Result<(Self, FieldReport)> {
+        Self::load(path, source, true)
+    }
+    fn load(
+        path: &Path,
+        source: &procedural::Source,
+        for_export: bool,
+    ) -> Result<(Self, FieldReport)> {
+        let procedural::Source::Authored(store) = source else {
+            return Err("Population configuration requires an authored world".into());
+        };
+        let Inputs {
+            root,
+            document,
+            zone,
+            creature_bytes,
+            definition,
+            nav,
+            mut digest,
+            field,
+        } = Inputs::open(path, store)?;
+        let checks = navigation::spawn_preparation::Checks::new(store, &nav)?;
         let (access, access_identity) = if let Some(path_id) = document.access_path {
             let waypoints =
                 authoring::access_waypoints(&zone, document.group, path_id, document.access_from)?;
-            let route = navigation::authored_checks::grounded_route(store, &nav, &waypoints)?;
+            let route = checks.route(&waypoints)?;
             let end = route
                 .last()
                 .ok_or("Empty population access route")?
@@ -116,12 +193,14 @@ impl Loaded {
         } else {
             (document.access_from, None)
         };
-        let (mut prepared, mut binding) = authoring::prepare(
+        let (mut prepared, mut binding) = authoring::prepare_group(
             &zone,
-            document.group,
+            zone.spawn_groups
+                .iter()
+                .find(|g| g.enabled && g.id == document.group)
+                .ok_or("Missing primary spawn group")?,
             definition,
-            store,
-            &nav,
+            &checks,
             document.minimum_spacing_metres,
             access,
         )?;
@@ -167,28 +246,24 @@ impl Loaded {
                 minimum_spacing_metres: 2.5,
                 access_from: marker.position,
             };
-            let pack = navigation::spawn_preparation::check_authored(store, &nav, &request)?
-                .into_prepared()?;
+            let pack = checks.group(&request)?.0.into_prepared()?;
             let approaches = pack
                 .points()
                 .iter()
                 .map(|point| {
-                    navigation::authored_checks::grounded_route(
-                        store,
-                        &nav,
-                        &[marker.position, point.metres()],
-                    )?
-                    .into_iter()
-                    .map(|feet| {
-                        let [x, y, z] = feet.metres();
-                        theia_core::coordinates::GlobalPosition::new([
-                            x,
-                            y + f64::from(crate::world::PAWN_Y),
-                            z,
-                        ])
-                        .ok_or_else(|| "Invalid escort approach position".into())
-                    })
-                    .collect::<Result<Vec<_>>>()
+                    checks
+                        .route(&[marker.position, point.metres()])?
+                        .into_iter()
+                        .map(|feet| {
+                            let [x, y, z] = feet.metres();
+                            theia_core::coordinates::GlobalPosition::new([
+                                x,
+                                y + f64::from(crate::world::PAWN_Y),
+                                z,
+                            ])
+                            .ok_or_else(|| "Invalid escort approach position".into())
+                        })
+                        .collect::<Result<Vec<_>>>()
                 })
                 .collect::<Result<Vec<_>>>()?;
             let slots = prepared.append(pack)?;
@@ -203,6 +278,7 @@ impl Loaded {
                 },
             );
         }
+        let mut requests = Vec::new();
         for group in zone
             .spawn_groups
             .iter()
@@ -230,23 +306,23 @@ impl Loaded {
             } else {
                 return Err("Additional hostile groups need the same pursuing definition and respawn delay in schema 4".into());
             };
-            let access = if document.schema == 4 {
-                authoring::local_access(&zone, group)?
-            } else {
-                access
-            };
-            let (extra, behaviour) = authoring::prepare(
-                &zone,
-                group.id,
-                definition.clone(),
-                store,
-                &nav,
-                document.minimum_spacing_metres,
-                access,
-            )
-            .map_err(|e| format!("Population group '{}': {e}", group.name))?;
+            requests.push(authoring::GroupRequest {
+                group,
+                definition,
+                access: (document.schema != 4).then_some(access),
+            });
+        }
+        let results =
+            authoring::prepare_groups(&zone, &checks, document.minimum_spacing_metres, &requests)?;
+        for (request, result) in requests.into_iter().zip(results) {
+            let group = request.group;
+            let kind = Kind::wildlife(&group.creature);
+            let definition = request.definition;
+            let (extra, behaviour) = result
+                .map_err(|e| format!("Population group {} '{}': {e}", group.id, group.name))?;
             let respawn_ms = behaviour.respawn_ms();
             let slots = prepared.append(extra)?;
+            binding.enemy_names.extend(behaviour.enemy_names);
             binding.ranks.extend(
                 behaviour
                     .ranks
@@ -268,6 +344,24 @@ impl Loaded {
                 }
             }
         }
+        let report = if let Some(homes) = field {
+            let start = prepared.points().len();
+            let report = checks.field(&mut prepared, &homes.rows, !for_export)?;
+            homes.bind(
+                &mut binding,
+                start,
+                &report,
+                &checks,
+                &zone,
+                prepared.points(),
+            )?;
+            if for_export && report.accepted.len() != homes.rows.len() {
+                digest = Some(homes.publish(&report)?);
+            }
+            report
+        } else {
+            FieldReport::default()
+        };
         if prepared.points().len() - binding.wildlife.len() > crate::targeting::MAX_HOSTILES {
             return Err("Prepared wolves exceed the authoritative hostile budget".into());
         }
@@ -281,14 +375,35 @@ impl Loaded {
             Some(crate::terrain::sha256(&bytes))
         };
         prepared.bind_access_identity(access_identity);
-        Ok(Self {
-            prepared,
-            binding,
-            creature_bytes,
-            navigation: nav,
-            destinations,
-            directory: root.to_path_buf(),
-        })
+        binding.inputs = digest;
+        Ok((
+            Self {
+                prepared,
+                binding,
+                creature_bytes,
+                navigation: nav,
+                query: checks.query(),
+                destinations,
+                directory: root.to_path_buf(),
+            },
+            report,
+        ))
+    }
+    /// Checked excursions in the order of admitted supplemental homes.
+    pub fn field_routes(&self) -> &[Vec<Vec<GlobalPosition>>] {
+        self.binding
+            .field_start
+            .map_or(&[], |start| &self.binding.roaming[start..])
+    }
+    /// Optional client proof for a published regional package. Authority
+    /// never reads this report and always recomputes the checked routes.
+    pub fn input_digest(&self) -> Option<serde_json::Value> {
+        let inputs = self.binding.inputs?;
+        let base = crate::targeting::profile_identity(self.prepared.source_identity());
+        let routes = self
+            .binding
+            .route_identity(self.prepared.profile_identity(base));
+        Some(serde_json::json!({"inputs":inputs,"routes":routes}))
     }
     pub fn profile_identity(&self, base: [u8; 32]) -> [u8; 32] {
         self.binding
@@ -316,6 +431,31 @@ impl Loaded {
             .collect()
     }
 
+    pub fn enemy_names(&self) -> std::collections::BTreeMap<Kind, String> {
+        self.binding.enemy_names.clone()
+    }
+    pub fn enemy_models(&self) -> Result<Vec<(Kind, PathBuf)>> {
+        self.binding
+            .enemy_names
+            .keys()
+            .copied()
+            .map(|kind| {
+                let file = kind.enemy_file().ok_or("Missing enemy appearance")?;
+                Ok((
+                    kind,
+                    contained(&self.directory, &format!("enemies/{file}"))?,
+                ))
+            })
+            .collect()
+    }
+    pub fn enemy_spawns(
+        &self,
+    ) -> impl Iterator<Item = (u64, theia_core::coordinates::GlobalPosition)> {
+        self.binding
+            .ranks
+            .iter()
+            .filter_map(|(&slot, kind)| Some((kind.enemy_group()?, self.prepared.points()[slot])))
+    }
     pub fn wildlife_spawns(
         &self,
     ) -> impl Iterator<Item = (Kind, theia_core::coordinates::GlobalPosition)> {
@@ -358,7 +498,12 @@ impl Loaded {
     pub fn pursuit_worker(&self) -> Result<Option<navigation::worker::Worker>> {
         self.definition()
             .aggro()
-            .map(|_| navigation::worker::Worker::load(&self.navigation))
+            .map(|_| {
+                navigation::worker::Worker::from_shared(
+                    self.query.clone(),
+                    self.navigation.identity(),
+                )
+            })
             .transpose()
     }
     pub fn destinations(&self) -> &[theia_zone::markers::Marker] {
@@ -395,6 +540,19 @@ fn contained(root: &Path, value: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn field_enemy_patrols_are_opt_in_for_previously_published_maps() {
+        let mut raw = serde_json::json!({
+            "schema": 4, "zone": "zone.json", "group": 1, "creature": "creature.json",
+            "navigation": "navigation", "minimum_spacing_metres": 3., "access_from": [0., 0., 0.]
+        });
+        let existing: Document = serde_json::from_value(raw.clone()).unwrap();
+        assert!(!existing.field_enemy_patrols);
+        raw["field_enemy_patrols"] = true.into();
+        let updated: Document = serde_json::from_value(raw).unwrap();
+        assert!(updated.field_enemy_patrols);
+    }
+
     #[test]
     fn passive_launch_requires_classic_authored_combat_and_refuses_singleton_modes() {
         let valid: Vec<String> = [

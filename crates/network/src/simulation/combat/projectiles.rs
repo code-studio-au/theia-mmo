@@ -109,9 +109,9 @@ impl Authority {
             .global_position(hit.actor.entity.value())
             .and_then(anchor)
             .zip(
-                self.creatures
-                    .iter()
-                    .find(|c| c.key == hit.target && c.current > 0)
+                world
+                    .creature_health(&self.creatures, hit.target)
+                    .filter(|c| c.current > 0)
                     .and_then(|c| anchor(c.position)),
             );
         let Some((position, target_position)) = positions else {
@@ -166,10 +166,9 @@ impl Authority {
                     .and_then(|a| a.life.as_ref())
                     .map(|p| p.state.key())
             });
-            let target = self
-                .creatures
-                .iter()
-                .find(|c| c.key == active.hit.target && c.current > 0)
+            let target = world
+                .creature_health(&self.creatures, active.hit.target)
+                .filter(|c| c.current > 0)
                 .map(|c| c.position);
             match advance_one(active, world, source, target) {
                 Step::Continue => {}

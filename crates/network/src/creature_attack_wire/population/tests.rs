@@ -105,7 +105,7 @@ fn malformed_or_foreign_frames_never_change_current_presentation() {
     assert_eq!(state.current(), Some(&initial));
 }
 #[test]
-fn replacement_and_empty_frames_retire_windups_without_resurrecting_old_entities() {
+fn omitted_windups_stop_and_reentry_requires_a_newer_full_frame() {
     let profile = profile();
     for rate in [TickRate::Hz20, TickRate::Hz30, TickRate::Hz60] {
         let mut state = PopulationState::new(profile.clone(), key(1).epoch, rate, [1; 32]).unwrap();
@@ -119,13 +119,6 @@ fn replacement_and_empty_frames_retire_windups_without_resurrecting_old_entities
         assert!(state.active_at(key(1), 11).is_none());
         assert!(state.active_at(key(3), 11).is_some());
         assert_eq!(state.apply(&old_bytes), Ok(Applied::Stale));
-        let revived = frame(&profile, rate, &[1, 3, 4], 12);
-        assert!(
-            state
-                .apply(&encode(&profile, rate, &revived).unwrap())
-                .is_err()
-        );
-        assert_eq!(state.current(), Some(&replacement));
         let mut conflict = replacement.clone();
         conflict.actors[0].windup = None;
         assert!(
@@ -141,15 +134,15 @@ fn replacement_and_empty_frames_retire_windups_without_resurrecting_old_entities
             Ok(Applied::Changed)
         );
         assert!(state.active_at(key(4), 12).is_none());
-        assert!(
-            state
-                .apply(&encode(&profile, rate, &frame(&profile, rate, &[3], 13)).unwrap())
-                .is_err()
-        );
+        let returning = frame(&profile, rate, &[1, 3], 13);
         assert_eq!(
-            state.apply(&encode(&profile, rate, &frame(&profile, rate, &[5], 13)).unwrap()),
+            state.apply(&encode(&profile, rate, &returning).unwrap()),
             Ok(Applied::Changed)
         );
+        assert_eq!(state.current(), Some(&returning));
+        assert!(state.active_at(key(1), 13).is_some());
+        assert_eq!(state.apply(&old_bytes), Ok(Applied::Stale));
+        assert!(state.active_at(key(4), 13).is_none());
         assert_eq!(state.world(), [1; 32]);
     }
     assert!(PopulationState::new(profile, key(1).epoch, TickRate::Hz30, [0; 32]).is_err());

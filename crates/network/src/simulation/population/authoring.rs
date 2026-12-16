@@ -26,7 +26,10 @@ fn group(zone: &Zone, id: u64) -> Result<&SpawnGroup> {
 
 /// Placement-only request; creature/model/lifecycle admission is separate.
 pub fn request(zone: &Zone, id: u64, spacing: f64, access: [f64; 3]) -> Result<Request> {
-    let group = group(zone, id)?;
+    group_request(group(zone, id)?, spacing, access)
+}
+
+fn group_request(group: &SpawnGroup, spacing: f64, access: [f64; 3]) -> Result<Request> {
     let request = Request {
         schema: 1,
         id: format!("theia.zone.spawn.{}", group.id),
@@ -93,12 +96,25 @@ pub fn access_waypoints(
 /// Resolve the saved group's creature and lifecycle before expensive placement.
 /// Explicit model bindings must wait for the presentation catalog adapter.
 pub fn binding(zone: &Zone, id: u64, definition: Definition) -> Result<Binding> {
-    let group = group(zone, id)?;
+    group_binding(group(zone, id)?, definition)
+}
+
+pub(super) fn group_binding(group: &SpawnGroup, definition: Definition) -> Result<Binding> {
     if usize::from(group.target_alive) > crate::targeting::MAX_TARGETS {
         return Err("Saved population exceeds the runtime 16-target limit".into());
     }
-    if group.model.is_some() {
-        return Err("Saved population model binding is not connected".into());
+    let enemy = group
+        .model
+        .as_deref()
+        .map(|model| {
+            crate::targeting::Enemy::from_model(model).ok_or("Unknown authored enemy model")
+        })
+        .transpose()?;
+    if enemy.is_some()
+        && (definition.aggro().is_none()
+            || (enemy.is_some_and(|v| v.boss()) && group.target_alive != 1))
+    {
+        return Err("Enemy groups need pursuit and a single actor for a named boss".into());
     }
     if group.patrol_path.is_some() && definition.aggro().is_none() {
         return Err(
@@ -107,7 +123,38 @@ pub fn binding(zone: &Zone, id: u64, definition: Definition) -> Result<Binding> 
     }
     let creature = theia_core::content::ContentId::new(&group.creature)
         .ok_or("Invalid population creature reference")?;
-    Binding::new(&creature, definition, group.respawn_seconds)
+    let mut binding = Binding::new(&creature, definition, group.respawn_seconds)?;
+    let rank = match group.rank {
+        theia_zone::spawn_groups::Rank::Standard => None,
+        theia_zone::spawn_groups::Rank::Neutral => Some(crate::targeting::Kind::NeutralWolf),
+        theia_zone::spawn_groups::Rank::Dangerous => Some(crate::targeting::Kind::DangerousWolf),
+        theia_zone::spawn_groups::Rank::VeteranNeutral => {
+            Some(crate::targeting::Kind::VeteranNeutralWolf)
+        }
+        theia_zone::spawn_groups::Rank::VeteranDangerous => {
+            Some(crate::targeting::Kind::VeteranDangerousWolf)
+        }
+    };
+    let rank = if let Some(enemy) = enemy {
+        let kind = crate::targeting::Kind::Enemy {
+            enemy,
+            group: group.id,
+            neutral: rank.is_some_and(|k| k.neutral()),
+        };
+        binding.enemy_names.insert(kind, group.name.clone());
+        Some(kind)
+    } else {
+        rank
+    };
+    if let Some(rank) = rank {
+        if binding.definition().aggro().is_none() {
+            return Err("Ranked creatures require a pursuing creature definition".into());
+        }
+        binding
+            .ranks
+            .extend((0..usize::from(group.target_alive)).map(|slot| (slot, rank)));
+    }
+    Ok(binding)
 }
 
 /// Check one explicitly selected group against the supplied immutable world/nav
@@ -121,30 +168,101 @@ pub fn prepare(
     spacing: f64,
     access: [f64; 3],
 ) -> Result<(spawn_preparation::Prepared, Binding)> {
-    let mut binding = binding(zone, id, definition)?;
-    let request = request(zone, id, spacing, access)?;
-    let prepared =
-        spawn_preparation::check_authored(store, navigation, &request)?.into_prepared()?;
     let group = group(zone, id)?;
-    let rank = match group.rank {
-        theia_zone::spawn_groups::Rank::Standard => None,
-        theia_zone::spawn_groups::Rank::Neutral => Some(crate::targeting::Kind::NeutralWolf),
-        theia_zone::spawn_groups::Rank::Dangerous => Some(crate::targeting::Kind::DangerousWolf),
-        theia_zone::spawn_groups::Rank::VeteranNeutral => {
-            Some(crate::targeting::Kind::VeteranNeutralWolf)
+    let checks = spawn_preparation::Checks::new(store, navigation)?;
+    prepare_group(zone, group, definition, &checks, spacing, access)
+}
+
+pub(super) struct GroupRequest<'a> {
+    pub group: &'a SpawnGroup,
+    pub definition: Definition,
+    /// Earlier schemas have one mandatory player access point. Separated
+    /// schema-4 sites use the local terrain under their boundary instead.
+    pub access: Option<[f64; 3]>,
+}
+
+/// Validate independent groups on bounded loader threads. A single verified
+/// graph is shared read-only. Results are joined in authored order so a
+/// respawn slot or profile hash cannot depend on scheduling or CPU count.
+pub(super) fn prepare_groups(
+    zone: &Zone,
+    checks: &spawn_preparation::Checks<'_>,
+    spacing: f64,
+    requests: &[GroupRequest<'_>],
+) -> Result<Vec<Result<(spawn_preparation::Prepared, Binding)>>> {
+    let prepare = |request: &GroupRequest<'_>| {
+        let attempt = |access| {
+            prepare_group(
+                zone,
+                request.group,
+                request.definition.clone(),
+                checks,
+                spacing,
+                access,
+            )
+        };
+        if let Some(access) = request.access {
+            return attempt(access);
         }
-        theia_zone::spawn_groups::Rank::VeteranDangerous => {
-            Some(crate::targeting::Kind::VeteranDangerousWolf)
+        // A vertex can fall on a tree, cliff or the edge of a baked island.
+        // Try at most three more authored boundary anchors. A retry must pass
+        // the complete support, spacing, reachability and roaming checks for
+        // every member of the group. Explicit player accesses never retry.
+        let first = attempt(local_access(zone, request.group)?);
+        if first.is_err()
+            && let Some(ground) = &zone.imported_terrain
+        {
+            for &[x, z] in request.group.volume.polygon().iter().skip(1).take(3) {
+                if let Ok(y) = ground.height([x, z])
+                    && let Ok(prepared) = attempt([x, f64::from(y), z])
+                {
+                    return Ok(prepared);
+                }
+            }
         }
+        first
     };
-    if let Some(rank) = rank {
-        if binding.definition().aggro().is_none() {
-            return Err("Ranked wolves require a pursuing creature definition".into());
-        }
-        binding
-            .ranks
-            .extend((0..request.count).map(|slot| (slot, rank)));
+    if requests.len() < 16 {
+        return Ok(requests.iter().map(prepare).collect());
     }
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(8);
+    std::thread::scope(|scope| {
+        let workers = requests
+            .chunks(requests.len().div_ceil(workers))
+            .map(|chunk| {
+                std::thread::Builder::new()
+                    .name("spawn-check".into())
+                    .spawn_scoped(scope, move || chunk.iter().map(prepare).collect::<Vec<_>>())
+            })
+            .collect::<std::io::Result<Vec<_>>>()?;
+        let mut results = Vec::with_capacity(requests.len());
+        for worker in workers {
+            results.extend(
+                worker
+                    .join()
+                    .map_err(|_| "Spawn validation worker failed")?,
+            );
+        }
+        Ok(results)
+    })
+}
+
+/// The loaded zone has already passed full validation. Repeating it for
+/// hundreds of groups would rescan all terrain, scenery and paths each time.
+pub(super) fn prepare_group(
+    zone: &Zone,
+    group: &SpawnGroup,
+    definition: Definition,
+    checks: &spawn_preparation::Checks<'_>,
+    spacing: f64,
+    access: [f64; 3],
+) -> Result<(spawn_preparation::Prepared, Binding)> {
+    let mut binding = group_binding(group, definition)?;
+    let request = group_request(group, spacing, access)?;
+    let (checked, mut routes_for_group) = checks.group(&request)?;
+    let prepared = checked.into_prepared()?;
     if let Some(path_id) = group.patrol_path {
         let path = zone
             .paths
@@ -171,9 +289,9 @@ pub fn prepare(
             let waypoints: Vec<_> = std::iter::once(home.metres())
                 .chain(path.points.iter().copied())
                 .collect();
-            let mut route =
-                navigation::authored_checks::grounded_route(store, navigation, &waypoints)
-                    .map_err(|e| format!("Patrol '{}' for enemy {}: {e}", path.name, index + 1))?;
+            let mut route = routes_for_group
+                .route(&waypoints)
+                .map_err(|e| format!("Patrol '{}' for enemy {}: {e}", path.name, index + 1))?;
             // Keep idle routes well inside each actor's preloaded 3x3 collision
             // patch, even when the home is adjacent to a chunk boundary.
             if route.len() > 128 || route.iter().any(|p| !within_home(p.metres())) {
@@ -198,18 +316,21 @@ pub fn prepare(
                     .rem_euclid(std::f64::consts::TAU);
                 let radius = group.roam_radius_metres * if attempt < 8 { 0.85 } else { 0.4 };
                 let [x, y, z] = home.metres();
-                let goal = [x + angle.cos() * radius, y, z + angle.sin() * radius];
+                let mut goal = [x + angle.cos() * radius, y, z + angle.sin() * radius];
+                // Follow the imported surface instead of asking Landmass
+                // to find every point at exactly the home elevation on a hill.
+                if let Some(terrain) = &zone.imported_terrain
+                    && let Ok(height) = terrain.height([goal[0], goal[2]])
+                {
+                    goal[1] = f64::from(height);
+                }
                 let Some(goal_position) = theia_core::coordinates::GlobalPosition::new(goal) else {
                     continue;
                 };
                 if !group.volume.contains(goal_position) {
                     continue;
                 }
-                let Ok(mut route) = navigation::authored_checks::grounded_route(
-                    store,
-                    navigation,
-                    &[home.metres(), goal],
-                ) else {
+                let Ok(mut route) = routes_for_group.route(&[home.metres(), goal]) else {
                     continue;
                 };
                 if route.len() > 128

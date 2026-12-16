@@ -71,6 +71,7 @@ pub(super) struct PreparedRetaliation {
     pub(super) npc: EntityKey,
     policy: retaliation::State,
 }
+pub(super) type Encounter = (EntityKey, theia_core::pursuit::Mode, Option<LifeKey>);
 impl Authority {
     pub(super) fn retired_player(&mut self, id: u64, rate: theia_core::time::TickRate) {
         if self
@@ -103,11 +104,71 @@ impl Authority {
     }
 }
 impl Combat {
+    /// All authored retaliators plus nearby or engaged individual lives.
+    /// Keep stable slot order even with overlapping player neighbourhoods.
+    pub(super) fn active_retaliators(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..if self.field_retaliator_start == usize::MAX {
+            self.retaliators.len()
+        } else {
+            0
+        })
+            .chain(self.awake_slots.iter().copied())
+    }
+    pub(in crate::simulation) fn engaged_field_lives(
+        &self,
+    ) -> impl Iterator<Item = EntityKey> + '_ {
+        use theia_core::pursuit::Mode;
+        self.awake_slots
+            .iter()
+            .copied()
+            .skip_while(|&i| i < self.field_retaliator_start)
+            .filter_map(|i| {
+                let actor = &self.retaliators[i];
+                let engaged = actor.error.is_some()
+                    || actor.policy.target().is_some()
+                    || actor.policy.windup_until().is_some()
+                    || actor.pursuit.as_ref().is_some_and(|runtime| {
+                        matches!(
+                            runtime.directive().mode,
+                            Mode::Attack | Mode::Chase | Mode::Return
+                        )
+                    })
+                    || self
+                        .population_threat
+                        .get(i)
+                        .is_some_and(|t| !t.ready() || !t.table.entries().is_empty());
+                engaged.then_some(actor.npc)
+            })
+    }
+    pub(super) fn threats_ready(&self) -> bool {
+        self.population_threat.is_empty()
+            || (self.population_threat.len() == self.retaliators.len()
+                && self
+                    .active_retaliators()
+                    .all(|slot| self.population_threat[slot].ready()))
+    }
+    fn retaliator_mut(&mut self, npc: EntityKey) -> Option<&mut Authority> {
+        if let Some(pve) = &mut self.pve {
+            return (pve.npc == npc).then_some(pve);
+        }
+        let slot = *self.retaliator_slots.get(&npc.entity.value())?;
+        self.retaliators.get_mut(slot).filter(|p| p.npc == npc)
+    }
+    fn retaliator(&self, npc: EntityKey) -> Option<&Authority> {
+        self.pve
+            .as_ref()
+            .filter(|actor| actor.npc == npc)
+            .or_else(|| {
+                let slot = *self.retaliator_slots.get(&npc.entity.value())?;
+                self.retaliators.get(slot).filter(|p| p.npc == npc)
+            })
+    }
     pub(in crate::simulation::combat) fn population_encounter(
         &self,
         npc: EntityKey,
     ) -> Option<(theia_core::pursuit::Mode, Option<LifeKey>)> {
-        let actor = self.retaliators.iter().find(|p| p.npc == npc)?;
+        let slot = *self.retaliator_slots.get(&npc.entity.value())?;
+        let actor = self.retaliators.get(slot).filter(|p| p.npc == npc)?;
         let directive = actor.pursuit.as_ref()?.directive();
         Some((
             if actor.error.is_some() {
@@ -120,7 +181,7 @@ impl Combat {
     }
     pub(super) fn population_target_ready(&self, npc: EntityKey) -> bool {
         self.reset.as_ref().is_none_or(|reset| reset.ready())
-            && self.population_threat.iter().all(|threat| threat.ready())
+            && self.threats_ready()
             && self.population_encounter(npc).is_none_or(|(mode, _)| {
                 matches!(
                     mode,
@@ -142,9 +203,7 @@ impl Combat {
         };
         Some((pve.npc, mode, directive.target))
     }
-    pub(in crate::simulation::combat) fn checked_reset_encounters(
-        &self,
-    ) -> Result<Vec<(EntityKey, theia_core::pursuit::Mode, Option<LifeKey>)>> {
+    pub(in crate::simulation::combat) fn checked_reset_encounters(&self) -> Result<Vec<Encounter>> {
         let actors = self.pve.iter().chain(&self.retaliators);
         let encounters = actors
             .map(|pve| {
@@ -159,16 +218,61 @@ impl Combat {
                 Ok((pve.npc, directive.mode, directive.target))
             })
             .collect::<Result<Vec<_>>>()?;
+        // Retaliators are installed in immutable creature slot order with
+        // wildlife omitted. Respawning changes the exact key in the same
+        // slot, so one forward scan validates membership and uniqueness.
+        let mut creatures = self.creatures.iter();
         if encounters.is_empty()
             || encounters.len() + self.wildlife_count != self.creatures.len()
             || encounters.len() > crate::targeting::MAX_HOSTILES
             || encounters
                 .iter()
-                .any(|(npc, _, _)| !self.creatures.iter().any(|c| c.key == *npc))
+                .any(|(npc, _, _)| !creatures.any(|c| c.key == *npc))
         {
             return Err("Reset requires exact bounded creature encounters".into());
         }
         Ok(encounters)
+    }
+    /// Full registry checks run at admission. Field slots are immutable, so
+    /// subsequent checks only touch the currently simulated incarnations.
+    pub(super) fn checked_awake_encounters(
+        &self,
+        world: &World,
+    ) -> Result<Vec<(usize, Encounter)>> {
+        if !world.has_field() {
+            return Ok(self
+                .checked_reset_encounters()?
+                .into_iter()
+                .enumerate()
+                .collect());
+        }
+        if self.retaliators.len() + self.wildlife_count != self.creatures.len()
+            || self.retaliators.len() != self.retaliator_slots.len()
+            || self.awake_slots.is_empty()
+        {
+            return Err("Field creature registry is inconsistent".into());
+        }
+        self.awake_slots
+            .iter()
+            .map(|&slot| {
+                let actor = self
+                    .retaliators
+                    .get(slot)
+                    .ok_or("Missing active retaliator")?;
+                if actor.error.is_some()
+                    || self.retaliator_slots.get(&actor.npc.entity.value()) != Some(&slot)
+                    || self.creature_at(world, actor.npc).is_none()
+                {
+                    return Err("Active field encounter lost authority".into());
+                }
+                let directive = actor
+                    .pursuit
+                    .as_ref()
+                    .ok_or("Field lost pursuit")?
+                    .directive();
+                Ok((slot, (actor.npc, directive.mode, directive.target)))
+            })
+            .collect()
     }
     pub(in crate::simulation) fn player_alive(&self, id: u64) -> bool {
         self.lives.is_none()
@@ -255,12 +359,7 @@ impl Combat {
         else {
             return Ok(None);
         };
-        let Some(pve) = self
-            .pve
-            .iter()
-            .chain(&self.retaliators)
-            .find(|p| p.npc == victim)
-        else {
+        let Some(pve) = self.retaliator(victim) else {
             return Ok(None);
         };
         if pve.error.is_some()
@@ -286,10 +385,7 @@ impl Combat {
     }
     pub(super) fn commit_retaliation_attempt(&mut self, prepared: Option<PreparedRetaliation>) {
         if let Some(prepared) = prepared {
-            self.pve
-                .iter_mut()
-                .chain(&mut self.retaliators)
-                .find(|p| p.npc == prepared.npc)
+            self.retaliator_mut(prepared.npc)
                 .expect("Prepared retaliation authority")
                 .policy = prepared.policy;
         }
@@ -308,12 +404,7 @@ impl Combat {
         match self.prepare_retaliation_attempt(world, attacker, victim, remaining) {
             Ok(policy) => self.commit_retaliation_attempt(policy),
             Err(error) => {
-                if let Some(pve) = self
-                    .pve
-                    .iter_mut()
-                    .chain(&mut self.retaliators)
-                    .find(|p| p.npc == victim)
-                {
+                if let Some(pve) = self.retaliator_mut(victim) {
                     pve.error = Some(error.to_string());
                 }
             }
@@ -336,11 +427,7 @@ impl Combat {
         let Some(position) = world.global_position(key.actor.entity.value()) else {
             return false;
         };
-        let Some(creature) = self
-            .creatures
-            .iter()
-            .find(|c| c.key == npc && c.current > 0)
-        else {
+        let Some(creature) = self.creature_at(world, npc).filter(|c| c.current > 0) else {
             return false;
         };
         let distance: f64 = position
@@ -422,17 +509,22 @@ impl Combat {
             self.advance_retaliator(world, &mut pve);
             self.pve = Some(pve);
         }
+        let active: Vec<_> = self.active_retaliators().collect();
         let mut population = std::mem::take(&mut self.retaliators);
-        for pve in &mut population {
-            self.advance_retaliator(world, pve);
+        for slot in active {
+            let pve = &mut population[slot];
+            // Idle population members have no clocked action. Wake on the
+            // same tick as acquisition or an incoming hit.
+            if pve.policy.target().is_some() || pve.policy.windup_until().is_some() {
+                self.advance_retaliator(world, pve);
+            }
         }
         self.retaliators = population;
     }
     fn advance_retaliator(&mut self, world: &mut World, pve: &mut Authority) {
         let alive = self
-            .creatures
-            .iter()
-            .any(|c| c.key == pve.npc && c.current > 0);
+            .creature_at(world, pve.npc)
+            .is_some_and(|c| c.current > 0);
         let physical_ready = self
             .physical
             .as_ref()
@@ -634,6 +726,7 @@ impl World {
             return Err("Population pursuit navigation unavailable".into());
         }
         self.enable_passive_population_player_life(profile.clone())?;
+        let field_start = self.has_field().then(|| self.field_start());
         let combat = self.combat.as_mut().unwrap();
         combat.retaliators = combat
             .creatures
@@ -652,6 +745,24 @@ impl World {
                 metrics: Metrics::default(),
                 pursuit: None,
             })
+            .collect();
+        if let Some(start) = field_start {
+            combat.field_retaliator_start = combat.creatures[..start]
+                .iter()
+                .filter(|c| {
+                    self.targets[&c.key.entity.value()]
+                        .kind
+                        .wildlife_id()
+                        .is_none()
+                })
+                .count();
+            combat.awake_slots = (0..combat.field_retaliator_start).collect();
+        }
+        combat.retaliator_slots = combat
+            .retaliators
+            .iter()
+            .enumerate()
+            .map(|(slot, pve)| (pve.npc.entity.value(), slot))
             .collect();
         if let Some(settings) = settings {
             let worker = self.population_navigation.take().unwrap();
@@ -731,7 +842,7 @@ impl World {
             combat
                 .pve
                 .iter()
-                .chain(&combat.retaliators)
+                .chain(combat.active_retaliators().map(|i| &combat.retaliators[i]))
                 .find_map(|p| p.error.as_deref())
         })
     }
@@ -784,7 +895,7 @@ impl World {
             windup: combat
                 .pve
                 .iter()
-                .chain(&combat.retaliators)
+                .chain(combat.active_retaliators().map(|i| &combat.retaliators[i]))
                 // Another attacker can kill this player later in the same tick,
                 // after an earlier controller has retained its pending windup.
                 // Never publish that stale telegraph on a dead life.
@@ -813,7 +924,11 @@ impl World {
             self.combat = Some(combat);
         }
     }
-    fn reset_life_controls(&mut self, id: u64, home: Option<GlobalPosition>) -> Result<()> {
+    pub(in crate::simulation) fn reset_life_controls(
+        &mut self,
+        id: u64,
+        home: Option<GlobalPosition>,
+    ) -> Result<()> {
         let actor = self
             .players
             .get_mut(&id)

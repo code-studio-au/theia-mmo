@@ -85,15 +85,14 @@ pub(super) fn publish(
     let Some(profile) = world.public_population_attack_profile().cloned() else {
         return Ok(());
     };
-    let view = world
-        .public_population_attack_snapshot()?
-        .ok_or("Missing population attack observation")?;
-    let bytes = wire::encode(&profile, world.tick_rate(), &view)?;
     let mut slow = Vec::new();
     for (&id, peer) in peers.iter_mut() {
         if !peer.public_presentation_ready {
             continue;
         }
+        let view = world
+            .public_population_attack_snapshot_for(peer.actor)?
+            .ok_or("Missing population attack observation")?;
         if let Some(old) = &peer.public_population_attack_sent {
             // Leave/retirement can occur between fixed ticks. Defer that full
             // update to the next authority tick instead of publishing conflicting
@@ -108,6 +107,7 @@ pub(super) fn publish(
                 continue;
             }
         }
+        let bytes = wire::encode(&profile, world.tick_rate(), &view)?;
         if !server.can_send_message(
             id,
             crate::renet_transport::CREATURE_ATTACK_CHANNEL,
@@ -128,7 +128,7 @@ pub(super) fn publish(
         );
         stats.public_attack_max_frame_bytes = stats.public_attack_max_frame_bytes.max(bytes.len());
         stats.public_attack_states_sent = stats.public_attack_states_sent.saturating_add(1);
-        peer.public_population_attack_sent = Some(view.clone());
+        peer.public_population_attack_sent = Some(view);
     }
     stats.public_attack_backpressure_disconnects = stats
         .public_attack_backpressure_disconnects

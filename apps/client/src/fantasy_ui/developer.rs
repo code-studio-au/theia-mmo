@@ -21,7 +21,6 @@ pub(super) struct Speed {
     reset_from: Option<u64>,
     reset_started: Option<std::time::Instant>,
     pub reset_status: String,
-    can_reset: bool,
     pending: Option<Task<Result<(), String>>>,
     error: Option<String>,
 }
@@ -39,7 +38,6 @@ impl Speed {
             reset_from: None,
             reset_started: None,
             reset_status: "Returns to your starting point and clears falling movement.".into(),
-            can_reset: true,
             pending: None,
             error: None,
         }
@@ -53,7 +51,7 @@ impl Speed {
         }
     }
     pub fn reset_position(&mut self) {
-        if !self.can_reset || self.reset_from.is_some() {
+        if self.reset_from.is_some() {
             return;
         }
         let Some(stream) = self.stream else {
@@ -83,13 +81,13 @@ pub(super) fn install(app: &mut App) {
         .filter(|p| p.is_absolute())
     {
         let mut speed = Speed::new(path);
-        if app
+        // A restored character can enter away from the package's saved spawn.
+        // This position is only used to verify the incoming server correction.
+        speed.home = app
             .world()
-            .contains_resource::<crate::authored_scene::Scene>()
-        {
-            speed.can_reset = false;
-            speed.reset_status = "Position reset is available in terrain walkthroughs.".into();
-        }
+            .get_resource::<crate::authored_scene::Scene>()
+            .and_then(|scene| scene.player_spawn())
+            .map(|feet| feet.metres());
         app.insert_resource(speed);
     }
     app.add_systems(Update, update);
@@ -175,7 +173,7 @@ fn update(
     };
     let reset_label = speed
         .as_ref()
-        .map_or("Reset requires a local developer walkthrough.", |s| {
+        .map_or("Reset requires a local developer playtest.", |s| {
             s.reset_status.as_str()
         });
     for mut text in &mut reset_labels {

@@ -11,7 +11,7 @@ use theia_network::{
     content::Manifest,
     terrain::{Terrain, sha256},
 };
-const MAX_VISUAL_TRIANGLES: usize = 262_144;
+pub(super) const MAX_VISUAL_TRIANGLES: usize = 262_144;
 const MAX_EXPORT_BYTES: usize = 64 * 1024 * 1024;
 const CYLINDER_ERROR_METRES: f64 = 0.001;
 

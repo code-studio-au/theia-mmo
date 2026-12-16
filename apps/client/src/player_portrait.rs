@@ -112,9 +112,23 @@ fn tick(world: &mut World) {
             let Some(root) = root else {
                 return;
             };
-            if crate::modular_hero::applied(world, root) != Some(appearance) {
-                return;
-            }
+            let (root, centre, extent, joint_name) = if let Some(look) = appearance.sidekick() {
+                let Some(root) = crate::sidekick_avatar::visible_root(world, root) else {
+                    return;
+                };
+                let race = &theia_core::appearance::sidekick::races()[look.race()];
+                let cat = world.resource::<crate::sidekick_lab::model::Catalogue>();
+                let Some(race) = cat.races.iter().find(|entry| entry.id == race.id) else {
+                    return;
+                };
+                (root, Vec3::new(0., race.height - 0.12, 0.08), 0.40, "head")
+            } else {
+                if crate::modular_hero::applied(world, root) != Some(appearance) {
+                    return;
+                }
+                let (centre, extent) = face_frame(appearance.values()[0]);
+                (root, centre, extent, "Head")
+            };
             let mut entries = vec![root];
             let mut layers = Vec::new();
             let mut i = 0;
@@ -135,13 +149,12 @@ fn tick(world: &mut World) {
                         .insert(original.unwrap_or_default().with(LAYER));
                 }
             }
-            let (centre, extent) = face_frame(appearance.values()[0]);
             let eye_anchor = entries.iter().find_map(|entity| {
                 let skin = world.get::<bevy::mesh::skinning::SkinnedMesh>(*entity)?;
                 let (index, joint) = skin.joints.iter().enumerate().find(|(_, joint)| {
                     world
                         .get::<Name>(**joint)
-                        .is_some_and(|name| name.as_str() == "Head")
+                        .is_some_and(|name| name.as_str() == joint_name)
                 })?;
                 let bindposes = world
                     .get_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()?

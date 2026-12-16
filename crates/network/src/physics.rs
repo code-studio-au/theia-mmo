@@ -1,8 +1,11 @@
 //! Shared Avian scene queries for authoritative movement and client clearance.
 //! Only approved world geometry is inserted. Characters are never obstacles.
-use avian3d::prelude::*;
-use bevy::{ecs::system::SystemState, prelude::*, time::TimeUpdateStrategy};
-use std::{sync::Mutex, time::Duration};
+use avian3d::{
+    collider_tree::{ColliderTreeProxy, ColliderTrees},
+    prelude::*,
+};
+use bevy::{ecs::system::SystemState, prelude::*};
+use std::sync::Mutex;
 
 pub const SOLID: u32 = 1;
 pub const GROUND: u32 = 2;
@@ -45,29 +48,39 @@ pub struct StaticScene {
 
 impl StaticScene {
     pub fn new(colliders: Vec<PlacedCollider>) -> Self {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TransformPlugin, PhysicsPlugins::default()))
-            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
-                1. / 60.,
-            )));
+        // A large regional population can retain thousands of collision
+        // patches. A full physics App per patch retains its solver, schedules
+        // and reflection registries after startup. Populate Avian's static
+        // query data directly for these immutable, translation-only bodies.
+        let mut world = World::new();
+        let mut trees = ColliderTrees::default();
+        let unit = PhysicsLengthUnit::default().0;
+        let growth = unit * NarrowPhaseConfig::default().contact_tolerance;
         for collider in &colliders {
-            app.world_mut().spawn(collider.bundle());
+            let layers = CollisionLayers::new(collider.layer, 0u32);
+            let bounds = collider.shape.aabb(collider.center, Quat::IDENTITY, growth);
+            let margin =
+                ColliderAabbMargin::from_bounding_radius(collider.shape.bounding_radius(), unit);
+            let entity = world
+                .spawn((
+                    Position(collider.center),
+                    Rotation(Quat::IDENTITY),
+                    collider.shape.clone(),
+                    bounds,
+                    layers,
+                ))
+                .id();
+            trees.static_tree.add_proxy(
+                bounds.grow(Vec3::splat(margin.0)).into(),
+                ColliderTreeProxy {
+                    collider: entity,
+                    body: Some(entity),
+                    layers,
+                    flags: Default::default(),
+                },
+            );
         }
-        app.finish();
-        app.cleanup();
-        // Query-scene startup can run inside another Bevy system. Execute its
-        // tiny schedules locally rather than requiring free shared-pool workers.
-        for (_, schedule) in app
-            .world_mut()
-            .resource_mut::<bevy::ecs::schedule::Schedules>()
-            .iter_mut()
-        {
-            schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
-        }
-        // Initialize transforms and static broad phase before the first query.
-        app.update();
-        app.update();
-        let mut world = std::mem::take(app.world_mut());
+        world.insert_resource(trees);
         let state = QueryState::new(&mut world);
         Self {
             colliders,
@@ -308,26 +321,26 @@ impl StaticScene {
         closest
     }
 
-    /// Binary GJK intersections can conservatively include near-separated shapes.
-    /// Resolve only those BVH candidates with signed contact depth before
-    /// rejecting a kinematic pose. Unsupported pairs fail closed.
+    /// Use broad-phase candidates directly. The binary intersection dispatcher
+    /// can omit capsule/heightfield pairs even when their signed contact is
+    /// penetrating. This matters at steep banks where a sweep can end inside
+    /// a neighbouring triangle. Unsupported contact pairs fail closed.
     pub fn penetrates(&self, shape: &Collider, position: Vec3, mask: u32, tolerance: f32) -> bool {
         let mut data = self.query.lock().expect("Avian query lock");
         let (world, state) = &mut *data;
         let query = state.get(world).expect("Initialized Avian query state");
-        query
-            .shape_intersections(
-                shape,
-                position,
-                Quat::IDENTITY,
-                &SpatialQueryFilter::from_mask(mask),
-            )
-            .into_iter()
-            .any(|entity| {
+        let filter = SpatialQueryFilter::from_mask(mask);
+        let mut blocked = false;
+        query.aabb_intersections_with_aabb_callback(
+            shape.aabb(position, Quat::IDENTITY, 0.),
+            |entity| {
+                if !filter.test(entity, *world.get::<CollisionLayers>(entity).unwrap()) {
+                    return true;
+                }
                 let collider = world.get::<Collider>(entity).unwrap();
                 let body_position = world.get::<Position>(entity).unwrap().0;
                 let rotation = world.get::<Rotation>(entity).unwrap().0;
-                match avian3d::collision::collider::contact_query::contact(
+                blocked |= match avian3d::collision::collider::contact_query::contact(
                     collider,
                     body_position,
                     rotation,
@@ -339,8 +352,11 @@ impl StaticScene {
                     Ok(Some(contact)) => contact.penetration > tolerance,
                     Ok(None) => false,
                     Err(_) => true,
-                }
-            })
+                };
+                !blocked
+            },
+        );
+        blocked
     }
 
     pub fn camera_fraction(&self, target: [f32; 3], eye: [f32; 3]) -> f32 {
@@ -367,6 +383,105 @@ pub fn character_center(p: [f32; 2], ground: f32) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Compare with Avian's ordinary plugin bootstrap. Keep this sensitive
+    /// to changes in the pinned plugin's defaults or SpatialQuery dependencies.
+    #[test]
+    fn immutable_static_tree_matches_plugin_queries_on_mixed_geometry() {
+        use bevy::time::TimeUpdateStrategy;
+        let colliders = vec![
+            PlacedCollider {
+                shape: Collider::heightfield(
+                    vec![vec![0., 0., 0.], vec![0., 1., 0.], vec![0.; 3]],
+                    Vec3::new(16., 1., 16.),
+                ),
+                center: Vec3::new(8., 2., -6.),
+                layer: GROUND | SOLID,
+            },
+            PlacedCollider {
+                shape: Collider::compound(vec![
+                    (
+                        Vec3::X,
+                        Quat::from_rotation_y(0.3),
+                        Collider::cuboid(0.5, 6., 0.7),
+                    ),
+                    (Vec3::Z, Quat::IDENTITY, Collider::cylinder(0.3, 6.)),
+                ]),
+                center: Vec3::new(7., 4., -6.),
+                layer: SOLID | CAMERA,
+            },
+            PlacedCollider {
+                shape: Collider::cuboid(0.25, 4., 12.),
+                center: Vec3::new(2., 4., -5.),
+                layer: CAMERA,
+            },
+        ];
+        let scene = StaticScene::new(colliders.clone());
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, PhysicsPlugins::default()))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_secs_f64(1. / 60.),
+            ));
+        for collider in &colliders {
+            app.world_mut().spawn(collider.bundle());
+        }
+        app.finish();
+        app.cleanup();
+        app.update();
+        app.update();
+        let mut world = std::mem::take(app.world_mut());
+        let state = QueryState::new(&mut world);
+        let reference = StaticScene {
+            colliders,
+            query: Mutex::new((world, state)),
+        };
+        let shape = character_shape(0.);
+        for z in [-9., -6., -5., -1.] {
+            let from = Vec3::new(0.1, 4., z);
+            let delta = Vec3::X * 14.;
+            let end = from + delta;
+            assert_eq!(scene.line_clear(from, end), reference.line_clear(from, end));
+            for mask in [CAMERA, SOLID, GROUND] {
+                assert_eq!(
+                    scene.cast(&shape, from, delta, mask),
+                    reference.cast(&shape, from, delta, mask)
+                );
+                let sweep = |s: &StaticScene| {
+                    s.sweep(&shape, from, delta, mask, 0.001)
+                        .map(|hit| (hit.distance, hit.normal))
+                };
+                assert_eq!(sweep(&scene), sweep(&reference));
+            }
+            for x in [2., 7., 8., 11.] {
+                let point = Vec3::new(x, 3.4, z);
+                assert_eq!(scene.ground([x, z], 8.), reference.ground([x, z], 8.));
+                assert_eq!(
+                    scene.penetrates(&shape, point, SOLID, 0.001),
+                    reference.penetrates(&shape, point, SOLID, 0.001)
+                );
+                assert_eq!(
+                    scene.overlaps(&shape, point, CAMERA),
+                    reference.overlaps(&shape, point, CAMERA)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn capsule_heightfield_contacts_use_signed_depth_and_layers() {
+        let scene = StaticScene::new(vec![PlacedCollider {
+            shape: Collider::heightfield(vec![vec![0.; 3]; 3], Vec3::new(8., 1., 8.)),
+            center: Vec3::ZERO,
+            layer: GROUND,
+        }]);
+        let shape = Collider::capsule(0.35, 1.1);
+        let embedded = Vec3::new(0.5, 0.85, 0.5);
+        assert!(scene.penetrates(&shape, embedded, GROUND, 0.001));
+        assert!(!scene.penetrates(&shape, embedded, SOLID, 0.001));
+        assert!(!scene.penetrates(&shape, embedded, GROUND, 0.1));
+        assert!(!scene.penetrates(&shape, embedded + Vec3::Y * 0.1, GROUND, 0.001));
+    }
+
     #[test]
     fn sight_segments_hit_static_solids_and_reject_invalid_or_unbounded_queries() {
         let scene = StaticScene::new(vec![

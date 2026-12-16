@@ -5,7 +5,7 @@ from urllib.error import HTTPError
 
 from client_install import InstallError, copy_file, decode_json, validate_metadata, version_key
 from hosted_release import (
-    CHANNEL_FILE, MAX_BUNDLE_METADATA, MAX_ENVELOPE, MAX_INSTALLER, MAX_RELEASE_BYTES, validate_bundles,
+    CHANNEL_FILE, GITHUB_BUNDLES, MAX_BUNDLE_METADATA, MAX_ENVELOPE, MAX_INSTALLER, MAX_PAGES_BYTES, validate_bundles,
     validate_deltas, verified_payload, verify_envelope,
 )
 from launcher_update import launcher_package_name
@@ -80,7 +80,11 @@ def retain_previous(library, downloads, current, launcher_version, *, first_rele
 
     used = sum(path.stat().st_size for path in downloads.rglob('*') if path.is_file())
     seen = set()
-    for row in previous_manifest['files'] + delta_rows + bundle_rows:
+    # An immutable GitHub Release already retains both signed archive objects.
+    if previous.get('delivery') == GITHUB_BUNDLES and not bundle_rows:
+        raise InstallError('The previous signed release archive index is missing')
+    files = [] if previous.get('delivery') == GITHUB_BUNDLES else previous_manifest['files'] + delta_rows + bundle_rows
+    for row in files:
         digest = row['sha256']
         if digest in seen:
             continue
@@ -88,7 +92,7 @@ def retain_previous(library, downloads, current, launcher_version, *, first_rele
         blob = downloads / 'blobs' / digest
         if not blob.exists():
             used += row['bytes']
-            if used > MAX_RELEASE_BYTES:
+            if used > MAX_PAGES_BYTES:
                 raise InstallError('The current and previous releases exceed the Pages size budget')
             library.download(row, blob, lambda _: None)
         if copy_file(blob, None, row['bytes'], lambda _: None) != (row['bytes'], digest):

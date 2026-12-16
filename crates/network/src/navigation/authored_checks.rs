@@ -2,29 +2,65 @@
 //! May load collision patches; never call from the fixed simulation step.
 use super::query::Query;
 use crate::{Result, authored_world::Store, procedural};
-use std::{collections::BTreeMap, sync::Arc};
-use theia_core::coordinates::GlobalPosition;
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, OnceLock, Weak},
+};
+use theia_core::coordinates::{ChunkId, GlobalPosition};
+
+type PatchSlot = Arc<OnceLock<std::result::Result<Arc<procedural::Patch>, String>>>;
+/// Lifetime limited to one verified admission. Parallel groups can build
+/// distinct owners without holding the index lock while loading geometry.
+pub(super) type SharedPatches = Mutex<BTreeMap<ChunkId, PatchSlot>>;
 
 pub struct Grounding<'a> {
     store: &'a Store,
-    patches: BTreeMap<theia_core::coordinates::ChunkId, Arc<procedural::Patch>>,
+    patches: BTreeMap<ChunkId, Arc<procedural::Patch>>,
+    shared: Weak<SharedPatches>,
 }
 impl<'a> Grounding<'a> {
     pub fn new(store: &'a Store) -> Self {
         Self {
             store,
             patches: BTreeMap::new(),
+            shared: Weak::new(),
         }
     }
-    pub(crate) fn into_patches(self) -> Vec<Arc<procedural::Patch>> {
-        self.patches.into_values().collect()
+    pub(super) fn shared(store: &'a Store, shared: &Arc<SharedPatches>) -> Self {
+        Self {
+            shared: Arc::downgrade(shared),
+            ..Self::new(store)
+        }
+    }
+    pub(super) fn patch(&mut self, id: ChunkId) -> Result<&Arc<procedural::Patch>> {
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.patches.entry(id) {
+            let patch = if let Some(cache) = self.shared.upgrade() {
+                let slot = cache
+                    .lock()
+                    .map_err(|_| "Grounding cache lock poisoned")?
+                    .entry(id)
+                    .or_default()
+                    .clone();
+                slot.get_or_init(|| {
+                    self.store
+                        .patch(id)
+                        .map(Arc::new)
+                        .map_err(|e| e.to_string())
+                })
+                .clone()?
+            } else {
+                Arc::new(self.store.patch(id)?)
+            };
+            entry.insert(patch);
+        }
+        Ok(&self.patches[&id])
+    }
+    pub(super) fn patches(&self) -> Vec<Arc<procedural::Patch>> {
+        self.patches.values().cloned().collect()
     }
     pub fn at(&mut self, point: GlobalPosition) -> Result<GlobalPosition> {
         let id = procedural::owner(point).ok_or("Route outside prediction domain")?;
-        if let std::collections::btree_map::Entry::Vacant(entry) = self.patches.entry(id) {
-            entry.insert(Arc::new(self.store.patch(id)?));
-        }
-        let patch = &self.patches[&id];
+        let patch = self.patch(id)?;
         let mut local = patch
             .frame
             .to_local(point)
@@ -104,7 +140,7 @@ pub fn grounded_route(
     if !(2..=super::MAX_ROUTE_POINTS).contains(&waypoints.len()) {
         return Err("Travel requires 2..256 waypoints".into());
     }
-    navigation.verify()?;
+    // Reading each tile below verifies its digest, source and agent.
     let tiles = navigation
         .manifest()
         .tiles
@@ -112,52 +148,74 @@ pub fn grounded_route(
         .map(|t| navigation.tile(t.id))
         .collect::<Result<Vec<_>>>()?;
     let query = Query::new(&tiles)?;
-    let mut ground = Grounding::new(world);
-    let waypoints = waypoints
-        .iter()
-        .map(|&p| GlobalPosition::new(p).ok_or("Invalid travel waypoint".into()))
-        .collect::<Result<Vec<_>>>()?;
-    let mut points = Vec::new();
-    let mut samples = 0;
-    for pair in waypoints.windows(2) {
-        let path = query.route(pair[0], pair[1])?;
-        for segment in path.windows(2) {
-            project_segment(
-                &query,
-                &mut ground,
-                segment[0],
-                segment[1],
-                &mut points,
-                &mut samples,
-            )?;
+    GroundedRoutes::new(std::sync::Arc::new(query), Grounding::new(world)).route(waypoints)
+}
+
+/// Keep the immutable, verified navigation mesh and the collision patches
+/// already loaded for this group until all its idle routes are checked.
+/// Only the validated waypoints and spawn patches enter the simulation.
+pub(crate) struct GroundedRoutes<'a> {
+    query: std::sync::Arc<Query>,
+    ground: Grounding<'a>,
+}
+
+impl<'a> GroundedRoutes<'a> {
+    pub(super) fn new(query: std::sync::Arc<Query>, ground: Grounding<'a>) -> Self {
+        Self { query, ground }
+    }
+
+    pub(crate) fn route(&mut self, waypoints: &[[f64; 3]]) -> Result<Vec<GlobalPosition>> {
+        if !(2..=super::MAX_ROUTE_POINTS).contains(&waypoints.len()) {
+            return Err("Travel requires 2..256 waypoints".into());
         }
-    }
-    if !(2..=super::MAX_ROUTE_POINTS).contains(&points.len()) {
-        return Err("Travel needs a nonempty checked route".into());
-    }
-    clearance(
-        &query,
-        &mut ground,
-        &points.iter().map(|p| p.metres()).collect::<Vec<_>>(),
-        &mut 0,
-    )?;
-    // Dense points prove floor/clearance continuity; they need not all be
-    // steering destinations. Keep corners and terrain changes, then recheck
-    // every longer segment with the same nav/capsule tests. Never force a fixed
-    // point count or cut an unchecked corner to meet a visual target.
-    let steering = simplify_grounded(&points, 0.03);
-    if steering.len() < points.len()
-        && clearance(
-            &query,
-            &mut ground,
-            &steering.iter().map(|p| p.metres()).collect::<Vec<_>>(),
+        let query = &self.query;
+        let ground = &mut self.ground;
+        let waypoints = waypoints
+            .iter()
+            .map(|&p| GlobalPosition::new(p).ok_or("Invalid travel waypoint".into()))
+            .collect::<Result<Vec<_>>>()?;
+        let mut points = Vec::new();
+        let mut samples = 0;
+        for pair in waypoints.windows(2) {
+            let path = query.route(pair[0], pair[1])?;
+            for segment in path.windows(2) {
+                project_segment(
+                    query,
+                    ground,
+                    segment[0],
+                    segment[1],
+                    &mut points,
+                    &mut samples,
+                )?;
+            }
+        }
+        if !(2..=super::MAX_ROUTE_POINTS).contains(&points.len()) {
+            return Err("Travel needs a nonempty checked route".into());
+        }
+        clearance(
+            query,
+            ground,
+            &points.iter().map(|p| p.metres()).collect::<Vec<_>>(),
             &mut 0,
-        )
-        .is_ok()
-    {
-        Ok(steering)
-    } else {
-        Ok(points)
+        )?;
+        // Dense points prove floor/clearance continuity; they need not all be
+        // steering destinations. Keep corners and terrain changes, then recheck
+        // every longer segment with the same nav/capsule tests. Never force a fixed
+        // point count or cut an unchecked corner to meet a visual target.
+        let steering = simplify_grounded(&points, 0.03);
+        if steering.len() < points.len()
+            && clearance(
+                query,
+                ground,
+                &steering.iter().map(|p| p.metres()).collect::<Vec<_>>(),
+                &mut 0,
+            )
+            .is_ok()
+        {
+            Ok(steering)
+        } else {
+            Ok(points)
+        }
     }
 }
 

@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Field guide · The Seven Roads</title>
+<style>
+*{box-sizing:border-box}body{background:#101b20;color:#eae3cc;font:15px/1.5 system-ui;margin:0}
+main{margin:auto;display:grid;grid-template-columns:minmax(310px,360px) minmax(0,1fr);max-width:1660px}
+aside{padding:30px 26px}h1,h2{font:normal 38px/1.14 Georgia;margin:6px 0 12px}h2{font-size:26px}
+p{color:#c1d2ce;margin:.65em 0}strong,label{display:block;letter-spacing:.14em;font-weight:600;text-transform:uppercase;color:#efc67d;font-size:11px}
+label{margin:17px 0 6px}a{color:#ebca90;text-underline-offset:4px}
+nav{display:flex;gap:16px;flex-wrap:wrap;margin-top:22px}
+button,select{font:inherit;background:#1c313a;color:#f2e8ca;border:1px solid #506970;border-radius:4px;padding:8px 11px;cursor:pointer}
+select{width:100%}button:hover,button:focus,select:focus{border-color:#e5b76c;background:#294553}
+#plot{background:#0e1c21;position:sticky;top:0;height:100vh;box-shadow:inset 0 0 80px #080f10}
+canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#controls{position:absolute;top:16px;right:16px;display:flex;gap:5px}
+#readout{position:absolute;left:16px;bottom:14px;padding:8px 13px;background:#0d1a20eb;
+border:1px solid #7b806d;border-radius:4px;pointer-events:none;font-variant-numeric:tabular-nums}
+#detail{margin-top:23px;padding:18px 0 16px;border-top:1px solid #475c61;border-bottom:1px solid #475c61}
+#detail p{margin-bottom:0}#counts{font-size:13px;color:#bdcfc9;margin-top:12px}
+#detail img{width:100%;display:block;margin-top:12px;border:1px solid #596953;border-radius:4px}
+#measure{position:absolute;bottom:17px;right:15px;text-align:center;color:#fff1cf;font-size:12px;
+border:solid #fff1cf;border-width:0 1px 2px;background:#101b20ba;pointer-events:none}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin-top:20px}.legend span:before{content:'●';color:var(--key);padding-right:5px}
+.legend span:first-child:before{content:'◆'}.legend span:last-child:before{content:'■'}
+small{font-size:12px;color:#a8bfbc;display:block;margin-top:14px}#density{margin-top:4px}
+#detail ul{padding-left:20px;font-size:14px;margin:10px 0 0}#detail li::marker{color:#a9d4ff}
+#detail li.guard::marker{color:#ff7975}#detail button{margin-top:12px;font-size:14px}
+@media(max-height:920px){aside{padding:18px 24px}h1{font-size:33px}label{margin:11px 0 4px}select{padding:6px 8px}#detail{margin-top:14px;padding:12px 0}.legend{margin-top:14px}}
+@media(max-width:760px){main{display:flex;flex-direction:column}#plot{height:65vh;position:relative;order:-1}aside{padding:22px}h1{font-size:30px}}
+</style></head>
+<body><main><aside>
+<strong>Theia &nbsp; / &nbsp; Covenant</strong><h1>The Seven Roads</h1>
+<p>Follow a track to a work crew or seek out a camp leader. Scroll to zoom, drag to explore and select a marker for details.</p>
+<label for="zone">Region</label><select id="zone"><option value="0">All seven regions</option></select>
+<label for="species">Population</label><select id="species"><option value="">All species</option><option value="@">Camp leaders</option><option value="!">Enemies</option><option value="*">Neutral animals</option></select>
+<label for="camp">Visit a camp</label><select id="camp"><option value="">Choose a destination</option></select>
+<label for="site">Workplaces, ruins and city wards</label><select id="site"><option value="">Choose a destination</option></select>
+<div class="legend"><span style="--key:#ffca63">Boss</span><span style="--key:#ff7975">Enemy</span><span style="--key:#55eed0">Wildlife</span><span style="--key:#a9d4ff">Site</span></div>
+<div id="counts" aria-live="polite"></div><small id="density"></small>
+<div id="detail" aria-live="polite"></div>
+<small>Positions in metres at spawn. Roaming, pursuit and respawn move the actors in play. The original wolf and escort encounters are separate.</small>
+<nav><a href="reviews/index.html">Gallery</a><a href="biomes.html">Biomes</a><a href="encounter-roster.csv">Roster</a></nav>
+</aside>
+<div id="plot"><canvas tabindex="0" aria-label="Enemy homes, wildlife and destinations. Choose a region, species, camp or site."></canvas>
+<div id="controls"><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="reset">Reset</button></div>
+<div id="readout">North ↑</div><div id="measure"></div></div></main>
+<script>
+const data=/*FIELD_DATA*/;
+const el=id=>document.getElementById(id), map=document.querySelector('canvas'), ctx=map.getContext('2d')
+const zone=el('zone'), species=el('species'), camp=el('camp'), site=el('site'), bg=new Image(), relief=new Image()
+const [w,h]=data.bounds[1], all=data.points, gold='#ffca63', teal='#55eed0', coral='#ff7975', blue='#a9d4ff'
+const destinations=data.sites.concat(data.wards)
+const nameOf=key=>key.replaceAll('_',' ').replace(/\b[a-z]/g,c=>c.toUpperCase())
+for(const [id,row] of Object.entries(data.zones)){
+  zone.add(new Option(row.name,id))
+  const group=document.createElement('optgroup')
+  group.label=row.name
+  data.sites.filter(s=>s.region===Number(id)).sort((a,b)=>b.big-a.big||a.title.localeCompare(b.title))
+    .forEach(s=>group.append(new Option(s.title+(s.inland?' · Inland':s.big?' · Roadside':''),data.sites.indexOf(s))))
+  site.append(group)
+}
+if(data.wards.length){
+  const group=document.createElement('optgroup')
+  group.label='Valecrown wards'
+  for(const s of data.wards)group.append(new Option(s.title,destinations.indexOf(s)))
+  site.append(group)
+}
+if(all.some(p=>p[8])){
+  species.add(new Option('Individual enemies','!1'))
+  species.add(new Option('Individual animals','*1'))
+}
+for(const key of [...new Set(all.map(p=>p[3]))].sort())species.add(new Option(nameOf(key),key))
+for(const c of data.camps)camp.add(new Option(c.name+' · '+c.level,c.group))
+let view=[],places=[],markers=[],visible=[],focus=null,scale=1,base=1,cx=w/2,cz=h/2,width=0,height=0,drag=null
+let stride=0
+const setDetail=(type,title,text)=>{
+  const box=el('detail')
+  box.replaceChildren()
+  for(const [tag,value] of [['strong',type],['h2',title],['p',text]]){
+    const node=document.createElement(tag)
+    node.textContent=value
+    box.append(node)
+  }
+}
+function filter(){
+  const region=Number(zone.value), mode=species.value
+  view=all.filter(p=>(!region||p[2]===region)&&(!mode||mode===p[3]||(mode==='@'&&p[7])||(mode==='!'&&p[5])||
+    (mode==='*'&&!p[5])||(mode==='!1'&&p[5]&&p[8])||(mode==='*1'&&!p[5]&&p[8])))
+  places=destinations.filter(s=>!region||s.region===region)
+  stride=0
+  const bosses=view.filter(p=>p[7]).length,enemies=view.filter(p=>p[5]).length
+  const lone=view.filter(p=>p[8]&&p[5]).length,wild=view.filter(p=>p[8]&&!p[5]).length
+  const lines=[enemies.toLocaleString()+' enemies · '+bosses+' bosses · '+(view.length-enemies).toLocaleString()+' animals']
+  if(lone||wild)lines.push('Solo · '+lone.toLocaleString()+' enemies · '+wild.toLocaleString()+' animals')
+  const large=places.filter(s=>s.big).length,wards=places.filter(s=>s.ward).length
+  lines.push((places.length-wards)+' stops'+(large?' · '+large+' large sites · '+places.filter(s=>s.inland).length+' inland':''))
+  if(wards)lines.push(wards+' Valecrown wards')
+  el('counts').replaceChildren(...lines.map(line=>{const row=document.createElement('div');row.textContent=line;return row}))
+}
+// Keep the survey legible with six figures of individual homes. At a
+// distance, draw a real animal and enemy per cell. Counts stay exact.
+function survey(){
+  const metres=scale<.16?152:scale<.32?72:scale<.6?36:1
+  if(stride===metres)return
+  stride=metres
+  const occupied=new Set()
+  markers=metres===1?view:view.filter(p=>{
+    if(!p[8])return true
+    const key=(Math.floor(p[0]/metres)*(Math.ceil(h/metres)+1)+Math.floor(p[1]/metres))*2+Number(!!p[5])
+    if(occupied.has(key))return false
+    occupied.add(key)
+    return true
+  })
+  el('density').textContent=markers.length<view.length?'Zoom in for every individual home and smaller stop.':''
+}
+function fit(){
+  const region=Number(zone.value)
+  if(!region||!view.length){
+    cx=w/2;cz=h/2;scale=base
+  }else{
+    let left=w,right=0,top=h,bottom=0
+    for(const [x,z] of view){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,z);bottom=Math.max(bottom,z)}
+    cx=(left+right)/2;cz=(top+bottom)/2;scale=Math.min(width/(right-left+240),height/(bottom-top+240),base*36)
+  }
+}
+const xof=x=>(x-cx)*scale+width/2,zof=z=>(z-cz)*scale+height/2
+function drawPlan(){
+  const left=cx-width/(2*scale),right=cx+width/(2*scale),top=cz-height/(2*scale),bottom=cz+height/(2*scale)
+  ctx.save()
+  ctx.lineJoin='round';ctx.lineCap='round'
+  for(const [kind,size,points,name] of data.plan.paths){
+    ctx.beginPath()
+    for(const [x,z] of points)ctx.lineTo(xof(x),zof(z))
+    ctx.strokeStyle='#251f12a8';ctx.lineWidth=size*scale+2;ctx.stroke()
+    ctx.strokeStyle=name===focus?.title+' track' ? blue : kind==='road'?'#d4ae70':'#5794ac'
+    ctx.lineWidth=size*scale;ctx.stroke()
+  }
+  for(let i=Math.floor((left-4)/128);i<=Math.floor((right+4)/128);i++){
+    for(let j=Math.floor((top-4)/128);j<=Math.floor((bottom+4)/128);j++){
+      for(const [x,z,r] of data.plan.trees[i+','+j]||[]){
+        const u=xof(x),v=zof(z),crown=Math.min(3,r*5)*scale
+        ctx.fillStyle='#172e25b3';ctx.beginPath();ctx.arc(u,v,crown,0,7);ctx.fill()
+        ctx.strokeStyle='#b2c78a9e';ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(u,v,crown*.86,3.4,5.3);ctx.stroke()
+        ctx.fillStyle='#161f1b';ctx.beginPath();ctx.arc(u,v,r*scale,0,7);ctx.fill()
+      }
+    }
+  }
+  ctx.lineWidth=1.4;ctx.strokeStyle='#dfc089';ctx.fillStyle='#654f37'
+  for(const [x,z,w,d,angle] of data.plan.boxes){
+    const span=Math.max(w,d)
+    if(x+span<left||x-span>right||z+span<top||z-span>bottom)continue
+    ctx.save();ctx.translate(xof(x),zof(z));ctx.rotate(angle)
+    ctx.beginPath();ctx.rect(-w*scale/2,-d*scale/2,w*scale,d*scale);ctx.fill();ctx.stroke();ctx.restore()
+  }
+  ctx.lineWidth=1.5;ctx.font='bold 12px system-ui';ctx.textAlign='center'
+  for(const {entry:[x,z],xz:[u,v],posts=[]} of data.camps){
+    if(Math.abs(u-cx)>width/scale||Math.abs(v-cz)>height/scale)continue
+    if(scale>2)for(const post of posts){
+      const watching=focus?.[6]===post.group
+      ctx.strokeStyle=watching?'#ffffff':teal
+      ctx.fillStyle=watching?'#55eed03d':'#55eed013'
+      ctx.setLineDash([5,4]);ctx.beginPath()
+      for(const [px,pz] of post.polygon)ctx.lineTo(xof(px),zof(pz))
+      ctx.closePath();ctx.fill();ctx.stroke()
+    }
+    ctx.strokeStyle='#ffe5ac';ctx.setLineDash([4,6]);ctx.beginPath()
+    ctx.moveTo(xof(x),zof(z));ctx.lineTo(xof(u),zof(v));ctx.stroke();ctx.setLineDash([])
+    if(scale<4)continue
+    ctx.fillStyle='#152524';ctx.fillRect(xof(x)-36,zof(z)-11,72,22)
+    ctx.fillStyle='#ffe5ac';ctx.fillText('Approach',xof(x),zof(z)+4)
+  }
+  ctx.restore()
+}
+function paint(){
+  if(!bg.naturalWidth||!width)return
+  const step=[5,10,20,50,100,200,500,1000,2000,5000].find(n=>n*scale>=Math.min(64,width*.16))||5000
+  el('measure').style.width=(step*scale)+'px';el('measure').textContent=step>=1000?(step/1000)+' km':step+' m'
+  const near=scale/base>6&&relief.naturalWidth
+  ctx.clearRect(0,0,width,height)
+  ctx.drawImage(near?relief:bg,xof(0),zof(0),w*scale,h*scale)
+  ctx.fillStyle=near?'#112a3296':'#07172342'
+  ctx.fillRect(xof(0),zof(0),w*scale,h*scale)
+  if(near)drawPlan()
+  survey()
+  visible=markers.filter(p=>Math.abs(p[0]-cx)*scale<width/2+12&&Math.abs(p[1]-cz)*scale<height/2+12)
+  // Keep a selected home visible even as the sampling grid changes.
+  if(Array.isArray(focus)&&!visible.includes(focus))visible.push(focus)
+  for(const boss of [false,true])for(const p of visible){
+    if(Boolean(p[7])!==boss)continue
+    const x=xof(p[0]),z=zof(p[1]),sampled=p[8]&&stride>1
+    const r=boss?6:sampled?1.3:Math.min(5,Math.max(p[5]?1.85:2.5,scale*3.2))
+    ctx.beginPath()
+    if(boss){ctx.moveTo(x,z-r-1);ctx.lineTo(x+r,z);ctx.lineTo(x,z+r+1);ctx.lineTo(x-r,z);ctx.closePath()}
+    else ctx.arc(x,z,r,0,Math.PI*2)
+    if(!sampled){ctx.strokeStyle='#132027';ctx.lineWidth=boss?3:1.5;ctx.stroke()}
+    ctx.globalAlpha=sampled ? .72 : 1
+    ctx.fillStyle=boss?gold:p[5]?coral:teal;ctx.fill()
+    ctx.globalAlpha=1
+    if(p===focus){ctx.strokeStyle='white';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,z,11,0,7);ctx.stroke()}
+  }
+  ctx.lineWidth=3;ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.strokeStyle='#101c20';ctx.fillStyle='#fff2c8'
+  for(const s of places){
+    if(!s.big&&!near&&s!==focus)continue
+    const x=xof(s.x),z=zof(s.z),size=s.big?10:7
+    if(x< -100||x>width+100||z< -100||z>height+100)continue
+    ctx.fillStyle=blue;ctx.lineWidth=3;ctx.strokeStyle='#132027'
+    ctx.strokeRect(x-size/2,z-size/2,size,size);ctx.fillRect(x-size/2,z-size/2,size,size)
+    if(s===focus){ctx.strokeStyle='white';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,z,11,0,7);ctx.stroke()}
+    if(!near)continue
+    for(const [u,v] of s.crew){
+      ctx.fillStyle=blue;ctx.strokeStyle='#142a33';ctx.lineWidth=1.5
+      ctx.beginPath();ctx.arc(xof(u),zof(v),3.8,0,7);ctx.fill();ctx.stroke()
+    }
+    ctx.strokeStyle='#101c20';ctx.lineWidth=3;ctx.fillStyle='#daf0ff'
+    ctx.strokeText(s.title,x,z-17);ctx.fillText(s.title,x,z-17)
+  }
+  ctx.fillStyle='#fff2c8';ctx.strokeStyle='#101c20';ctx.lineWidth=3
+  for(const [x,z,id,name] of data.hubs){
+    if(Number(zone.value)&&id!==Number(zone.value))continue
+    ctx.strokeText(name,xof(x),zof(z)-8);ctx.fillText(name,xof(x),zof(z)-8)
+  }
+}
+function overview(){
+  camp.value=site.value='';focus=null;filter();fit()
+  const row=data.zones[zone.value]
+  setDetail(row?'Regional survey':'Field notes',row?.name||'Three camps per region',!view.length?'No matching homes in this region.':
+    row?row.trees.toLocaleString()+' tree trunks · '+row.cliffs.toLocaleString()+' cliff and basalt pieces · '+row.models+' scenery models.':
+    'Vessa keeps the bounty ledger at Millhaven. Look just northwest of town for the spilled grain at Crowsack Yard.')
+  paint()
+}
+function viewPhoto(view,title){
+  if(!view)return
+  const link=document.createElement('a'),photo=new Image()
+  link.href='reviews/'+encodeURIComponent(view)+'.png';photo.alt='Open the view of '+title
+  photo.onerror=()=>link.remove();photo.src=link.href;link.append(photo);el('detail').append(link)
+}
+function select(p){
+  focus=p;site.value=''
+  const c=data.camps.find(c=>p[6]>=c.group&&p[6]<c.group+5)
+  camp.value=c?String(c.group):''
+  const label=data.zones[p[2]].name+' · '+(p[5]?'Level '+p[5]+(p[7]?' boss':''):'Wildlife')+(p[8]?' · Individual':'')
+  const post=c?.posts?.find(g=>g.group===p[6])
+  let note=''
+  if(post)note='This guard stays within the outlined post while idle, up to '+post.radius+' m from home. '
+  else if(c?.posts&&p[7])note='The boss holds ground. The outlines show the guards’ four patrol areas. '
+  else if(p[9])note=p[10]==='limit'?'Idle patrol limit of '+p[9]+' m. ':'Roams about '+p[9]+' m from home while idle. '
+  setDetail(label,p[4],(c?c.name+' — '+c.story+' ':'')+note+'X '+p[0].toFixed(1)+'   Z '+p[1].toFixed(1))
+  if(c)viewPhoto('camp-'+c.group,c.name)
+  paint()
+}
+function visit(s){
+  focus=s;site.value=String(destinations.indexOf(s));camp.value=species.value='';zone.value=String(s.region)
+  filter();cx=s.x;cz=s.z;scale=Math.min(base*90,Math.min(width,height)/105)
+  if(s.ward){
+    cx=(s.crew[0][0]+s.crew[1][0])/2;cz=(s.crew[0][1]+s.crew[1][1])/2
+    scale=Math.min(scale,Math.min(width,height)/165)
+  }
+  const label=data.zones[s.region].name+' · '+(s.ward?'City ward':s.inland?'Inland':'Roadside')
+  setDetail(label,s.title,(s.description||s.road)+' · X '+s.x.toFixed(1)+'   Z '+s.z.toFixed(1))
+  const crew=document.createElement('ul')
+  for(const [,,name] of s.crew){
+    const member=document.createElement('li');member.textContent=name;crew.append(member)
+  }
+  for(const [count,name] of s.guards){
+    const guard=document.createElement('li');guard.textContent=count+' × '+name;guard.className='guard';crew.append(guard)
+  }
+  if(crew.childElementCount)el('detail').append(crew)
+  const track=data.plan.paths.find(p=>p[3]===s.title+' track')
+  if(track){
+    const route=document.createElement('button')
+    route.textContent='Show access track'
+    route.onclick=()=>{
+      const xs=track[2].map(p=>p[0]).concat(s.x),zs=track[2].map(p=>p[1]).concat(s.z)
+      const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...zs),b=Math.max(...zs)
+      cx=(l+r)/2;cz=(t+b)/2;scale=Math.min(base*90,width/(r-l+100),height/(b-t+100))
+      paint();route.textContent='Return to site';route.onclick=()=>visit(s)
+    }
+    el('detail').append(route)
+  }
+  viewPhoto(s.view,s.title)
+  paint()
+}
+function zoom(f,x=width/2,z=height/2){
+  const next=Math.max(base,Math.min(base*105,scale*f))
+  cx+=(x-width/2)*(1/scale-1/next);cz+=(z-height/2)*(1/scale-1/next)
+  scale=next
+  if(scale===base){cx=w/2;cz=h/2}
+  paint()
+}
+zone.onchange=species.onchange=overview
+site.onchange=()=>site.value===''?overview():visit(destinations[site.value])
+camp.onchange=()=>{
+  const c=data.camps.find(c=>String(c.group)===camp.value)
+  if(!c)return overview()
+  zone.value=String(c.region);species.value='';filter();[cx,cz]=c.xz;scale=base*90
+  select(view.find(p=>p[6]===c.group&&p[7]))
+}
+el('reset').onclick=()=>{zone.value='0';species.value='';overview()}
+el('in').onclick=()=>zoom(1.65);el('out').onclick=()=>zoom(1/1.65)
+map.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.35:1/1.35,e.offsetX,e.offsetY)}
+map.onpointerdown=e=>{map.setPointerCapture(e.pointerId);drag=[e.offsetX,e.offsetY,cx,cz]}
+map.onpointermove=e=>{
+  const x=e.offsetX,z=e.offsetY
+  if(drag){cx=Math.min(w,Math.max(0,drag[2]-(x-drag[0])/scale));cz=Math.min(h,Math.max(0,drag[3]-(z-drag[1])/scale));paint()}
+  el('readout').textContent='North ↑   ·   X '+Math.round(cx+(x-width/2)/scale)+'   Z '+Math.round(cz+(z-height/2)/scale)
+}
+map.onpointerup=e=>{
+  if(drag&&Math.hypot(e.offsetX-drag[0],e.offsetY-drag[1])<5){
+    let best=13,found=null
+    for(const p of visible){
+      const d=Math.hypot(e.offsetX-xof(p[0]),e.offsetY-zof(p[1]))
+      if(d<best){found=p;best=d}
+    }
+    for(const s of places){
+      if(!s.big&&scale/base<=6&&s!==focus)continue
+      const d=Math.hypot(e.offsetX-xof(s.x),e.offsetY-zof(s.z))
+      if(d<best||d<=6){found=s;best=d}
+    }
+    if(found)Array.isArray(found)?select(found):visit(found)
+  }
+  drag=null
+}
+map.onpointercancel=()=>{drag=null}
+function resize(){
+  width=map.clientWidth;height=map.clientHeight
+  const dpr=Math.min(devicePixelRatio,2),ratio=scale/base
+  map.width=width*dpr;map.height=height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)
+  base=Math.min(width/w,height/h);scale=ratio*base;paint()
+}
+function openLocation(){
+  const key=location.hash.slice(1)
+  const place=destinations.find(s=>s.view&&s.view===key)
+  if(place)return visit(place)
+  const group=data.camps.find(c=>'camp-'+c.group===key)
+  if(group){
+    camp.value=String(group.group)
+    return camp.onchange()
+  }
+  overview()
+}
+resize();openLocation();window.onhashchange=openLocation;window.onresize=resize;bg.onload=relief.onload=paint
+bg.src='map/overview.png';relief.src='field-relief.jpg'
+</script></body></html>

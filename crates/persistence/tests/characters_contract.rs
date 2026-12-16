@@ -315,7 +315,7 @@ async fn owned_characters_names_quotas_selection_and_rejections_are_transactiona
     assert_eq!(store.resolve_owner(&issuer, "alice").await.unwrap(), alice);
     // Existing full-catalogue v2 characters retain all their parts and source colours.
     store.close().await.unwrap();
-    admin.batch_execute("ALTER TABLE theia.characters DROP CONSTRAINT character_appearance_v3; UPDATE theia.characters SET appearance=substring(appearance FROM 1 FOR 29); ALTER TABLE theia.characters ADD CONSTRAINT character_appearance_v2 CHECK(octet_length(appearance)=29); DELETE FROM theia.schema_migrations WHERE version=17;").await.unwrap();
+    admin.batch_execute("ALTER TABLE theia.characters DROP CONSTRAINT character_appearance_v3; UPDATE theia.characters SET appearance=substring(appearance FROM 1 FOR 29); ALTER TABLE theia.characters ADD CONSTRAINT character_appearance_v2 CHECK(octet_length(appearance)=29); DELETE FROM theia.schema_migrations WHERE version>=17;").await.unwrap();
     let store = Store::connect_loopback(&url, realm).await.unwrap();
     let upgraded = store
         .select_character(arden.saved.binding, world)

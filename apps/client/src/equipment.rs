@@ -207,9 +207,10 @@ fn sync(world: &mut World) {
         else {
             continue;
         };
-        if let Some(appearance) = desired
-            .and_then(|d| d.actors.iter().find(|a| a.key == key))
-            .and_then(|a| a.main_hand.clone())
+        if let Some(visual) = crate::sidekick_avatar::equipment_root(world, visual)
+            && let Some(appearance) = desired
+                .and_then(|d| d.actors.iter().find(|a| a.key == key))
+                .and_then(|a| a.main_hand.clone())
         {
             wanted.insert(owner, (visual, key, appearance));
         }
@@ -230,10 +231,13 @@ fn sync(world: &mut World) {
         .collect();
     let mut retained = std::collections::BTreeSet::new();
     for (entity, owner, key, hand, appearance, embedded_sword) in existing {
-        let keep = wanted
-            .get(&owner)
-            .is_some_and(|(_, k, id)| *k == key && *id == appearance)
-            && world.entities().contains(hand)
+        let keep = wanted.get(&owner).is_some_and(|(visual, k, id)| {
+            *k == key
+                && *id == appearance
+                && world
+                    .get::<reference_scene::sidekick::Binding>(*visual)
+                    .is_none_or(|binding| hand == binding.prop)
+        }) && world.entities().contains(hand)
             && retained.insert(owner);
         if !keep {
             if embedded_sword {
@@ -279,78 +283,70 @@ fn sync(world: &mut World) {
             world.resource_mut::<Metrics>().attached += 1;
             continue;
         }
-        let (hand_name, prop_name) = if knight.is_some() {
-            (
-                reference_scene::sidekick::HAND,
-                reference_scene::sidekick::PROP,
-            )
+        let (attachment_joint, authored_socket, skin_ok) = if let Some(binding) = knight {
+            (binding.prop, true, true)
         } else {
-            ("Hand_R", "Prop_R")
-        };
-        let descendants = reference_scene::descendants(world, visual);
-        let hands: Vec<_> = descendants
-            .iter()
-            .copied()
-            .filter(|e| {
-                world
-                    .get::<Name>(*e)
-                    .is_some_and(|n| n.as_str() == hand_name)
-            })
-            .collect();
-        if hands.len() != 1 {
-            report(
-                world,
-                format!(
-                    "Expected exactly one {hand_name} joint; found {}",
-                    hands.len()
-                ),
-            );
-            continue;
-        }
-        let hand = hands[0];
-        let sockets: Vec<_> = descendants
-            .iter()
-            .copied()
-            .filter(|e| {
-                world
-                    .get::<Name>(*e)
-                    .is_some_and(|n| n.as_str() == prop_name)
-            })
-            .collect();
-        let binding = match sockets.as_slice() {
-            [] => Some((hand, false)),
-            [socket]
-                if world
-                    .get::<ChildOf>(*socket)
-                    .is_some_and(|p| p.parent() == hand) =>
-            {
-                Some((*socket, true))
+            let descendants = reference_scene::descendants(world, visual);
+            let hands: Vec<_> = descendants
+                .iter()
+                .copied()
+                .filter(|e| {
+                    world
+                        .get::<Name>(*e)
+                        .is_some_and(|n| n.as_str() == "Hand_R")
+                })
+                .collect();
+            if hands.len() != 1 {
+                report(
+                    world,
+                    format!("Expected exactly one Hand_R joint; found {}", hands.len()),
+                );
+                continue;
             }
-            _ => None,
+            let hand = hands[0];
+            let sockets: Vec<_> = descendants
+                .iter()
+                .copied()
+                .filter(|e| {
+                    world
+                        .get::<Name>(*e)
+                        .is_some_and(|n| n.as_str() == "Prop_R")
+                })
+                .collect();
+            let binding = match sockets.as_slice() {
+                [] => Some((hand, false)),
+                [socket]
+                    if world
+                        .get::<ChildOf>(*socket)
+                        .is_some_and(|p| p.parent() == hand) =>
+                {
+                    Some((*socket, true))
+                }
+                _ => None,
+            };
+            let Some((attachment_joint, authored_socket)) = binding else {
+                report(
+                    world,
+                    "Equipment requires one Prop_R directly below Hand_R".into(),
+                );
+                continue;
+            };
+            let expected_joints = if reference_scene::uses_modular(world) {
+                65
+            } else if authored_socket {
+                52
+            } else {
+                50
+            };
+            let skin_ok = descendants.iter().any(|e| {
+                world.get::<SkinnedMesh>(*e).is_some_and(|s| {
+                    s.joints.len() == expected_joints
+                        && s.joints.contains(&hand)
+                        && s.joints.contains(&attachment_joint)
+                })
+            });
+            (attachment_joint, authored_socket, skin_ok)
         };
-        let Some((attachment_joint, authored_socket)) = binding else {
-            report(
-                world,
-                format!("Equipment requires one {prop_name} directly below {hand_name}"),
-            );
-            continue;
-        };
-        let expected_joints = if knight.is_some() {
-            reference_scene::sidekick::JOINTS
-        } else if reference_scene::uses_modular(world) {
-            65
-        } else if authored_socket {
-            52
-        } else {
-            50
-        };
-        let skin_ok = descendants.iter().any(|e| {
-            world.get::<SkinnedMesh>(*e).is_some_and(|s| {
-                s.joints.len() == expected_joints
-                    && s.joints.contains(&hand)
-                    && s.joints.contains(&attachment_joint)
-            })
-        });
         let Some(global) = world.get::<GlobalTransform>(attachment_joint).copied() else {
             continue;
         };
@@ -427,7 +423,7 @@ fn observe(world: &mut World) {
         let socket_error = actual.translation().distance(expected.translation());
         let grip_offset = actual.translation().distance(hand.translation());
         let expected_scale = if embedded_sword {
-            Vec3::splat(0.01)
+            expected.to_scale_rotation_translation().0
         } else {
             Vec3::ONE
         };
