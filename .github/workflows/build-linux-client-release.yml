@@ -18,7 +18,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     environment: game-downloads-release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -54,13 +54,18 @@ jobs:
           ref: ${{ inputs.asset_commit }}
           ssh-key: ${{ secrets.THEIA_LINUX_ASSETS_SSH_KEY }}
           path: .release-assets
-          sparse-checkout: theia-linux-assets.tar.gz
+          sparse-checkout: theia-linux-assets.tar.gz*
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y binutils pkg-config libasound2-dev libwayland-dev libxkbcommon-dev libx11-dev libxi-dev libxrandr-dev libxcursor-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.99.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          prefix-key: public-linux-client
+          cache-workspace-crates: false
+          cache-bin: false
       - run: cargo build --release --locked -p theia-client --features public-client -j 2
       - name: Verify the public client rejects a bare launch
         run: |
@@ -76,7 +81,14 @@ jobs:
         run: |
           bundle=()
           if [[ -n "$ASSET_COMMIT" ]]; then
-            bundle=(--asset-bundle .release-assets/theia-linux-assets.tar.gz)
+            archive=.release-assets/theia-linux-assets.tar.gz
+            if [[ ! -f "$archive" ]]; then
+              # A single reviewed gzip stream split below Git's file limit.
+              # The exporter checks the assembled size and digest before use.
+              cat "$archive".part-[0-9][0-9][0-9] > "$RUNNER_TEMP/assets.tar.gz"
+              archive="$RUNNER_TEMP/assets.tar.gz"
+            fi
+            bundle=(--asset-bundle "$archive")
           fi
           python3 tools/build_linux_client_candidate.py "$RUNNER_TEMP/client-export" \
             --version "$CLIENT_VERSION" "${bundle[@]}"
@@ -90,22 +102,21 @@ jobs:
           import os
           from pathlib import Path
           import subprocess
-          from tempfile import TemporaryDirectory
-          from shutil import copyfile
           from theia_playtest_profile import arguments, verify_report
 
           profile = json.loads(os.environ['PUBLIC_REALM_PROFILE'])
           payload = Path(os.environ['RUNNER_TEMP']) / 'client-export/payload'
           if profile['game_arguments'] != arguments(payload, 'client'):
               raise SystemExit('The signed realm profile must use the full Theia playtest arguments')
-          with TemporaryDirectory() as directory:
-              client = Path(directory) / 'theia-client'
-              copyfile(payload / 'theia-client', client)
-              client.chmod(0o700)
-              output = subprocess.check_output([client, *profile['game_arguments'], '--configuration-report'],
-                                               cwd=payload, text=True, timeout=30)
+          # Run beside the actual Sidekick library, just like a launcher install.
+          client = payload / 'theia-client'
+          client.chmod(0o700)
+          output = subprocess.check_output([client, *profile['game_arguments'], '--configuration-report'],
+                                           cwd=payload, text=True, timeout=120)
           report = json.loads(output[output.rfind('\n{') + 1:])
           verify_report(report)
+          if report['population']['count'] != 54987 or report['contacts'] != 212:
+              raise SystemExit('The candidate does not contain the reviewed R9 population')
           if bytes(report['world']).hex() != profile['gateway']['content']:
               raise SystemExit('The exported client and signed realm profile disagree on gameplay identity')
           print('Verified the full Theia playtest with the public realm’s runtime configuration')

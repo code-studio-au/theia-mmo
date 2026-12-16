@@ -9,20 +9,26 @@
     {
       "source": "release/theia/spell-feedback.json",
       "path": "theia/spell-feedback.json",
-      "bytes": 3154,
-      "sha256": "95eb6f867310c704296b7113b6542345fe829455816fdc0c92ffbbf1fc9023e9"
+      "bytes": 2384,
+      "sha256": "a88ba83ef57fb059f6b1df4dc00a918250cb470f6cba364418d4659508e07f0f"
+    },
+    {
+      "source": "release/theia/zone-map/local.png",
+      "path": "theia/zone-map/local.png",
+      "bytes": 7097653,
+      "sha256": "b090b382d4e15d6a07b1444377b44eed6527188fadee214ed9a194e959000422"
     },
     {
       "source": "release/theia/zone-map/overview.json",
       "path": "theia/zone-map/overview.json",
-      "bytes": 2324,
-      "sha256": "f92cf6e2eff26f480516bf11dc6fd823ce075c9bb9fdfc2985a755cddd323a2d"
+      "bytes": 15796,
+      "sha256": "4d4cddfe9177099729b2f6b85c1d8c8b2a2328dd7508af6f2bf8b4b73f5a60ba"
     },
     {
       "source": "release/theia/zone-map/overview.png",
       "path": "theia/zone-map/overview.png",
-      "bytes": 735813,
-      "sha256": "20d085e9a9f468c89d81968caace435a0f8307db266ac1c746756c3e7a9561e3"
+      "bytes": 6284702,
+      "sha256": "957595e37d7e60e7ee319350fdd553da623998730fbe1b72fc5d7be3a44fb5d5"
     },
     {
       "source": "release/theia/zone-map/regions.png",
@@ -32,7 +38,7 @@
     }
   ],
   "bundle": {
-    "bytes": 64073362,
-    "sha256": "a17a7865033d3e0fd3afedb3f5615e06c509034ae5ab8e493c51c9f40158a8f5"
+    "bytes": 895226278,
+    "sha256": "843253beefc5f8bebcfb417cc15378c955e4e4a98b57e326d54aae12fe2e5637"
   }
 }

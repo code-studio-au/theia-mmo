@@ -120,6 +120,41 @@ manual check, installed it into an isolated Debian package root and restarted
 into the updated app with game 0.1.0.4 still active. The test substituted the
 isolated Debian install for the live desktop administrator prompt.
 
+## Seven Roads Linux releases
+
+Launcher 0.1.20 adds signed GitHub Release downloads for client 0.1.0.16.
+Older launchers discover the launcher update first through the existing
+Pages feed. The R9 runtime contains over 16,000 files. Its installed size
+exceeds the Pages quota. Pages still serves the signing metadata, installer,
+news, realm profile and bundle index. The two game archives live on the
+public `client-<version>` release of this repository. The launcher checks
+both SHA-256 hashes and each individual file against the signed manifest
+before activation. A cancelled or corrupt update keeps the previous installation.
+
+Both fresh installs and upgrades download the two archives for this delivery
+mode. Only archive requests may follow a single HTTPS redirect from GitHub
+to its release asset host. No cloud access keys or GitHub login are needed
+to download the game. The older per-file and delta path remains available
+for earlier manifests.
+
+Prepare a fresh release from the selected [Covenant export](../../content/zones/covenant/README.md).
+Run `tools/covenant_world_payload.py PLAYTEST SHARED` and
+`tools/covenant_player_assets.py PLAYER_RUNTIME` with Python. Give the server
+the exact contents of SHARED. Merge the two directories for the private
+Linux input archive. Include regular runtime files only, with paths relative
+to the merged root. Split the reviewed gzip stream into ordered 80 MiB parts
+named `theia-linux-assets.tar.gz.part-000` onwards for the private repository.
+The candidate workflow reassembles the stream and verifies the complete
+archive size and SHA-256 pinned in `release/linux-client-files.json`.
+Use the four matching chart files under `release/theia/zone-map` and check
+feedback cue coverage against the exported abilities.
+
+Use the signed publication steps below with a successful main build and its
+exact profile. The protected publisher creates the versioned prerelease and
+verifies public archive downloads before deploying Pages. It leaves the last
+release available. An existing tag must match the candidate commit and the
+archive hashes. Choose a new version to change any package bytes.
+
 ## Development downloads on GitHub Pages
 
 P6-09 adds an online release source for Linux AMD64. A launcher package built
@@ -144,8 +179,8 @@ run out, choose **Install Game** or **Update Game** again in the same game folde
 A failed signature, failed hash check, cancelled download or incomplete package
 leaves the active version in place.
 Launcher 0.1.8 can also download a binary patch for a changed large file.
-The publishing workflow accepts an optional previous successful Linux client
-export via `delta_base_run` (or `--delta-base` when staging locally). It stages
+For a local rehearsal with the older format, `--delta-base` takes a previous
+Linux export. It stages
 Zstandard patches only when they save at least 20% and fit the Pages size
 budget. Patch metadata is signed separately so the original release format
 remains readable. The launcher checks the installed file's hash, verifies the
@@ -240,10 +275,8 @@ spell feedback data in `release/theia/`.
    published with the client. Keep tester credentials and private keys outside
    this profile. Staging requires a version match and checks the referenced
    runtime paths against the approved payload.
-   For a client update, supply the previous successful candidate as
-   `delta_base_run` to generate patches against the exact bytes already installed.
-   The executable must fit the 256 MiB patch limit in both exports. Verify the
-   offered download and rebuilt hash before relying on a patch in rollout.
+   Check the archive sizes and the installed client hash against the reviewed
+   export. Previous per-file delivery builds support local patch rehearsal.
 4. After post-deploy verification passes for the live feed, stable installer
    and executable, set `ENABLE_LINUX_DOWNLOADS=true` in `theia-website` and
    dispatch the website deployment. The site build verifies the live links.

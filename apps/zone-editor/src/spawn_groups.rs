@@ -734,8 +734,17 @@ mod tests {
         );
         zone.spawn_groups[0].model = Some("theia.model.wolf".into());
         assert!(
-            inspect_binding(&zone, id, Some(&definition))
-                .contains("model binding is not connected")
+            inspect_binding(&zone, id, Some(&definition)).contains("Unknown authored enemy model")
+        );
+        zone.spawn_groups[0].model = Some("theia.foe.goblin.3".into());
+        assert!(inspect_binding(&zone, id, Some(&definition)).contains("need pursuit"));
+        let pursuing = theia_network::simulation::creatures::Profile::from_json(include_bytes!(
+            "../../../content/gameplay/development-creature-pursuit.json"
+        ))
+        .unwrap();
+        assert!(
+            inspect_binding(&zone, id, Some(pursuing.definition()))
+                .contains("Pursuing definition resolved")
         );
         zone.spawn_groups[0].model = None;
         zone.spawn_groups[0].target_alive = 17;

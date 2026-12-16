@@ -19,7 +19,7 @@ from retain_pages_release import retain_previous
 from hosted_release import REALM_FEED, HostedLibrary, NoRedirect, ZSTD, verified_payload
 from hosted_realm import HostedRealm
 from launcher_update import install_launcher_update, newest_hosted_launcher_release
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import HTTPSHandler, build_opener
 
 
@@ -115,6 +115,54 @@ class HostedDelivery(unittest.TestCase):
     def install(self, library, current=None):
         offer, version, _ = library.newest(current, '0.1.5', install_root=self.game)
         return offer.install(self.game, None, None, offered_version=version)
+
+    def test_large_signed_upgrade_uses_only_bundles_and_can_roll_back(self):
+        with self.serve(self.publish('0.1.0.11')) as (library, _):
+            self.install(library)
+        self.ui.write_bytes(b'replacement UI')
+        release = export(self.source, self.root / 'next', '0.1.0.12')
+        archives = self.root / 'archives'
+        tree = stage(release, self.root / 'large', '0.1.20', self.key, github_bundles=archives)
+        self.assertEqual(list((tree / 'downloads/blobs').iterdir()), [])
+        entries = self.bundle_entries(tree, '0.1.0.12')
+        destination = tree / 'client-0.1.0.12'
+        archives.rename(destination)
+        with self.serve(tree) as (library, requests), patch(
+                'hosted_release.RELEASE_ROOT', library.url.removesuffix('downloads/')):
+            offer, version, size = library.newest('0.1.0.11', '0.1.20', install_root=self.game)
+            self.assertEqual(size, sum(r['bytes'] for r in entries))
+            path = destination / (entries[0]['sha256'] + '.zip')
+            good = path.read_bytes()
+            path.write_bytes(b'!' * len(good))
+            with self.assertRaisesRegex(InstallError, 'verification'):
+                offer.install(self.game, None, None, offered_version=version)
+            self.assertEqual(active(self.game)['current'], '0.1.0.11')
+            path.write_bytes(good)
+            self.assertEqual(offer.install(self.game, None, None, offered_version=version), version)
+            self.assertFalse(any('/blobs/' in name for name, _ in requests))
+            self.assertEqual(rollback(self.game), '0.1.0.11')
+            (tree / 'downloads/bundles/0.1.0.12.json').unlink()
+            with self.assertRaisesRegex(InstallError, 'verify the game archives'):
+                library.newest('0.1.0.11', '0.1.20')
+
+    def test_archive_redirect_is_limited_to_one_github_asset_hop(self):
+        library = HostedLibrary('https://example.org/', (self.public,))
+        for url in ('http://release-assets.githubusercontent.com/file',
+                    'https://release-assets.githubusercontent.com.example.org/file',
+                    'https://example.org/file'):
+            error = HTTPError('https://github.com/', 302, 'Found', {'Location': url}, None)
+            with patch.object(library.opener, 'open', side_effect=error) as opened:
+                with self.assertRaisesRegex(InstallError, 'Unexpected release archive'):
+                    library.open('a'*64, release='0.1.0.12')
+                opened.assert_called_once()
+        url = 'https://release-assets.githubusercontent.com/file?temporary=1'
+        redirect = HTTPError('https://github.com/', 302, 'Found', {'Location': url}, None)
+        with patch.object(library.opener, 'open', side_effect=[redirect, redirect]) as opened:
+            with self.assertRaises(InstallError):
+                library.open('b'*64, release='0.1.0.12', offset=12)
+            self.assertEqual(opened.call_count, 2)
+            self.assertEqual(opened.call_args.args[0].full_url, url)
+            self.assertEqual(opened.call_args.args[0].get_header('Range'), 'bytes=12-')
 
     def test_retries_connection_timeout_when_opening_download(self):
         with self.serve(self.publish('0.1.0.11')) as (library, _):

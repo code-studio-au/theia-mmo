@@ -33,7 +33,10 @@ LAUNCHER_FORMAT = 'theia-launcher-deb-amd64-v1'
 MAX_LAUNCHER_FEED = 8192
 MAX_INSTALLER = 64 * 1024**2
 MAX_ENVELOPE = 6 * 1024**2
-MAX_RELEASE_BYTES = 950_000_000
+MAX_PAGES_BYTES = 950_000_000
+MAX_RELEASE_BYTES = 3 * 1024**3
+GITHUB_BUNDLES = 'github-release-v1'
+RELEASE_ROOT = 'https://github.com/code-studio-au/theia-mmo/releases/download/'
 DOWNLOAD_ATTEMPTS = 3
 RETRYABLE_HTTP_STATUS = {408, 500, 502, 503, 504}
 BUNDLE_FORMAT = 'zip-v1'
@@ -226,9 +229,10 @@ class HostedRelease:
     total: int
     deltas: dict
     bundles: dict
+    github_bundles: bool = False
 
     def download_size(self, previous_files=()):
-        if self.bundles and not previous_files:
+        if self.bundles and (self.github_bundles or not previous_files):
             return sum(row['bytes'] for row in self.bundles.values())
         known = {content_key(row) for row in previous_files}
         patches = delta_candidates(previous_files, self.deltas)
@@ -257,7 +261,11 @@ class HostedRelease:
                 entry.unlink()
 
         current = active(root)['current']
-        if current or not self.bundles or not self.try_bundles(cache, stage, progress, cancelled):
+        if self.github_bundles:
+            # Large releases have no individual Pages blobs. Fail closed and
+            # keep the last active version if either signed archive fails.
+            self.try_bundles(cache, stage, progress, cancelled)
+        elif current or not self.bundles or not self.try_bundles(cache, stage, progress, cancelled):
             self.populate_files(root, current, cache, stage, progress, cancelled)
 
         # Only verified bytes reach this point. Activation remains under the installer lock.
@@ -283,7 +291,10 @@ class HostedRelease:
             try:
                 for name, row in self.bundles.items():
                     archive = cache / row['sha256']
-                    self.library.download(row, archive, advance)
+                    if self.github_bundles:
+                        self.library.download(row, archive, advance, release=self.manifest['version'])
+                    else:
+                        self.library.download(row, archive, advance)
                     if copy_file(archive, None, row['bytes'], lambda _: check_cancelled()) != (row['bytes'], row['sha256']):
                         archive.unlink()
                         raise InstallError('Install bundle failed verification')
@@ -293,6 +304,8 @@ class HostedRelease:
                 raise
             except InstallError:
                 check_cancelled()
+                if self.github_bundles:
+                    raise
                 return False
             payload.rename(stage / 'payload')
         return True
@@ -368,15 +381,32 @@ class HostedLibrary:
         self.public_keys = tuple(public_keys)
         self.opener = opener or build_opener(NoRedirect())
 
-    def open(self, name, *, offset=0):
+    def open(self, name, *, offset=0, release=None):
+        if release is None:
+            return self._open_url(self.url + name, offset)
+        version_key(release)
+        if not re.fullmatch('[a-f0-9]{64}', name):
+            raise InstallError('Invalid release archive digest')
+        return self._open_url(f'{RELEASE_ROOT}client-{release}/{name}.zip', offset, github=True)
+
+    def _open_url(self, url, offset, *, github=False):
         headers = {'Accept-Encoding': 'identity', 'User-Agent': 'TheiaLauncher'}
         if offset:
             headers['Range'] = f'bytes={offset}-'
-        request = Request(self.url + name, headers=headers)
+        request = Request(url, headers=headers)
         try:
             response = self.opener.open(request, timeout=20)
         except HTTPError as error:
             error.close()
+            # GitHub generates a short-lived download URL. Allow a single
+            # hop for this archive only. Pages feeds never follow redirects.
+            if github and error.code in (302, 307):
+                location = error.headers.get('Location', '')
+                parsed = urlsplit(location)
+                if (parsed.scheme == 'https' and parsed.netloc == 'release-assets.githubusercontent.com'
+                        and not parsed.fragment):
+                    return self._open_url(location, offset)
+                raise InstallError('Unexpected release archive download location') from error
             if error.code in RETRYABLE_HTTP_STATUS:
                 raise DownloadInterrupted('The download server is temporarily unavailable') from error
             raise InstallError('Could not reach the Theia download server. Try again.') from error
@@ -402,7 +432,8 @@ class HostedLibrary:
         manifest, total = validate_metadata(payload['client'])
         if 'packages' in payload and payload['packages'] != release_packages(manifest['files']):
             raise InstallError('Hosted package metadata does not match its client files')
-        if not 0 < total <= MAX_RELEASE_BYTES:
+        github_bundles = payload.get('delivery') == GITHUB_BUNDLES
+        if not 0 < total <= (MAX_RELEASE_BYTES if github_bundles else MAX_PAGES_BYTES):
             raise InstallError('Hosted client exceeds the download size limit')
         if current and version_key(manifest['version']) <= version_key(current):
             return None
@@ -410,15 +441,17 @@ class HostedLibrary:
             raise InstallError('Download the latest launcher from the Theia Online website to update the game.')
         previous_files = ()
         deltas = {}
-        if current and install_root is not None:
+        if current and install_root is not None and not github_bundles:
             _, previous, _ = installed(install_root, current)
             previous_files = previous['files']
             old_by_path = {row['path']: row for row in previous_files}
             if ZSTD.is_file() and any(delta_eligible(old_by_path.get(row['path']), row)
                                       for row in manifest['files']):
                 deltas = self.deltas(manifest)
-        bundles = self.bundles(manifest) if not current else {}
-        release = HostedRelease(self, manifest, total, deltas, bundles)
+        bundles = self.bundles(manifest) if github_bundles or not current else {}
+        if github_bundles and not bundles:
+            raise InstallError('Could not verify the game archives. Check for updates again.')
+        release = HostedRelease(self, manifest, total, deltas, bundles, github_bundles)
         return release, manifest['version'], release.download_size(previous_files)
 
     def bundles(self, manifest):
@@ -465,18 +498,18 @@ class HostedLibrary:
             # The signed release remains usable with full file downloads.
             return {}
 
-    def download(self, row, partial, progress, *, name=None):
-        source = name or 'blobs/' + row['sha256']
+    def download(self, row, partial, progress, *, name=None, release=None):
+        source = row['sha256'] if release else name or 'blobs/' + row['sha256']
         for attempt in range(DOWNLOAD_ATTEMPTS):
             try:
-                self._download_once(row, partial, progress, source)
+                self._download_once(row, partial, progress, source, release)
                 return
             except DownloadInterrupted as error:
                 if attempt + 1 == DOWNLOAD_ATTEMPTS:
                     raise DownloadInterrupted('Download interrupted. Try again to resume.') from error
                 sleep(2 ** attempt)
 
-    def _download_once(self, row, partial, progress, source):
+    def _download_once(self, row, partial, progress, source, release=None):
         size = row['bytes']
         offset = regular(partial).stat().st_size if partial.exists() or partial.is_symlink() else 0
         if offset > size:
@@ -488,7 +521,7 @@ class HostedLibrary:
             return
         if offset == size:
             return
-        with self.open(source, offset=offset) as response:
+        with self.open(source, offset=offset, release=release) as response:
             if response.status == 200:
                 offset = 0
             elif (not offset or response.status != 206 or response.headers.get('Content-Range')
@@ -547,6 +580,8 @@ def verified_payload(envelope, public_keys):
 def verify_envelope(envelope, public_keys):
     data = verified_payload(envelope, public_keys)
     fields = {'channel', 'minimum_launcher', 'client'}
+    if isinstance(data, dict) and data.get('delivery') == GITHUB_BUNDLES:
+        fields.add('delivery')
     if (not isinstance(data, dict) or set(data) not in (fields, fields | {'packages'})
             or data['channel'] != CHANNEL):
         raise InstallError('Unknown hosted release format or channel')
