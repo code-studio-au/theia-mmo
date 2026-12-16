@@ -114,12 +114,10 @@ impl Homes {
         binding: &mut Binding,
         start: usize,
         report: &FieldReport,
-        checks: &navigation::spawn_preparation::Checks<'_>,
-        zone: &Zone,
         points: &[GlobalPosition],
-    ) -> Result<()> {
+    ) -> Result<Vec<(usize, Kind)>> {
         if report.accepted.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         if points.len() != start + report.accepted.len() {
             return Err("Field home admission count mismatch".into());
@@ -147,45 +145,55 @@ impl Homes {
                 }
             }
         }
-        if wanderers.is_empty() {
-            return Ok(());
-        }
-        let concurrency = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(8);
-        std::thread::scope(|scope| {
-            let workers = wanderers
-                .chunks(wanderers.len().div_ceil(concurrency))
-                .map(|chunk| {
-                    std::thread::Builder::new()
-                        .name("field-roam".into())
-                        .spawn_scoped(scope, move || {
-                            chunk
-                                .iter()
-                                .map(|&(slot, kind)| {
-                                    (
-                                        slot,
-                                        navigation::field_routes::roam(
-                                            checks,
-                                            zone,
-                                            points[slot],
-                                            kind,
-                                            slot,
-                                        ),
-                                    )
-                                })
-                                .collect::<Vec<_>>()
-                        })
-                })
-                .collect::<std::io::Result<Vec<_>>>()?;
-            for worker in workers {
-                for (slot, routes) in worker.join().map_err(|_| "Field route worker failed")? {
-                    binding.roaming[slot] = routes;
-                }
-            }
-            Ok(())
-        })
+        Ok(wanderers)
     }
+}
+
+pub(super) fn roam(
+    binding: &mut Binding,
+    wanderers: &[(usize, Kind)],
+    checks: &navigation::spawn_preparation::Checks<'_>,
+    zone: &Zone,
+    points: &[GlobalPosition],
+) -> Result<()> {
+    if wanderers.is_empty() {
+        return Ok(());
+    }
+    let concurrency = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(8);
+    std::thread::scope(|scope| {
+        let workers = wanderers
+            .chunks(wanderers.len().div_ceil(concurrency))
+            .map(|chunk| {
+                std::thread::Builder::new()
+                    .name("field-roam".into())
+                    .spawn_scoped(scope, move || {
+                        chunk
+                            .iter()
+                            .map(|&(slot, kind)| {
+                                (
+                                    slot,
+                                    navigation::field_routes::roam(
+                                        checks,
+                                        zone,
+                                        points[slot],
+                                        kind,
+                                        slot,
+                                    ),
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    })
+            })
+            .collect::<std::io::Result<Vec<_>>>()?;
+        for worker in workers {
+            for (slot, routes) in worker.join().map_err(|_| "Field route worker failed")? {
+                binding.roaming[slot] = routes;
+            }
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]

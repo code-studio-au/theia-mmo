@@ -1,3 +1,4 @@
+mod field_routes;
 mod persistence;
 use std::{net::SocketAddr, path::PathBuf};
 use theia_network::{Result, server, tls};
@@ -5,6 +6,15 @@ use theia_network::{Result, server, tls};
 #[tokio::main]
 async fn main() -> Result<()> {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
+    if arguments
+        .first()
+        .is_some_and(|arg| arg == "--prepare-field-routes")
+    {
+        let [_, package] = arguments.as_slice() else {
+            return Err("Usage: theia-server --prepare-field-routes PACKAGE_DIRECTORY".into());
+        };
+        return field_routes::prepare(std::path::Path::new(package));
+    }
     theia_network::simulation::population::configuration::validate_launch(&arguments)?;
     let mut args = arguments.into_iter();
     let bind: SocketAddr = args
@@ -392,8 +402,7 @@ async fn main() -> Result<()> {
                 .procedural()
                 .ok_or("Population requires authored terrain")?
                 .source;
-            let loaded =
-                theia_network::simulation::population::configuration::Loaded::open(&path, source)?;
+            let loaded = field_routes::load(&path, source)?;
             if loaded.definition().aggro().is_some()
                 && (creature_retaliation.is_none() || player_respawn.is_none())
             {

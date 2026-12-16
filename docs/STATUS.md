@@ -4,6 +4,25 @@ Dated implementation and verification evidence. Historical next steps and permis
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+17 December 2026 — P3-07, P5-23, P6-09 Seven Roads release checks
+
+The Linux 0.1.0.16 export from `6cd3b6f9` contains 16,301 files and a stripped
+client. Its configuration report and the staged authority agreed on all
+54,987 actors and the world identity. Launcher 0.1.20 uses a signed archive
+index and two verified downloads. A local upgrade rehearsal retained 0.1.0.15
+for rollback. The exported client reached character selection and Sidekick
+creation with a synthetic roster under Xvfb and Mesa llvmpipe. This exercise
+did not sign into a hosted player account.
+
+Recomputing every field patrol exceeded the 300-second launcher wake window
+on the Sydney Standard-credit host. The [release server](../infrastructure/aws/README.md#prepare-field-patrols-before-deploying-a-realm)
+can prepare excursions offline and check them against an independent release
+pin on startup. The full R9 test compared every path for 53,874 individual
+homes, the complete authority identity and the client presentation proof.
+The first prepared server rehearsal reached account readiness in about 78
+seconds with a separate database. This measures service startup on an already
+running host. Instance boot and player sign-in take additional time.
+
 16 December 2026 — P3-06/07/09/14, P5-08/09/17/19 Covenant R9
 
 The local [Seven Roads playtest](../content/zones/covenant/README.md) now
