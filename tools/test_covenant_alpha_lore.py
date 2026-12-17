@@ -1,0 +1,59 @@
+"""Static guardrails for the four-zone Human Alpha campaign source text.
+
+Run: python -m unittest tools/test_covenant_alpha_lore.py
+This checks the committed campaign scripts only, NOT generated resident dialogue,
+map labels, services or runtime visibility. Do not use alone to sign off Alpha lore.
+"""
+import json
+import re
+import unittest
+from pathlib import Path
+
+SOURCE = Path(__file__).resolve().parents[1] / "content/zones/covenant/campaign"
+ZONES = ("millhaven", "stoneford", "valecrown", "tidehold")
+EXPECTED = (8, 9, 17, 2)
+# Explicit canon terms that would prematurely disclose later-campaign revelations.
+SPOILERS = re.compile(r"\\b(?:kel[’']?vari|nhal|oth[’']?varen|thes[’']?var|su[’']vareth|oma[’']vira|khor[’']vun|veilbreaker)\\b", re.I)
+# The coach service was superseded. This excludes legitimate wagons/caravans.
+COACH = re.compile(r"\\b(?:coach(?:es)?|coach[- ](?:service|route|station|travel))\\b", re.I)
+
+
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for child in value:
+            yield from strings(child)
+    elif isinstance(value, dict):
+        for child in value.values():
+            yield from strings(child)
+
+
+class HumanAlphaLoreSourceTests(unittest.TestCase):
+    def test_four_zone_source_inventory_and_no_early_revelations(self):
+        all_ids = set()
+        for zone, count in zip(ZONES, EXPECTED):
+            with self.subTest(zone=zone):
+                path = SOURCE / (zone + ".json")
+                quests = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(len(quests), count)
+                self.assertFalse(all_ids.intersection(quests), "Quest ID appears in multiple zones")
+                all_ids.update(quests)
+                for line in strings(quests):
+                    self.assertIsNone(SPOILERS.search(line), f"{zone}: premature revelation: {line}")
+                    self.assertIsNone(COACH.search(line), f"{zone}: obsolete coach travel: {line}")
+        self.assertEqual(all_ids, {f"Q{i:03}" for i in range(1, 37)})
+
+    def test_tidehold_government_terms_and_non_human_gate_not_claimed(self):
+        quests = json.loads((SOURCE / "tidehold.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(quests), {"Q035", "Q036"})
+        q35 = " ".join(strings(quests["Q035"])).lower()
+        q36 = " ".join(strings(quests["Q036"])).lower()
+        self.assertIn("high ruler", q35)
+        self.assertIn("high ruler", q36)
+        self.assertIn("member peoples keep authority", q36)
+        self.assertIn("none has surrendered a kingdom", q36)
+
+
+if __name__ == "__main__":
+    unittest.main()
