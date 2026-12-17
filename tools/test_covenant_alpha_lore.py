@@ -13,9 +13,9 @@ SOURCE = Path(__file__).resolve().parents[1] / "content/zones/covenant/campaign"
 ZONES = ("millhaven", "stoneford", "valecrown", "tidehold")
 EXPECTED = (8, 9, 17, 2)
 # Explicit canon terms that would prematurely disclose later-campaign revelations.
-SPOILERS = re.compile(r"\\b(?:kel[’']?vari|nhal|oth[’']?varen|thes[’']?var|su[’']vareth|oma[’']vira|khor[’']vun|veilbreaker)\\b", re.I)
+SPOILERS = re.compile(r"\b(?:kel[’']?vari|nhal|oth[’']?varen|thes[’']?var|su[’']vareth|oma[’']vira|khor[’']vun|veilbreaker)\b", re.I)
 # The coach service was superseded. This excludes legitimate wagons/caravans.
-COACH = re.compile(r"\\b(?:coach(?:es)?|coach[- ](?:service|route|station|travel))\\b", re.I)
+COACH = re.compile(r"\b(?:coach(?:es)?|coach[- ](?:service|route|station|travel))\b", re.I)
 
 
 def strings(value):
