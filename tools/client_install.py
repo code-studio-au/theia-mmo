@@ -295,7 +295,8 @@ def install(package, root, progress=None, cancelled=None, *, offered_version=Non
         progress, cancelled, offered_version=offered_version)
 
 
-def install_release(root, manifest, total, populate, progress=None, cancelled=None, *, offered_version):
+def install_release(root, manifest, total, populate, progress=None, cancelled=None, *, offered_version,
+                    on_stage=None):
     """Populate a staging directory while holding the existing installation lock."""
     desired = manifest['version']
     if offered_version is not None and desired != offered_version:
@@ -312,6 +313,8 @@ def install_release(root, manifest, total, populate, progress=None, cancelled=No
             directory, existing, _ = installed(root, desired)
             if existing != manifest:
                 raise InstallError('This version already has a different release manifest')
+            if on_stage:
+                on_stage('verify')
             verify(directory, existing, total, progress=progress, cancelled=cancelled)
         else:
             with tempfile.TemporaryDirectory(prefix='.update-', dir=versions) as folder:

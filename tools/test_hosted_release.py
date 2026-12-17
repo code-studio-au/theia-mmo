@@ -119,6 +119,69 @@ class HostedDelivery(unittest.TestCase):
         offer, version, _ = library.newest(current, '0.1.5', install_root=self.game)
         return offer.install(self.game, None, None, offered_version=version)
 
+    def test_bundle_stages_activation_cancellation_and_write_failure(self):
+        first = self.publish('0.1.0.11')
+        with self.serve(first) as (library, _):
+            self.install(library)
+        release = export(self.source, self.root / 'next', '0.1.0.12')
+        archives = self.root / 'archives'
+        tree = stage(release, self.root / 'updates', '0.1.22', self.key, github_bundles=archives)
+        archives.rename(tree / 'client-0.1.0.12')
+        with self.serve(tree) as (library, _), patch(
+                'hosted_release.RELEASE_ROOT', library.url.removesuffix('downloads/')):
+            offer, version, size = library.newest('0.1.0.11', '0.1.22', install_root=self.game)
+
+            def attempt(stop=None):
+                stages = {}
+
+                def stage_changed(name):
+                    self.assertNotIn(name, stages)
+                    stages[name] = []
+                    if name == 'verify' and stop == 'damage':
+                        file, = self.game.glob('versions/.update-*/release/bundles-*/payload/settings.json')
+                        file.write_bytes(b'xx')
+
+                def progress(done, total):
+                    self.assertEqual(active(self.game)['current'], '0.1.0.11')
+                    stages[next(reversed(stages))].append((done, total))
+
+                def cancel():
+                    return bool(stages and stop in stages and any(n for n, _ in stages[stop]))
+
+                offer.install(self.game, progress, cancel, offered_version=version, on_stage=stage_changed)
+                return stages
+
+            for action, message in [('extract', 'cancelled'), ('verify', 'cancelled'),
+                                    ('damage', 'did not match')]:
+                with self.subTest(action=action), self.assertRaisesRegex(InstallError, message):
+                    attempt(action)
+                self.assertEqual(active(self.game)['current'], '0.1.0.11')
+                self.assertFalse((self.game / 'versions' / version).exists())
+
+            with patch('hosted_release.SYNC') as sync, patch('hosted_release.subprocess.run') as run:
+                sync.is_file.return_value = True
+                run.return_value.returncode = 1
+                with self.assertRaisesRegex(OSError, 'Could not save'):
+                    attempt()
+                run.assert_called_once()
+                self.assertEqual(active(self.game)['current'], '0.1.0.11')
+
+            stages = attempt()
+            self.assertEqual(list(stages), ['download', 'extract', 'verify'])
+            for phase, total in [('download', size), ('extract', len(offer.manifest['files'])),
+                                 ('verify', offer.total)]:
+                samples = stages[phase]
+                if phase == 'download':
+                    # Successful retry resumes the two already verified archives.
+                    self.assertGreater(samples[0][0], 0)
+                else:
+                    self.assertEqual(samples[0][0], 0)
+                self.assertEqual(samples, sorted(samples))
+                self.assertEqual(samples[-1], (total, total))
+            self.assertEqual(active(self.game)['current'], version)
+            self.assertEqual(rollback(self.game), '0.1.0.11')
+            self.assertEqual(list(attempt()), ['verify'])
+
     def test_full_realm_signed_index_and_file_limit(self):
         # Exercise the actual metadata encoding without creating a multi-GB test install.
         files = [{'path': 'theia-client', 'bytes': 210_000_000, 'sha256': 'a' * 64}]

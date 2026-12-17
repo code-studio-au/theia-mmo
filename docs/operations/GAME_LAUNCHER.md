@@ -33,9 +33,15 @@ after `--` for a windowed launch or use F11 to toggle fullscreen in the client.
 When a newer release is found, the main action becomes **Update Game**.
 **Settings** has **Check for Updates**, the game folder, and the launcher
 version. To expose **Restore Previous Version** and **Play Installed Version**
-for development, start with `--developer-tools`. Install and update show
-progress and an estimated time left. Cancel stops the transfer. The bottom bar
-displays the active client version.
+for development, start with `--developer-tools`. The bottom bar displays the
+active client version.
+
+Launcher 0.1.22 shows progress for each part of a hosted archive update.
+**Downloading game** shows bytes and estimated download time. **Extracting files**
+counts the files written. **Verifying game files** checks the extracted tree and
+reports bytes read against the signed manifest. **Ready to Play** appears after
+activation when the selected client matches the realm. Cancel keeps the previous
+version active. Resuming an update reuses cached archives after checking them.
 
 **News** lists recent articles from the public site's RSS feed. **Play** shows
 the latest article, and selecting an article opens it in the browser.
@@ -97,6 +103,10 @@ The installer verifies the platform, SHA-256 and size of each file before
 switching versions atomically. Installation failures and cancellation preserve
 the active version. A desktop update cannot activate an older release after a
 concurrent update or silently install a different version from the one offered.
+On Linux the archive installer closes the staged files and runs
+`/usr/bin/sync -f` once on the destination filesystem before reading them back.
+A failed flush stops the install. Systems without this utility retain per-file
+synchronisation. The manifest and active version record retain their own flushes.
 Launch verifies the installed files and starts the game from its active version
 directory. A running game can continue using its version files.
 

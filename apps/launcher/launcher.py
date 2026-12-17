@@ -25,7 +25,7 @@ from launcher_update import (
     SYSTEM_LAUNCHER, VERSION, install_launcher_update, newest_hosted_launcher_release, newest_launcher_release,
 )
 from state import DEFAULT_LOGIN_BIND, data_directory, game_launch_args, login_address, login_ready, newest_release
-from state import read_settings, save_settings
+from state import install_progress, read_settings, save_settings, size_text
 from browser_sign_in import SignInConfig, rehearse_sign_in
 from hosted_realm import HostedRealm
 from native_login_panel import NativeLoginPanel
@@ -69,12 +69,6 @@ def news_link(text):
     widget = style(Gtk.LinkButton.new_with_label(NEWS_URL, text), 'news-link')
     widget.set_halign(Gtk.Align.START)
     return widget
-
-
-def size_text(amount):
-    if amount >= 1024**3:
-        return f'{amount / 1024**3:.2f} GiB'
-    return f'{amount / 1024**2:.1f} MiB'
 
 
 class Scene(Gtk.DrawingArea):
@@ -572,7 +566,7 @@ class Launcher:
             elif update:
                 title = 'Update required'
             elif current:
-                title = 'Game ready'
+                title = 'Ready to Play' if play_ready else 'Game installed'
             else:
                 title = 'Game not installed'
             self.status.set_text(title)
@@ -758,43 +752,54 @@ class Launcher:
         self.progress.set_fraction(0)
         self.percent.set_text('0%')
         self.detail.set_text(f'Preparing v{offered_version}…')
+        stage = 'install'
         started = time.monotonic()
         last_draw = 0.
+        initial = None
+
+        def change_stage(name):
+            nonlocal stage, started, last_draw, initial
+            stage = name
+            started = time.monotonic()
+            last_draw = 0.
+            initial = None
+            GLib.idle_add(self.draw_progress, stage, 0, 0, 0, 0)
 
         def report(done, total):
-            nonlocal last_draw
+            nonlocal last_draw, initial
             now = time.monotonic()
+            if initial is None:
+                initial = done
             if done == total or now - last_draw >= .09:
                 last_draw = now
-                GLib.idle_add(self.draw_progress, done, total, now - started)
+                GLib.idle_add(self.draw_progress, stage, done, total, now - started, initial)
 
-        def complete(release):
-            self.check(f'Client {release} installed')
+        def complete(record):
+            self.record = record
+            self.available = None
+            self.feedback = f'Client {record["current"]} installed'
+            if self.public_realm and (not self.realm or self.realm.client_version != record['current']):
+                self.check(self.feedback)
 
         def apply_release():
             if isinstance(package, HostedRelease):
-                return package.install(self.install_root, report, self.cancelled.is_set,
+                package.install(self.install_root, report, self.cancelled.is_set,
+                                offered_version=offered_version, on_stage=change_stage)
+            else:
+                client_install.install(package, self.install_root, report, self.cancelled.is_set,
                                        offered_version=offered_version)
-            return client_install.install(package, self.install_root, report, self.cancelled.is_set,
-                                          offered_version=offered_version)
+            return client_install.active(self.install_root)
 
         self.start('install', 'Installing game…' if not self.record['current'] else 'Updating game…',
                    apply_release, complete)
 
-    def draw_progress(self, done, total, elapsed):
-        fraction = done / total
+    def draw_progress(self, stage, done, total, elapsed, initial):
+        if self.job != 'install' or self.cancelled.is_set() or self.closing:
+            return GLib.SOURCE_REMOVE
+        title, fraction, percent, text = install_progress(stage, done, total, elapsed, initial)
+        self.status.set_text(title)
         self.progress.set_fraction(fraction)
-        self.percent.set_text(f'{fraction:.0%}')
-        text = f'{size_text(done)} / {size_text(total)}'
-        if done and elapsed >= 1:
-            rate = done / elapsed
-            seconds = int((total - done) / rate)
-            text += f'  ·  {size_text(rate)}/s'
-            if seconds >= 60:
-                minutes, seconds = divmod(seconds, 60)
-                text += f'  ·  About {minutes}m {seconds}s left'
-            elif seconds:
-                text += f'  ·  About {seconds}s left'
+        self.percent.set_text(percent)
         self.detail.set_text(text)
         return GLib.SOURCE_REMOVE
 

@@ -12,6 +12,39 @@ import client_install
 DEFAULT_LOGIN_BIND = '127.0.0.1:5050'
 
 
+def size_text(amount):
+    if amount >= 1024**3:
+        return f'{amount / 1024**3:.2f} GiB'
+    return f'{amount / 1024**2:.1f} MiB'
+
+
+def install_progress(stage, done, total, elapsed, initial=0):
+    """Report the current step in its own units. Only activation enables Play."""
+    title, finishing = {
+        'download': ('Downloading game  ·  1 of 3', 'Checking the downloaded archives…'),
+        'extract': ('Extracting files  ·  2 of 3', 'Saving the extracted files…'),
+        'verify': ('Verifying game files  ·  3 of 3', 'Finishing installation…'),
+        'install': ('Installing game', 'Finishing installation…'),
+    }[stage]
+    if not total:
+        return title, 0., '0%', 'Preparing…'
+    if done >= total:
+        return title, 1., '', finishing
+    if stage == 'extract':
+        text = f'{done:,} / {total:,} files'
+    else:
+        text = f'{size_text(done)} / {size_text(total)}'
+    if stage == 'download' and done > initial and elapsed >= 1:
+        rate = (done - initial) / elapsed
+        minutes, seconds = divmod(int((total - done) / rate), 60)
+        text += f'  ·  {size_text(rate)}/s'
+        if minutes:
+            text += f'  ·  About {minutes}m {seconds}s left'
+        elif seconds:
+            text += f'  ·  About {seconds}s left'
+    return title, done / total, f'{100 * done // total}%', text
+
+
 def game_launch_args(arguments):
     """Start in fullscreen unless a caller chose a window size or a test mode."""
     explicit_mode = {'--fullscreen', '--window-size', '--test-window', '--configuration-report'}
