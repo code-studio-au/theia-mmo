@@ -184,7 +184,6 @@ impl ClientPeer {
                     public_attacks: None,
                     journal: None,
                     classic_source: None,
-                    dodge: None,
                     player_life: None,
                     lifecycle: Some(Client {
                         profile,

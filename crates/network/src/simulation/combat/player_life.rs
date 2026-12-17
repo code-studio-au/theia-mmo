@@ -947,9 +947,6 @@ impl World {
         actor.applied_sequence = 0;
         actor.input_tick = self.tick;
         actor.body.reset(true);
-        if let Some(dodge) = &mut actor.dodge {
-            dodge.cancel();
-        }
         if let Some(home) = home {
             actor.position = home;
         }

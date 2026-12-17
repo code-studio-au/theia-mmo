@@ -474,6 +474,21 @@ impl Router {
         if self.pending.is_some() || !self.ready(world, port) {
             return Err(Refusal::Busy);
         }
+        if request.command.action == theia_core::quests::journal::Action::Accept {
+            let catalog = self.profile.catalog();
+            let quest = catalog
+                .quest(&request.command.quest)
+                .ok_or(Refusal::NotAvailable)?;
+            let state = port.state.borrow();
+            let journal = &state.journal.as_ref().ok_or(Refusal::Busy)?.journal;
+            // Replays still need the original contact. The store deduplicates receipts.
+            if quest.has_race_finales()
+                && (!journal.prerequisites_met(quest)
+                    || catalog.giver_for(quest, journal.homeland()) != Some(&request.command.npc))
+            {
+                return Err(Refusal::NotAvailable);
+            }
+        }
         let sequence = self.sequence.checked_add(1).ok_or(Refusal::Exhausted)?;
         let permit = port.input.try_reserve().map_err(|_| Refusal::Busy)?;
         permit.send(Input::Journal(JournalInput {

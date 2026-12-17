@@ -340,13 +340,6 @@ def populate(zone,r,gameplay,districts):
     areas['areas'] = [dict(id=a['definition'],name=a['name'],min=a['min'],max=a['max'],
                             map_objectives=a['map_objectives']) for a in zone['quest_areas']]
     write(gameplay/'quest_areas.json',areas)
-    journal = read(gameplay/'quest.json')
-    quest, = [q for q in journal['quests'] if q['id'].endswith('.launch.0035')]
-    quest['description'] = ('A letter from Corven’s office reached the watch this morning. '
-                            'Follow the Crownway to Valecrown. Take the Embassy Highway through '
-                            'the east gate and stay on the harbour road to Tidehold’s quay. '
-                            'Present the summons at the High Ruler’s office.')
-    write(gameplay/'quest.json',journal)
     return markers,walks
 
 

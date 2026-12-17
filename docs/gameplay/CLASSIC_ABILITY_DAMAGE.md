@@ -1,3 +1,10 @@
+## Current special melee policy — 18 December 2026
+
+The schema-2 ability damage profile binds the schema-2 ordinary profile.
+Melee specials check miss and eligible parry before a conditional critical
+roll. The Sword Slash fixture lands on roll 500 when parry is unavailable.
+Earlier native measurements below describe the previous policy.
+
 # Ability damage — starting values, authority and client adoption
 
 P2-11 / P2-12 / P3-06 / P3-07 / P3-09. The latest qualified playable checkpoint
@@ -77,14 +84,14 @@ all spatial quantities remain metric.
 
 ## Special outcomes and impact prerequisite — 2 November 2026
 
-`damage::melee_special` now supplies separate ordered miss/dodge/parry selection
+`damage::melee_special` now supplies separate ordered miss then parry selection
 and conditional critical draws for unblocked, standing creature defenders. It
 requires caller-supplied effective rates and validated player/main-hand/physical
 categories; it does not silently apply the ordinary skill/rate policy. Current
-reaction, nonmelee cast, rear and disarm facts gate avoidance. A creature still
-can dodge from behind; parry needs its front. Blocking defenders and ability-specific
+reaction, nonmelee cast, facing and disarm facts gate parry. The defender
+must face the attacker. Blocking defenders and ability-specific
 bypasses are explicitly unsupported. Eligibility for sitting, PvP, pets, ranged,
-magical melee and control effects remains separate. Active dodge stays deferred.
+magical melee and control effects remains separate.
 
 `damage::ability_impact` floors starting damage, applies the selected physical
 special critical multiplier, then armour; magic has an explicitly named
@@ -124,12 +131,12 @@ reference before evaluating supplied draws. Loading it does not activate World,
 transport, launcher or presentation behavior. Source/proof:
 `build/classic-ability-profile-qualified-v1-20261102`.
 
-The explicit `ability_damage_reference_fixture_v1` policy separates the stateless
+The explicit `ability_damage_reference_fixture_v2` policy separates the stateless
 reference arithmetic from Theia balance data. Initial Sword Slash uses supplied
-effective miss/dodge/crit 5% each, no parry, 100% weapon plus 5. These rates are
+effective miss and conditional critical chances of 5% each, no parry, 100% weapon plus 5. These rates are
 fixtures, not a newly evidenced universal Classic special skill formula. It
 requires an instant, explicitly faced, direct main-hand ability within the initial
-3 m development limit. It cannot invent an NPC dodge/parry capability absent in
+3 m development limit. It cannot invent an NPC parry capability absent in
 the bound ordinary context. Blocking defenders are refused until a distinct
 full/partial special-block policy is qualified. Defender-relative facing uses
 supplied current authoritative facts; attack-facing and gear authority remain
@@ -210,7 +217,7 @@ ownership or permission for a client to change HP. No health mutation occurs.
 
 The 61-byte header plus twelve ability facts is 961 bytes; twelve ordinary facts
 still bound a mixed-mode batch at 1045 bytes, below the existing 1200-byte budget.
-Eight codec tests cover exact round trips, hit/miss/dodge/crit/overkill, conditional
+Eight codec tests cover exact round trips, hit/miss/crit/overkill, conditional
 draw absence, mixed sequence namespaces/private life, maximal counts, wrong
 profile/hash/tag, truncation/trailing bytes and invalid life/ordinal/draw/state/HP/
 position. All 241 core / 580 network (ten skips) / 118 client tests, formatting

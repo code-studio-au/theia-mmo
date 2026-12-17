@@ -52,7 +52,6 @@ fn step(world: &mut World, id: u64, seq: u64, axes: [i16; 2], jump: bool) -> [f3
                 axes,
                 jump,
                 sprint: false,
-                dodge: None,
             }
         }
     ));
@@ -585,7 +584,6 @@ fn falling_without_input_can_request_adjacent_collision_while_idle_grounded_acto
                 axes: [-1000, 0],
                 jump: false,
                 sprint: false,
-                dodge: None,
             },
             true
         )]),

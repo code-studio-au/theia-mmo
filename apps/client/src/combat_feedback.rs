@@ -96,7 +96,6 @@ impl Kind {
             Self::Melee(n) | Self::Incoming(n) => n.to_string(),
             Self::Ability { outcome, amount } => match outcome {
                 AbilityOutcome::MeleeSpecial(SpecialOutcome::Miss) => "Miss".into(),
-                AbilityOutcome::MeleeSpecial(SpecialOutcome::Dodge) => "Dodged".into(),
                 AbilityOutcome::MeleeSpecial(SpecialOutcome::Parry) => "Parried".into(),
                 AbilityOutcome::Arcane(MagicOutcome::Miss) => "Resisted".into(),
                 _ => amount.to_string(),
@@ -105,7 +104,6 @@ impl Kind {
                 outcome, amount, ..
             } => match outcome {
                 WhiteOutcome::Miss => "Miss".into(),
-                WhiteOutcome::Dodge => "Dodged".into(),
                 WhiteOutcome::Parry => "Parried".into(),
                 WhiteOutcome::Block if amount == 0 => "Blocked".into(),
                 WhiteOutcome::Block => format!("{amount} (Block)"),
@@ -121,16 +119,15 @@ impl Kind {
         } else if matches!(
             self,
             Self::Ability {
-                outcome: AbilityOutcome::MeleeSpecial(
-                    SpecialOutcome::Miss | SpecialOutcome::Dodge | SpecialOutcome::Parry
-                ) | AbilityOutcome::Arcane(MagicOutcome::Miss),
+                outcome: AbilityOutcome::MeleeSpecial(SpecialOutcome::Miss | SpecialOutcome::Parry)
+                    | AbilityOutcome::Arcane(MagicOutcome::Miss),
                 ..
             }
         ) || self == Self::Miss
             || matches!(
                 self,
                 Self::Ordinary {
-                    outcome: WhiteOutcome::Miss | WhiteOutcome::Dodge | WhiteOutcome::Parry,
+                    outcome: WhiteOutcome::Miss | WhiteOutcome::Parry,
                     ..
                 } | Self::Ordinary {
                     outcome: WhiteOutcome::Block,
@@ -158,7 +155,6 @@ impl Kind {
 #[derive(Default, serde::Serialize)]
 pub(crate) struct OutcomeCounts {
     pub misses: u64,
-    pub dodges: u64,
     pub parries: u64,
     pub blocks: u64,
     pub glancing: u64,
@@ -170,7 +166,6 @@ impl OutcomeCounts {
     pub(crate) fn record(&mut self, outcome: WhiteOutcome) {
         let count = match outcome {
             WhiteOutcome::Miss => &mut self.misses,
-            WhiteOutcome::Dodge => &mut self.dodges,
             WhiteOutcome::Parry => &mut self.parries,
             WhiteOutcome::Block => &mut self.blocks,
             WhiteOutcome::Glancing => &mut self.glancing,
@@ -184,7 +179,6 @@ impl OutcomeCounts {
 #[derive(Default, serde::Serialize)]
 pub(crate) struct AbilityCounts {
     pub misses: u64,
-    pub dodges: u64,
     pub parries: u64,
     pub hits: u64,
     pub criticals: u64,
@@ -194,7 +188,6 @@ impl AbilityCounts {
         let count = match outcome {
             AbilityOutcome::MeleeSpecial(SpecialOutcome::Miss)
             | AbilityOutcome::Arcane(MagicOutcome::Miss) => &mut self.misses,
-            AbilityOutcome::MeleeSpecial(SpecialOutcome::Dodge) => &mut self.dodges,
             AbilityOutcome::MeleeSpecial(SpecialOutcome::Parry) => &mut self.parries,
             AbilityOutcome::MeleeSpecial(SpecialOutcome::Hit)
             | AbilityOutcome::Arcane(MagicOutcome::Hit) => &mut self.hits,
@@ -595,7 +588,6 @@ mod tests {
         for incoming in [false, true] {
             for outcome in [
                 WhiteOutcome::Miss,
-                WhiteOutcome::Dodge,
                 WhiteOutcome::Parry,
                 WhiteOutcome::Block,
                 WhiteOutcome::Glancing,
@@ -655,7 +647,6 @@ mod tests {
         assert_eq!(crits, 2);
         for expected in [
             "Miss",
-            "Dodged",
             "Parried",
             "Blocked",
             "9 (Block)",
@@ -675,7 +666,6 @@ mod tests {
             AbilityOutcome::MeleeSpecial(SpecialOutcome::Hit),
             AbilityOutcome::MeleeSpecial(SpecialOutcome::Critical),
             AbilityOutcome::MeleeSpecial(SpecialOutcome::Miss),
-            AbilityOutcome::MeleeSpecial(SpecialOutcome::Dodge),
             AbilityOutcome::MeleeSpecial(SpecialOutcome::Parry),
             AbilityOutcome::Arcane(MagicOutcome::Hit),
             AbilityOutcome::Arcane(MagicOutcome::Critical),
@@ -713,9 +703,7 @@ mod tests {
                 assert_eq!(color.0, Color::srgb(0.75, 0.6, 1.));
             }
         }
-        for text in [
-            "16", "33", "Miss", "Dodged", "Parried", "20", "30", "Resisted",
-        ] {
+        for text in ["16", "33", "Miss", "Parried", "20", "30", "Resisted"] {
             assert!(texts.contains(text), "{text}");
         }
         let metrics = &app.world().resource::<Pending>().metrics;

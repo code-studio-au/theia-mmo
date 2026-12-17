@@ -30,7 +30,7 @@ def read_state(folder, alive):
 def face(desktop, window, state, target):
     for _ in range(8):
         current = state()
-        feet = current['dodge']['authority_feet']
+        feet = current['correction']['authority_feet']
         yaw = math.atan2(-(target[0]-feet[0]), -(target[2]-feet[2]))
         error = math.atan2(math.sin(yaw-current['classic_facing']*math.tau/65536), math.cos(yaw-current['classic_facing']*math.tau/65536))
         if abs(error) < .06:
@@ -119,7 +119,7 @@ def run(output, binaries, player_death=False, locomotion=False):
                     desktop.focus(window_a)
                     time.sleep(.3)
                     for _ in range(35):
-                        a=state_a();target=a['enemy_global'];feet=a['dodge']['authority_feet']
+                        a=state_a();target=a['enemy_global'];feet=a['correction']['authority_feet']
                         distance=math.hypot(target[0]-feet[0],target[2]-feet[2])
                         if distance<2.5 or a['combat']['incoming_windups']>0:break
                         face(desktop,window_a,state_a,target)
@@ -132,7 +132,7 @@ def run(output, binaries, player_death=False, locomotion=False):
                     b=wait(lambda:state_b() if state_b()['creature_visual']['remote_victim_frames']>0 and state_b()['combat']['public_attack_windups']>=2 else None,15)
                     assert b['combat']['incoming_windups']==0 and b['combat']['player_health']==100
                     assert b['selected_hostile'] is None
-                    distance=math.dist(a['dodge']['authority_feet'],b['dodge']['authority_feet'])
+                    distance=math.dist(a['correction']['authority_feet'],b['correction']['authority_feet'])
                     assert distance>2.,'Observer must be distinct from the victim position'
                     def pending(s):
                         return (s.get('public_creature_attack') or {}).get('windup') or {}
@@ -149,7 +149,7 @@ def run(output, binaries, player_death=False, locomotion=False):
                         assert '--public-avatar-life' in client_args
                         desktop.focus(window_b)
                         time.sleep(.3)
-                        face(desktop,window_b,state_b,state_a()['dodge']['authority_feet'])
+                        face(desktop,window_b,state_b,state_a()['correction']['authority_feet'])
                         # Frame the distant remote body using ordinary LMB orbit;
                         # a valid off-screen animation is not visible native proof.
                         width,height,scale=state_b()['window']
@@ -183,7 +183,7 @@ def run(output, binaries, player_death=False, locomotion=False):
                         assert corpse['combat']['player_health']==100 and corpse['combat']['incoming_windups']==0
                         desktop.focus(window_a)
                         time.sleep(.3)
-                        before=state_a()['dodge']['authority_feet']
+                        before=state_a()['correction']['authority_feet']
                         desktop.key_state('w',True)
                         try:
                             desktop.key('1')
@@ -191,7 +191,7 @@ def run(output, binaries, player_death=False, locomotion=False):
                         finally:desktop.key_state('w',False)
                         held=state_a()
                         assert held['combat']['player_health']==0
-                        assert math.hypot(held['dodge']['authority_feet'][0]-before[0],held['dodge']['authority_feet'][2]-before[2])<.02
+                        assert math.hypot(held['correction']['authority_feet'][0]-before[0],held['correction']['authority_feet'][2]-before[2])<.02
                         assert held['active_cast'] is None
                         assert held['combat']['started']==live_casts
                         capture(owner,'owner-dead-held.png',state_a)

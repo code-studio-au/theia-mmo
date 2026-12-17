@@ -6,7 +6,6 @@ impl World {
             || self.tick != 0
             || !self.players.is_empty()
             || self.classic
-            || self.dodge.is_some()
             || self.dev_tour
             || self.terrain_teleport.is_some()
             || self.procedural.as_ref().is_none_or(|r| r.speed != 1.)

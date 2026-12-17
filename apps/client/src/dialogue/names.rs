@@ -59,9 +59,11 @@ fn setup(
     journal: Option<Res<crate::quest_journal::Definitions>>,
 ) {
     for contact in config.0.contacts() {
-        let quest_giver = journal
-            .as_ref()
-            .is_some_and(|d| d.0.catalog().quests().any(|q| q.giver() == contact.npc()));
+        let quest_giver = journal.as_ref().is_some_and(|d| {
+            d.0.catalog()
+                .quests()
+                .any(|q| d.0.catalog().is_giver(q, contact.npc().as_str()))
+        });
         let (name, role) = contact.name().split_once(" - ").unwrap_or((
             contact.name(),
             if quest_giver {

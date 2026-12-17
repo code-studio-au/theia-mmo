@@ -24,14 +24,14 @@ def entry(state, folder):
             value = state()
             assert value['loading']['phase'] != 'Failed', value['loading']
             assert value['movement']['direction'] == [0, 0], value['movement']
-            if value.get('dodge'):
-                assert value['dodge']['input']['axes'] == [0, 0], value['dodge']
+            if value.get('correction'):
+                assert value['correction']['input']['axes'] == [0, 0], value['correction']
             assert not value['inventory_open'] and not value['dialogue_open']
             assert value.get('active_cast') is None and value.get('selected_hostile') is None
             assert not value['party']['open'], value['party']
             samples.append(dict(phase=value['loading']['phase'], position=value.get('rendered_body'),
                                 progress_percent=value['loading']['progress_percent'],
-                                input=value.get('dodge', {}).get('input') if value.get('dodge') else None))
+                                input=value.get('correction', {}).get('input') if value.get('correction') else None))
             return value if value['loading']['phase'] == 'Playing' else None
         ready = wait(sample, 90)
         # Exercise OS repeat after the overlay closes while the key remains down.

@@ -101,7 +101,6 @@ fn actual_route_runs_out_and_back_through_authority_at_all_rates() {
                         facing: Some(controller.facing()),
                         sprint: input.sprint,
                         jump: input.jump,
-                        ..Default::default()
                     }
                 } else {
                     Intent {

@@ -240,8 +240,8 @@ fn maximum_history_roundtrips_persistent_snapshots_and_reliable_renet_event() {
     );
 
     let frame = s.encode(&p).unwrap();
-    assert_eq!(frame.len(), MAX_STATE_BYTES);
-    assert_eq!(MAX_STATE_BYTES, 2941);
+    assert_eq!(frame.len(), 2941);
+    assert_eq!(MAX_STATE_BYTES, 2942);
     // A maximum journal exceeds the 2400-byte tick allowance. Reverse the
     // fragments within each tick and verify that no partial state is delivered.
     let mut server = renet::RenetServer::new(connection_config());
@@ -585,4 +585,73 @@ fn possession_readiness_can_reverse_with_new_versions_but_permanent_facts_and_co
             .validate_successor(&p, actor(), Some(&done))
             .is_err()
     );
+}
+
+#[test]
+fn homeland_is_owner_state_only_and_the_accept_packet_cannot_select_it() {
+    use theia_core::quests::{
+        catalog::Homeland,
+        journal::{Action, Command},
+    };
+    use theia_network::quest_journal_wire::{REQUEST_BYTES, Request};
+    let p = Profile::from_json(
+        include_bytes!("../../core/tests/fixtures/summons.json"),
+        &theia_network::progression_wire::Profile::from_json(XP).unwrap(),
+    )
+    .unwrap();
+    let c = p.catalog();
+    let mut old = None;
+    let mut frame = None;
+    for race in Homeland::ALL {
+        let view = state(
+            &p,
+            0,
+            Journal::from_progress_for(c, vec![], Some(race)).unwrap(),
+        );
+        let mut bytes = view.encode(&p).unwrap();
+        assert_eq!(&bytes[..4], b"QJ02");
+        assert_eq!(State::decode(&bytes, &p).unwrap(), view);
+        if old.is_some() {
+            let mut successor = view.clone();
+            successor.revision += 1;
+            assert!(
+                successor
+                    .validate_successor(&p, actor(), old.as_ref())
+                    .is_err()
+            );
+        }
+        old = Some(view);
+        bytes[HEADER_BYTES - 1] = 5;
+        assert!(State::decode(&bytes, &p).is_err());
+        bytes[..4].copy_from_slice(b"QJ01");
+        assert!(State::decode(&bytes, &p).is_err());
+        let q = c.quest(&id("q035")).unwrap();
+        let request = Request {
+            actor: actor(),
+            profile_hash: p.hash(),
+            sequence: 1,
+            npc: EntityKey {
+                entity: EntityId::new(42).unwrap(),
+                ..actor()
+            },
+            dialogue_revision: 1,
+            command: Command {
+                request_id: std::num::NonZeroU128::new(1).unwrap(),
+                quest: q.id().clone(),
+                npc: c.giver_for(q, Some(race)).unwrap().clone(),
+                action: Action::Accept,
+                expected_revision: 0,
+            },
+        };
+        let mut bytes = request.encode(&p).unwrap();
+        assert_eq!(bytes.len(), REQUEST_BYTES);
+        assert_eq!(frame.get_or_insert_with(|| bytes.clone()), &bytes);
+        assert_eq!(
+            Request::decode_for(&bytes, &p, Some(race)).unwrap(),
+            request
+        );
+        assert!(Request::decode(&bytes, &p).is_err());
+        bytes.push(race as u8);
+        assert!(Request::decode_for(&bytes, &p, Some(race)).is_err());
+    }
 }

@@ -7,15 +7,14 @@ their historical checkpoint scope.
 Broader follow-up register: [Classic world systems](CLASSIC_WORLD_SYSTEMS_REFERENCE.md)
 adds combat membership, attack resolution, separate tagging/credit, spawns,
 linked encounters, resource/control rules and corpse recovery. It includes the
-repo assessment and working policies. The current strict combat milestone stays
-first; these notes do not restart deferred dodge/action-camera work.
+repo assessment and working policies. The strict combat milestone stays first.
 
 # Combat, world interaction and HUD follow-ons — 2026-10-31
 
 **Scope amendment, 1 November 2026:**
 [THEIA-COMBAT-001](COMBAT_TARGETING_MOVEMENT_SPEC.md) supersedes earlier hybrid
-controls and dodge tasks below. Defer active dodge/action camera; prioritize
-classic movement, manual facing, persistent selection and separate weapon-timed
+controls below. Prioritize Classic movement, manual facing, persistent
+selection and separate weapon-timed
 autoattack using the [current migration order](MOVEMENT_CAMERA_TARGET.md).
 Enemy, quest, minimap and broader HUD goals remain; historical control requests
 below do not override the new specification.
@@ -151,18 +150,14 @@ working keyboard path while adding mouse input.
 | Right-click friendly NPC | Request dialogue, trade or quest interaction |
 | F | Context-sensitive interaction |
 | WASD and mouse | Movement and camera |
-| V | Authoritative predicted dodge, in the schema-4 dodge bundle |
 
 The initial mouse/guide/1–5/F controls are now [qualified](../client/PLAYER_CONTROLS.md).
-Dodge is now [qualified](../archive/experiments/DODGE_MOVEMENT.md); directional animation and facing
-remain follow-up work. Distinguish a right
+Distinguish a right
 click from camera dragging with a bounded movement threshold; UI consumes its
 own clicks. Mouse selection must resolve a known current entity, never an
 arbitrary mesh or stale life. Friendly selection must not grant damage, and
 interaction/basic attacks must still validate range, line of sight, equipment,
-life and timing on the server. Basic attack policy should be explicit rather
-than guessing which ability slot is melee. Dodge requires a separate checked
-movement intent, authoritative timing/distance/cooldown/collision and prediction;
-no client-only teleport or implicit invulnerability. Actual native input checks
+life and timing on the server. Define basic attack policy explicitly.
+Actual native input checks
 must cover enemy/friendly selection, drag/UI suppression, invalid/out-of-range
 requests and existing keyboard regressions.

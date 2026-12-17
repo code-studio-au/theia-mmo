@@ -39,7 +39,6 @@ pub struct DefenderFacts {
     pub casting_non_melee: bool,
     pub in_front: bool,
     pub disarmed: bool,
-    pub can_dodge: bool,
     pub can_parry: bool,
     pub can_block: bool,
     pub usable_melee_weapon: bool,
@@ -61,7 +60,6 @@ pub fn physical_standing_reference_v1(
     let creature = defender.kind == Kind::UncontrolledCreature;
     let reactive = facts.can_react && !facts.casting_non_melee;
     Ok(Eligibility {
-        dodge: reactive && facts.can_dodge && (creature || facts.in_front),
         parry: reactive
             && !facts.disarmed
             && facts.can_parry

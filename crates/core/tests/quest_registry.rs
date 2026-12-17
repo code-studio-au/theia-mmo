@@ -210,3 +210,48 @@ fn authoring_errors_identify_source_indexes_and_stable_ids_without_dumping_prose
     assert!(matches!(error, RegistryError::Catalogue { index: 1, .. }));
     assert!(!error.to_string().contains("private prose"));
 }
+
+#[test]
+fn finale_alternatives_link_across_packs_and_reject_invalid_graphs_and_maps() {
+    let finals = catalogue(1, (1..=4).map(quest).collect());
+    let mut shared = catalogue(2, vec![quest(5)]);
+    let mapping = json!({"human":"theia.test.quest.1", "dwarf":"theia.test.quest.2",
+        "aelari":"theia.test.quest.3", "korrath":"theia.test.quest.4"});
+    shared["quests"][0]["race_finales"] = mapping.clone();
+    assert!(parse(&[finals.clone(), shared.clone()]).is_err());
+    shared["schema"] = json!(6);
+    let registry = parse(&[shared.clone(), finals.clone()]).unwrap();
+    let compiled = registry
+        .compile_catalogue(&id("closed"), 1, &[id("theia.test.quest.5")])
+        .unwrap();
+    let catalog = Catalog::from_json(compiled.as_bytes()).unwrap();
+    assert_eq!(catalog.schema(), 6);
+    assert_eq!(catalog.quests().count(), 5);
+    assert_eq!(
+        catalog.quest(&id("theia.test.quest.5")),
+        registry.quest(&id("theia.test.quest.5"))
+    );
+    for (key, value) in [
+        ("dwarf", "theia.test.quest.1"),
+        ("aelari", "unknown"),
+        ("korrath", "theia.test.quest.5"),
+        ("other", "theia.test.quest.2"),
+    ] {
+        let mut bad = shared.clone();
+        bad["quests"][0]["race_finales"][key] = json!(value);
+        assert!(parse(&[finals.clone(), bad]).is_err());
+    }
+    for value in [Value::Null, json!({"human":"theia.test.quest.1"})] {
+        let mut bad = shared.clone();
+        bad["quests"][0]["race_finales"] = value;
+        assert!(parse(&[finals.clone(), bad]).is_err());
+    }
+    let mut cycle = finals.clone();
+    cycle["quests"][3]["prerequisites"] = json!(["theia.test.quest.5"]);
+    assert!(matches!(
+        parse(&[cycle, shared.clone()]),
+        Err(RegistryError::Cycle { .. })
+    ));
+    shared["quests"][0]["prerequisites"] = json!(["theia.test.quest.2"]);
+    assert!(parse(&[finals, shared]).is_err());
+}

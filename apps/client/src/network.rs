@@ -25,8 +25,6 @@ pub struct Network {
         Option<tokio::sync::mpsc::Receiver<theia_network::creature_attack_wire::population::Frame>>,
     physical_profile: Option<std::sync::Arc<theia_network::simulation::combat::physical::Profile>>,
     white_profile: Option<std::sync::Arc<theia_network::simulation::combat::white_melee::Profile>>,
-    pub(crate) dodge_input: Option<theia_network::dodge_input::Input>,
-    pub(crate) dodge_request: Option<theia_network::dodging::Request>,
     life_events: Option<
         tokio::sync::mpsc::Receiver<theia_network::simulation::combat::player_life::Observation>,
     >,
@@ -535,7 +533,6 @@ impl Network {
         lifecycle_profile: Option<std::sync::Arc<theia_network::quest_lifecycle_wire::Profile>>,
         journal_profile: Option<std::sync::Arc<theia_network::quest_journal::Profile>>,
         dialogue_profile: Option<std::sync::Arc<theia_network::dialogue::Profile>>,
-        dodge_profile: Option<std::sync::Arc<theia_network::dodging::Profile>>,
         classic: bool,
         parties: bool,
         chat_area: Option<theia_core::chat::Area>,
@@ -593,36 +590,19 @@ impl Network {
         if combat_catalog.is_some() && !targeted {
             return Err("Combat requires targeting".into());
         }
-        if dodge_profile.is_some() && (!renet || !prediction) {
-            return Err("Dodge requires predicted secure Renet".into());
-        }
         let source_world = expected_world;
-        if classic && (!renet || !prediction || dodge_profile.is_some()) {
-            return Err(
-                "Classic controls require exclusive predicted secure Renet movement".into(),
-            );
+        if classic && (!renet || !prediction) {
+            return Err("Classic controls require predicted secure Renet movement".into());
         }
         let expected_world = if classic {
             theia_network::classic::profile_identity(source_world)
         } else {
-            dodge_profile.as_ref().map_or(source_world, |p| {
-                theia_network::dodging::profile_identity(source_world, p)
-            })
+            source_world
         };
         let chat_source = expected_world;
         let expected_world = crate::chat::world_identity(expected_world, chat_area);
         let party_source = expected_world;
         let expected_world = crate::party::world_identity(expected_world, parties);
-        let dodge_input = dodge_profile
-            .as_ref()
-            .map(|p| theia_network::dodge_input::Input::new(source_world, p.clone()));
-        let dodge_mode =
-            dodge_profile
-                .as_ref()
-                .map(|p| theia_network::renet_runtime::DodgeClient {
-                    source_world,
-                    profile: p.clone(),
-                });
         let smoke = args
             .first()
             .is_some_and(|arg| matches!(arg.as_str(), "--network-smoke" | "--renet-smoke"));
@@ -781,7 +761,6 @@ impl Network {
                         crate::frontend::admission(&directory, &ticket_path, hosted_address, shutdown.clone()).await?
                     } else { (address, cert) };
                     if classic
-                        || dodge_mode.is_some()
                         || inventory_profile.is_some()
                         || player_life_profile.is_some()
                         || dialogue_profile.is_some()
@@ -819,7 +798,6 @@ impl Network {
                                     }
                                 }),
                                 classic_source: classic.then_some(source_world),
-                                dodge: dodge_mode,
                                 player_life: player_life_profile.map(|profile| {
                                     theia_network::renet_runtime::player_life::Client {
                                         membership: membership_profile,
@@ -953,8 +931,6 @@ impl Network {
             party_actions: parties.then_some(party_actions),
             physical_profile: physical_presentation,
             white_profile: white_presentation,
-            dodge_input,
-            dodge_request: None,
             journal_actions: journal_enabled.then_some(journal_actions),
             quest_actions: lifecycle_enabled.then_some(quest_actions),
             dialogue: dialogue_enabled.then_some(dialogue_actions),
@@ -985,12 +961,6 @@ impl Network {
                     )
                     .with_development_speed(
                         std::env::var_os(theia_network::development::ENV).is_some(),
-                    )
-                } else if let Some(profile) = dodge_profile {
-                    theia_network::prediction_driver::Driver::with_dodge(
-                        source_world,
-                        profile,
-                        life_enabled,
                     )
                 } else if life_enabled {
                     theia_network::prediction_driver::Driver::with_player_life()
@@ -1176,7 +1146,6 @@ pub fn send_input(
             (intent.direction.y.clamp(-1., 1.) * 1000.) as i16,
         ],
         sprint: intent.sprint,
-        dodge: network.dodge_request,
     };
     let state = network
         .state
@@ -1497,27 +1466,8 @@ pub fn present(
                     } else {
                         "LMB: look | RMB: steer | Wheel: zoom | Home: reset"
                     };
-                    let dodge = if network.dodge_input.is_some() {
-                        raw.correction.map_or_else(String::new, |c| {
-                            c.state.pose.dodge.map_or_else(String::new, |d| {
-                                if d.policy.active.is_some() {
-                                    " | V: dodging".into()
-                                } else if c.state.input.tick >= d.policy.ready_at {
-                                    " | V: dodge ready".into()
-                                } else {
-                                    format!(
-                                        " | V: {:.1}s",
-                                        d.policy.ready_at.saturating_sub(c.state.input.tick) as f64
-                                            / f64::from(c.state.rate.hz())
-                                    )
-                                }
-                            })
-                        })
-                    } else {
-                        String::new()
-                    };
                     format!(
-                        "WASD: move | Shift: run | Space: jump{dodge}\n{mouse}\n{}",
+                        "WASD: move | Shift: run | Space: jump\n{mouse}\n{}",
                         mode.hint(panel)
                     )
                 } else {

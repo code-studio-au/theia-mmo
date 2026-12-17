@@ -32,7 +32,6 @@ fn main() -> theia_network::Result<()> {
                             jump: false,
                             axes,
                             sprint: false,
-                            dodge: None,
                         },
                     },
                 );

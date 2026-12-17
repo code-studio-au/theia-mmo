@@ -33,7 +33,7 @@ struct Raw {
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Ruleset {
-    AbilityDamageReferenceFixtureV1,
+    AbilityDamageReferenceFixtureV2,
 }
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -41,7 +41,6 @@ enum RawPolicy {
     MeleeSpecial {
         ability: String,
         miss_bp: u16,
-        dodge_bp: u16,
         parry_bp: u16,
         critical_bp: u16,
         can_crit: bool,
@@ -57,7 +56,6 @@ enum RawPolicy {
 enum Policy {
     Melee {
         chances: melee_special::Chances,
-        dodge: bool,
         parry: bool,
         critical: bool,
     },
@@ -110,11 +108,11 @@ impl Profile {
         }
         let raw: Raw =
             serde_json::from_slice(policy).map_err(|_| "Invalid ability-damage policy")?;
-        let Ruleset::AbilityDamageReferenceFixtureV1 = raw.ruleset;
+        let Ruleset::AbilityDamageReferenceFixtureV2 = raw.ruleset;
         let ability_catalog = abilities::Catalog::from_json(ability_data)?;
         white.check_supported_abilities(&ability_catalog)?;
         let recipes = Catalog::from_json(starting, white.physical().catalog(), &ability_catalog)?;
-        if raw.schema != 1
+        if raw.schema != 2
             || id(&raw.starting)? != *recipes.id()
             || id(&raw.ordinary)? != *white.id()
             || raw.spell_bonus_damage > MAX_VALUE
@@ -132,7 +130,7 @@ impl Profile {
             .ok_or("Unknown ability-damage creature stats")?;
         // Positive block capability needs a separately qualified full/partial
         // block policy, not a zero block amount disguised as support.
-        if physical.catalog().attacks().any(|(_,a)|matches!(a,damage::catalog::Attack::Weapon{item,..} if white.outgoing_rates(item).is_none_or(|r|r.nominal()[3]>0))) {
+        if physical.catalog().attacks().any(|(_,a)|matches!(a,damage::catalog::Attack::Weapon{item,..} if white.outgoing_rates(item).is_none_or(|r|r.nominal()[2]>0))) {
             return Err("Initial ability-damage profile requires an unblocked creature".into());
         }
         let mut policies = BTreeMap::new();
@@ -141,7 +139,6 @@ impl Profile {
                 RawPolicy::MeleeSpecial {
                     ability,
                     miss_bp,
-                    dodge_bp,
                     parry_bp,
                     critical_bp,
                     can_crit,
@@ -159,7 +156,7 @@ impl Profile {
                         .outgoing_rates(item)
                         .ok_or("Unknown special weapon context")?
                         .nominal();
-                    if (dodge_bp > 0 && nominal[1] == 0) || (parry_bp > 0 && nominal[2] == 0) {
+                    if parry_bp > 0 && nominal[1] == 0 {
                         return Err(
                             "Special cannot grant undeclared creature defensive capability".into(),
                         );
@@ -170,14 +167,12 @@ impl Profile {
                     if a.combat_rules().and_then(|r| r.arc()).is_none() || a.range_metres() > 3.0 {
                         return Err("Initial special requires explicit close-range facing".into());
                     }
-                    let chances =
-                        melee_special::Chances::new(miss_bp, dodge_bp, parry_bp, critical_bp)
-                            .ok_or("Invalid effective special rates")?;
+                    let chances = melee_special::Chances::new(miss_bp, parry_bp, critical_bp)
+                        .ok_or("Invalid effective special rates")?;
                     (
                         key,
                         Policy::Melee {
                             chances,
-                            dodge: dodge_bp > 0,
                             parry: parry_bp > 0,
                             critical: can_crit,
                         },
@@ -282,7 +277,6 @@ impl Profile {
     }
     fn eligibility(
         state: white_melee::DefenderState,
-        dodge: bool,
         parry: bool,
         critical: bool,
     ) -> Result<melee_special::Eligibility> {
@@ -293,7 +287,6 @@ impl Profile {
                 casting_non_melee: state.casting_non_melee,
                 in_front: state.in_front,
                 disarmed: state.disarmed,
-                can_dodge: dodge,
                 can_parry: parry,
                 can_block: false,
                 usable_melee_weapon: state.usable_melee_weapon,
@@ -316,13 +309,10 @@ impl Profile {
             {
                 Policy::Melee {
                     chances,
-                    dodge,
                     parry,
                     critical,
-                } => chances.needs_critical_roll(
-                    landing,
-                    Self::eligibility(state, *dodge, *parry, *critical)?,
-                ),
+                } => chances
+                    .needs_critical_roll(landing, Self::eligibility(state, *parry, *critical)?),
                 Policy::Arcane { chances, critical } => {
                     chances.needs_critical_roll(landing, *critical)
                 }
@@ -363,14 +353,13 @@ impl Profile {
             {
                 Policy::Melee {
                     chances,
-                    dodge,
                     parry,
                     critical,
                 } => {
                     let outcome = chances.resolve(
                         draws.landing,
                         draws.critical,
-                        Self::eligibility(state, *dodge, *parry, *critical)?,
+                        Self::eligibility(state, *parry, *critical)?,
                     )?;
                     Resolved {
                         outcome: Outcome::MeleeSpecial(outcome),

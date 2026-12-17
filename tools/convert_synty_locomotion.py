@@ -19,9 +19,6 @@ CLIPS = {'Idle': 'A_Idle_Standing_Masc.fbx', 'Walk': 'A_Walk_F_Masc.fbx',
 SWORD_CLIPS = {'SwordIdle': 'A_Idle_Base_Sword.fbx',
                'SwordAttack': 'A_Attack_LightCombo01A_Sword.fbx',
                'SwordHit': 'A_Hit_F_React_Sword.fbx', 'Death': 'A_Death_F_01_Sword.fbx'}
-DODGE_CLIPS = {kind + label: f'A_{kind}_{direction}_Sword.fbx'
-               for kind in ['Dodge', 'DodgeRoll']
-               for label, direction in [('Forward', 'F'), ('Back', 'B'), ('Left', 'L'), ('Right', 'R')]}
 DIRECTIONAL_CLIPS = {
     gait + label: f'A_{gait}_{source}_Masc.fbx'
     for gait in ['Walk', 'Run']
@@ -39,8 +36,7 @@ def unique(root, name):
     return paths[0]
 
 
-def convert(source, output, four_weight_preview=False, combat_source=None, dodge_source=None,
-            include_dodge_rolls=False, directional_source=None):
+def convert(source, output, four_weight_preview=False, combat_source=None, directional_source=None):
     source, output = source.resolve(strict=True), output.resolve()
     if output.exists() or output.is_relative_to(source):
         raise FileExistsError('Conversion output must be new and outside source')
@@ -71,20 +67,6 @@ def convert(source, output, four_weight_preview=False, combat_source=None, dodge
             if not path.is_relative_to(combat_source) or hashlib.sha256(path.read_bytes()).hexdigest() != binding['sha256']:
                 raise ValueError('Combat source payload changed or escaped source directory')
         clip_sources.update({name: (combat_source, filename) for name, filename in SWORD_CLIPS.items()})
-    dodge_inputs = None
-    if include_dodge_rolls and dodge_source is None:
-        raise ValueError('Dodge rolls require explicit dodge sources')
-    if dodge_source is not None:
-        dodge_source = dodge_source.resolve(strict=True)
-        if combat_source is None or output.is_relative_to(dodge_source):
-            raise ValueError('Dodge conversion requires combat sockets and an output outside sources')
-        dodge_inputs = json.loads((dodge_source / 'extraction.json').read_bytes())['selected']
-        for name, binding in dodge_inputs.items():
-            path = (dodge_source / name).resolve(strict=True)
-            if not path.is_relative_to(dodge_source) or hashlib.sha256(path.read_bytes()).hexdigest() != binding['sha256']:
-                raise ValueError('Dodge source payload changed or escaped source directory')
-        clip_sources.update({name: (dodge_source, filename) for name, filename in DODGE_CLIPS.items()
-                             if include_dodge_rolls or not name.startswith('DodgeRoll')})
     for directory, filename in clip_sources.values():
         unique(directory, filename)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -176,7 +158,7 @@ def convert(source, output, four_weight_preview=False, combat_source=None, dodge
         animated = source_rigs[0]
         authored_props = {'Prop_L', 'Prop_R'}
         source_bones = set(animated.data.bones.keys())
-        allowed = (body_names | authored_props,) if name in SWORD_CLIPS or name in DODGE_CLIPS else (
+        allowed = (body_names | authored_props,) if name in SWORD_CLIPS else (
             body_names, body_names | authored_props)
         if source_bones not in allowed:
             raise ValueError(f'Animation skeleton names differ in {name}')
@@ -285,9 +267,8 @@ def convert(source, output, four_weight_preview=False, combat_source=None, dodge
                   'four_weight_preview_opt_in': four_weight_preview,
                   'four_weight_skin_within_5mm_gate': all(r['maximum_four_influence_skin_error_metres'] <= .005 for r in report.values()),
                   'clips': report, 'material': 'Explicit standard base-colour palette, metallic 0, roughness 0.5',
-                  'inputs': inputs, 'combat_inputs': combat_inputs, 'dodge_inputs': dodge_inputs,
+                  'inputs': inputs, 'combat_inputs': combat_inputs,
                   'directional_inputs': directional_inputs,
-                  'dodge_rolls_included': include_dodge_rolls,
                   'scope': 'isolated sample character conversion; not game character adoption'}
         (output / 'conversion.json').write_text(json.dumps(result, indent=2) + '\n')
         (output / 'source-pose-reference.json').write_text(json.dumps(references, separators=(',', ':')) + '\n')
@@ -303,9 +284,7 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--combat-source', type=Path, help='Explicit extracted Sword Combat source; add four fixed clips to the retained body skin')
     parser.add_argument('--directional-source', type=Path, help='Fourteen explicit non-root-motion walk/run direction clips; retain original forward gaits')
-    parser.add_argument('--dodge-source', type=Path, help='Four directional non-root-motion dodge clips; requires --combat-source')
-    parser.add_argument('--include-dodge-rolls', action='store_true', help='Also export the four longer roll clips for separate inspection')
     parser.add_argument('--four-weight-preview', action='store_true', help='Allow a measured preview above the 5mm gate; preserve the full source skin GLB separately')
     args = parser.parse_args()
     print(json.dumps(convert(args.source, args.output, args.four_weight_preview, args.combat_source,
-                             args.dodge_source, args.include_dodge_rolls, args.directional_source), indent=2))
+                             args.directional_source), indent=2))

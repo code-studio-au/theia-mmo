@@ -398,42 +398,6 @@ class GameplayBundle(unittest.TestCase):
         launch.assert_not_called()
         self.assertFalse(self.session.exists())
 
-    def dodge_manifest(self):
-        self.life_manifest()
-        raw = json.loads(self.manifest.read_text())
-        raw.update(schema=4, dodge='development-dodge.json')
-        shutil.copy2(Path('content/gameplay/development-dodge.json'), self.source / raw['dodge'])
-        self.manifest.write_text(json.dumps(raw))
-
-    def test_dodge_bundle_seals_fourteen_roles_and_passes_one_profile_to_both_children(self):
-        self.dodge_manifest()
-        with bundle.snapshot(self.manifest, self.validator, self.session) as (paths, report):
-            self.assertEqual(set(paths), bundle.DODGE_ROLES)
-            self.assertEqual(report['manifest_schema'], 4)
-            old = paths['dodge'].read_bytes()
-            (self.source / 'development-dodge.json').write_bytes(b'later edit')
-            self.assertEqual(paths['dodge'].read_bytes(), old)
-        self.dodge_manifest()
-        observed = {}
-        def launch(*args):
-            observed.update(PLAY_SIGNATURE.bind(*args).arguments)
-            self.assertTrue(observed['dodge_profile'].is_file())
-            self.assertNotEqual(observed['dodge_profile'].parent, self.source)
-        with patch.object(play, 'play', side_effect=launch), redirect_stdout(io.StringIO()):
-            play.main(['--gameplay-manifest', str(self.manifest), '--gameplay-validator', str(self.validator)])
-        self.assertFalse(observed['dodge_profile'].exists())
-        self.assertFalse(any(self.session.iterdir()))
-
-    def test_invalid_dodge_bundle_never_launches(self):
-        self.dodge_manifest()
-        raw = json.loads((self.source / 'development-dodge.json').read_text())
-        raw['distance_metres'] = 1000
-        (self.source / 'development-dodge.json').write_text(json.dumps(raw))
-        with patch.object(play, 'play') as launch, self.assertRaises(bundle.BundleError):
-            play.main(['--gameplay-manifest', str(self.manifest), '--gameplay-validator', str(self.validator)])
-        launch.assert_not_called()
-        self.assertFalse(self.session.exists())
-
     def test_melee_bundle_snapshots_weapon_bytes_and_enables_classic(self):
         original=Path('content/gameplay/development-gameplay-classic-melee.json')
         self.manifest.write_bytes(original.read_bytes())
@@ -451,7 +415,6 @@ class GameplayBundle(unittest.TestCase):
             observed.update(PLAY_SIGNATURE.bind(*args).arguments)
             self.assertTrue(observed['classic'])
             self.assertTrue(observed['melee_weapons'].is_file())
-            self.assertIsNone(observed['dodge_profile'])
         with patch.object(play,'play',side_effect=launch),redirect_stdout(io.StringIO()):
             play.main(['--gameplay-manifest',str(self.manifest),'--gameplay-validator',str(self.validator)])
         self.assertFalse(observed['melee_weapons'].exists())
@@ -557,7 +520,7 @@ class GameplayBundle(unittest.TestCase):
         self.assertEqual(args['combat_catalog'], Path('content/gameplay/development-abilities.json').resolve())
         self.assertFalse(args['account_login'])
 
-    def test_classic_cli_forwards_movement_preferences_without_enabling_dodge(self):
+    def test_classic_cli_forwards_movement_preferences(self):
         controls=self.root/'controls.json'
         shutil.copy2('content/input/classic-controls.json',controls)
         with patch.object(play,'play') as launch,redirect_stdout(io.StringIO()):
@@ -565,7 +528,6 @@ class GameplayBundle(unittest.TestCase):
         args=PLAY_SIGNATURE.bind(*launch.call_args.args).arguments
         self.assertTrue(args['classic'])
         self.assertEqual(args['controls_file'],controls)
-        self.assertIsNone(args['dodge_profile'])
 
     def test_fantasy_ui_remains_a_client_presentation_option_beside_sealed_gameplay(self):
         directory = self.root / 'licensed HUD'
@@ -576,7 +538,6 @@ class GameplayBundle(unittest.TestCase):
         self.assertEqual(args['fantasy_ui'], directory)
         self.assertEqual(play.fantasy_ui_options(directory, args['classic'], args['combat_catalog']), ['--fantasy-ui', str(directory.resolve())])
         self.assertEqual(play.fantasy_ui_options(None, False, None), [])
-        self.assertIsNone(args['dodge_profile'])
 
     def test_fantasy_ui_preferences_handoff_never_touches_the_file(self):
         import play
@@ -618,7 +579,7 @@ class GameplayBundle(unittest.TestCase):
 
     def test_classic_launcher_refuses_mixed_or_unqualified_movement_before_starting_children(self):
         base=dict(world=None,players=Path('.'),clients=1,binaries=Path('.'),graybox=True,prediction=True,classic=True)
-        for change in [dict(prediction=False),dict(graybox=False),dict(transport='quinn'),dict(dev_tour=True),dict(dev_speed=8),dict(dodge_profile=Path('dodge.json'))]:
+        for change in [dict(prediction=False),dict(graybox=False),dict(transport='quinn'),dict(dev_tour=True),dict(dev_speed=8)]:
             with self.subTest(change=change),patch.object(play.subprocess,'Popen') as child,self.assertRaisesRegex(ValueError,'Classic controls require'):
                 play.play(**(base|change))
             child.assert_not_called()

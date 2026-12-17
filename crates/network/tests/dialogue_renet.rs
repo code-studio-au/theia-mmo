@@ -75,7 +75,6 @@ impl Peer {
                     public_attacks: None,
                     journal: None,
                     classic_source: None,
-                    dodge: None,
                     player_life: None,
                     lifecycle: None,
                     dialogue: Some(Client {
@@ -253,7 +252,6 @@ async fn encrypted_clients_keep_independent_dialogue_and_acknowledge_refusals_an
         axes: [-1000, 0],
         sprint: true,
         jump: false,
-        dodge: None,
     });
     let left = a
         .until(|s| {

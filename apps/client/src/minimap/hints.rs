@@ -55,14 +55,7 @@ fn contact(state: &State, profile: Option<&Profile>, phase: Phase) -> String {
             match phase {
                 Phase::Ready => progress.is_some_and(|p| p.status() == Status::Ready),
                 Phase::Active => progress.is_some_and(|p| p.status() == Status::Active),
-                Phase::Available => {
-                    progress.is_none()
-                        && q.prerequisites().iter().all(|id| {
-                            view.journal
-                                .progress(id)
-                                .is_some_and(|p| p.status() == Status::Completed)
-                        })
-                }
+                Phase::Available => view.journal.offer(profile.catalog(), q).is_some(),
                 Phase::TurnedIn => false,
             }
         });

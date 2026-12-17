@@ -26,7 +26,6 @@ pub struct Fact {
 pub struct Counts {
     pub attempts: u64,
     pub misses: u64,
-    pub dodges: u64,
     pub parries: u64,
     pub blocks: u64,
     pub glancing: u64,
@@ -41,7 +40,6 @@ impl Counts {
         self.attempts = self.attempts.saturating_add(1);
         let counter = match result.outcome {
             Outcome::Miss => &mut self.misses,
-            Outcome::Dodge => &mut self.dodges,
             Outcome::Parry => &mut self.parries,
             Outcome::Block => &mut self.blocks,
             Outcome::Glancing => &mut self.glancing,
@@ -377,7 +375,7 @@ impl Authority {
                 })
             },
         );
-        // Valid misses/dodges/full blocks can provoke too. The previewed policy
+        // Valid misses/parries/full blocks can provoke too. The previewed policy
         // also guarantees a clock failure cannot follow a committed damage roll.
         self.commit_retaliation_attempt(retaliation);
         self.commit_membership(membership);

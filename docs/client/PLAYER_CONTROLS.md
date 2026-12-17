@@ -1,3 +1,10 @@
+## Current movement — 18 December 2026
+
+W/S move forward and back. A/D turn, or strafe while steering with RMB.
+Q/E strafe independently. Space jumps, including during a strafe. Release
+and press Space again for another grounded jump. Movement remapping,
+walk/run, autorun, manual facing and mouse steering remain available.
+
 Focus handling, 7 November 2026 (P2-05 / P2-11/14 / P3-05/06/09):
 Ability, world-click, backpack, corpse-loot, reader and Interface input require
 one focused game
@@ -40,19 +47,15 @@ orbit, RMB steer, both-button forward, persistent targeting, Tab/Shift+Tab and
 weapon-timed autoattack. Keybindings must be configurable. E's old dialogue alias,
 the five-slot-only bar and current Escape behavior need migration.
 
-Dodge (V), action camera (F8/temporary cursor), reticle selection and automatic
-facing are deferred. Legacy profiles still expose earlier experimental controls;
-the descriptions below document those implementations, not the newly adopted
-contract. [Gaps, prerequisites and acceptance](../gameplay/MOVEMENT_CAMERA_TARGET.md).
+Action camera, reticle selection and automatic facing remain outside the
+Classic contract. V has no default travel action. The
+[retired movement experiment](../archive/experiments/DODGE_MOVEMENT.md)
+belongs to an earlier build.
 
 # Historical controls update — 2026-11-01
 
-The [dodge checkpoint](../archive/experiments/DODGE_MOVEMENT.md) adds V and cooldown hints to the
-camera/panel controls below. It passes 100 client tests, 436 network passes / ten
-explicit skips, 43 Python checks, workspace Clippy and seven final native starts
-with zero GPU diagnostics. Use `build/dodge-qualified-v1-20261101` and the
-schema-4 gameplay bundle for current development. Earlier evidence below retains
-its exact historical revision and limits.
+The checkpoint below predates the removal of gameplay manifest schema 4.
+Use the current Classic configuration for development.
 
 # Mouse targeting and interaction — qualified, 2026-11-01
 
@@ -101,12 +104,6 @@ travel beyond six pixels suppresses click actions. Animated mesh picking uses
 Bevy's CPU mesh geometry, not a newly implemented per-frame skinning hit volume.
 World collision, targeting and gameplay damage remain separate.
 
-V requests the [qualified authoritative predicted dodge](../archive/experiments/DODGE_MOVEMENT.md) in
-the schema-4 dodge bundle: 3 m / 250 ms / 3 s cooldown. Movement follows current
-travel, or camera-relative backward when stationary. Panels/focus/readiness and
-life gate the bounded tap; holding V does not repeat it. There is no invulnerability
-or endurance rule. The earlier Left Alt plan is superseded because Cinnamon uses
-Alt as its window mouse modifier.
 
 ## First optional camera mode — qualified 2026-11-01
 

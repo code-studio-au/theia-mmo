@@ -14,7 +14,7 @@ use std::num::NonZeroU128;
 use theia_core::{
     content::ContentId,
     quests::{
-        catalog::{EventKey, MAX_QUESTS},
+        catalog::{EventKey, Homeland, MAX_QUESTS},
         journal::{Journal, QuestSnapshot, Status},
     },
 };
@@ -33,7 +33,15 @@ async fn load(
     world: [u8; 32],
     catalog: &QuestJournalCatalog,
 ) -> Result<(u64, Journal)> {
-    let row=bounded(tx.query_opt("SELECT world_id,catalog_hash,revision,state_hash FROM theia.quest_journal_heads WHERE realm_id=$1 AND character_id=$2 FOR UPDATE",&[&realm.value(),&binding.character.value()])).await?.ok_or(Error::QuestJournalMissing)?;
+    // Pin the authoritative appearance and journal together through admission and commit.
+    let row = bounded(tx.query_opt(
+        "SELECT j.world_id, j.catalog_hash, j.revision, j.state_hash, c.appearance
+         FROM theia.quest_journal_heads j JOIN theia.characters c USING (realm_id, character_id)
+         WHERE j.realm_id=$1 AND j.character_id=$2 FOR UPDATE OF j FOR SHARE OF c",
+        &[&realm.value(), &binding.character.value()],
+    ))
+    .await?
+    .ok_or(Error::QuestJournalMissing)?;
     if row.get::<_, Vec<u8>>(0) != world {
         return Err(Error::WorldMismatch);
     }
@@ -77,7 +85,12 @@ async fn load(
             bytes: row.get(4),
         });
     }
-    let journal = Journal::restore_quests(catalog.catalog(), &snapshots)
+    let homeland = if catalog.catalog().schema() >= 6 {
+        Homeland::from_appearance(super::decode_appearance(row.get(4))?)
+    } else {
+        None
+    };
+    let journal = Journal::restore_quests_for(catalog.catalog(), &snapshots, homeland)
         .map_err(|_| Error::QuestJournalData)?;
     if row.get::<_, Vec<u8>>(3) != catalog.state_hash(&journal)? {
         return Err(Error::QuestJournalData);

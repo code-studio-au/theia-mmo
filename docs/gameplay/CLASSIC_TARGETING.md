@@ -62,7 +62,7 @@ Three final normal OIDC/PostgreSQL starts at 1920×1200, 3440×1440 fullscreen a
 Radeon RX 7900 XTX / RADV NAVI31, Vulkan, Mesa 26.2.6 kisak. Checks cover mouse
 selection without attack/facing change, Tab selecting the same hostile,
 Shift+Tab, independent orbit/steering retention, Escape panel-before-target,
-explicit clear, disabled dodge/action camera and movement/alternate A/D strafe.
+explicit clear, disabled action camera and movement/alternate A/D strafe.
 The one-hostile native fixture cannot demonstrate multi-hostile ordering;
 shared numerical checks cover that. World tests prove four-kilometre retention,
 restricted new discovery and removal. The native harness initially timed out

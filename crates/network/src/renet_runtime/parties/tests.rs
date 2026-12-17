@@ -414,7 +414,6 @@ async fn worker_flow(with_chat: bool) {
                     classic_source: Some(classic_source),
                     avatar_life: None,
                     public_attacks: None,
-                    dodge: None,
                     player_life: None,
                     journal: None,
                     lifecycle: None,

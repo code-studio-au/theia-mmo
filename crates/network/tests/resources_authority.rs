@@ -221,7 +221,6 @@ fn interruption_keeps_the_started_cost_and_fresh_actor_resources_are_explicitly_
                 axes: [1000, 0],
                 sprint: false,
                 jump: false,
-                dodge: None,
             }
         }
     ));

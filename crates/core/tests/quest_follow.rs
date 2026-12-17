@@ -78,7 +78,7 @@ fn follow_rejects_unknown_fields_versions_ambiguous_contacts_and_bounds() {
         v["quests"][0][field] = json!("other");
         assert!(parse(&v).is_err());
     }
-    for schema in [1, 2, 3, 4, 6] {
+    for schema in [1, 2, 3, 4, 7] {
         let mut v = fixture();
         v["schema"] = json!(schema);
         assert!(parse(&v).is_err());

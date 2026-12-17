@@ -4,6 +4,30 @@ Dated implementation and verification evidence. Historical next steps and permis
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+18 December 2026 — P2-04/05/07/09/12, P3-06/11/12/15
+
+Removed active dodge input, animation, prediction and simulation, along with
+the passive melee outcome in both attack directions. Use matching schema-2
+ordinary melee and ability damage profiles. Classic prediction and authority
+agree on strafe jumps, landing, release and re-jump at 20, 30 and 60 Hz.
+
+Linux formatting and denied-warning Clippy passed. The workspace suite
+passed 2,310 tests with 163 ignored. All 22 isolated PostgreSQL journal
+contracts and 327 Python tests passed separately. The release Vulkan
+reference scene on an AMD Radeon RX 7900 XTX (RADV NAVI31, Mesa 26.3.2)
+recorded 157 changing human transforms walking and 156 running at 960×540.
+The timed debug run missed its walking sample. A separate private Xvfb
+run used Mesa llvmpipe and synthetic X11 input with a local OIDC account,
+PostgreSQL and the Renet server. Server corrections showed W/S travel,
+A/D turning, Q/E strafing and a strafe jump with unchanged facing. The
+fixture disabled wolf perception. No physical keyboard or native Windows
+gameplay was tested.
+
+The [Q035 admission report](gameplay/COVENANT_SHARED_SUMMONS_ADMISSION.md)
+records all four routes, the mandatory-only Human run, database restarts,
+profile digests and the legacy-save boundary. This was a local qualification.
+No realm or existing save was updated.
+
 17 December 2026 — P6-09 Linux launcher 0.1.22 archive installation
 
 The [launcher](operations/GAME_LAUNCHER.md) shows download, extraction and

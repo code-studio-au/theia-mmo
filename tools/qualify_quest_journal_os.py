@@ -146,7 +146,7 @@ def flow(desktop, window, state, folder, resumed=False, repeat_interaction=False
         wait(lambda: not journal()['choices'])
 
     def feet():
-        return state()['dodge']['authority_feet']
+        return state()['correction']['authority_feet']
 
     def activate():
         assert owned_window(state()['pid']) == window, 'Quest input window ownership changed'
@@ -221,7 +221,7 @@ def flow(desktop, window, state, folder, resumed=False, repeat_interaction=False
             interrupted_outward = False
             (folder/f'trail-{travel_count}-return.json').write_text(json.dumps(dict(
                 input='ordinary keyboard along checked waypoints after ranged pull',
-                feet=feet(), tick=state()['dodge']['tick']), indent=2)+'\n')
+                feet=feet(), tick=state()['correction']['tick']), indent=2)+'\n')
             return
         if checked_travel:
             if not reverse:
@@ -275,11 +275,11 @@ def flow(desktop, window, state, folder, resumed=False, repeat_interaction=False
             (folder / f'trail-{travel_count}-{leg}.json').write_text(json.dumps(dict(
                 input='checked client route through ordinary Classic input',
                 paused_for_ranged_pull=interrupted_outward,
-                controller=state()['test_controller'], feet=feet(), tick=observed['dodge']['tick']),indent=2)+'\n')
+                controller=state()['test_controller'], feet=feet(), tick=observed['correction']['tick']),indent=2)+'\n')
             return
         for point in points:
             approach(lambda: point, tolerance=.6)
-            observations.append(dict(requested=point, feet=feet(), tick=state()['dodge']['tick']))
+            observations.append(dict(requested=point, feet=feet(), tick=state()['correction']['tick']))
         (folder / f'trail-{travel_count}-{"return" if reverse else "outward"}.json').write_text(
             json.dumps(observations, indent=2)+'\n')
 
@@ -625,7 +625,7 @@ def check_minimap(desktop, window, state, folder):
 
 def check_minimap_walk(desktop, window, state, folder):
     start = state()
-    start_position = start['dodge']['authority_feet']
+    start_position = start['correction']['authority_feet']
     start_revision = start['render_frame']['revision']
     chunks = set()
     samples = []
@@ -637,7 +637,7 @@ def check_minimap_walk(desktop, window, state, folder):
             desktop.owned_focus()
             current = state()
             assert current['connected']
-            position = current['dodge']['authority_feet']
+            position = current['correction']['authority_feet']
             chunks.add((math.floor(position[0]/128), math.floor(position[2]/128)))
             m = current['minimap']
             assert m['visible'] and m['texture_bytes'] == 17408
@@ -675,7 +675,7 @@ def check_minimap_walk(desktop, window, state, folder):
         sample['seconds'] = sample.pop('seconds_absolute')-began
     proof = dict(passed=True, normal_speed=True, synthetic_os_keyboard=True,
                  elapsed_seconds=time.monotonic()-began, chunks=sorted(chunks),
-                 start_position=start_position, end_position=end['dodge']['authority_feet'],
+                 start_position=start_position, end_position=end['correction']['authority_feet'],
                  start_render_revision=start_revision, end_render_frame=end['render_frame'],
                  max_map_position_error_metres=maximum_error,
                  start_streaming=start['minimap_streaming'], end_streaming=end['minimap_streaming'],

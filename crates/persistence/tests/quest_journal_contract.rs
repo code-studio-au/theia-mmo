@@ -1264,3 +1264,175 @@ async fn group_kill_replays_preserve_exact_group_shared_quest_credit_and_real_bo
     drop(admin);
     driver.await.unwrap().unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires disposable owned PostgreSQL; run tools/qualify_persistence.py"]
+async fn homeland_admission_rechecks_saved_race_and_grants_once_across_connections() {
+    use theia_core::{
+        appearance::{Appearance, sidekick},
+        quests::journal::Error as Rule,
+    };
+    let (url, admin, driver) = support::owned().await;
+    let realm = RealmId::random();
+    let xp = ProgressionCatalog::from_json(XP).unwrap();
+    let data = include_bytes!("../../core/tests/fixtures/summons.json");
+    let q = QuestJournalCatalog::from_json(data, &xp).unwrap();
+    let mut store = Store::connect_loopback(&url, realm).await.unwrap();
+    let owner = store
+        .resolve_owner("http://127.0.0.1:40123/summons", "Player")
+        .await
+        .unwrap();
+    let dwarf = sidekick::races()
+        .iter()
+        .position(|race| race.id == "dwarf")
+        .unwrap();
+    let appearance = Appearance::from_sidekick(
+        sidekick::Look::new(dwarf as u8, false, [0; sidekick::SLOTS.len()], []).unwrap(),
+    );
+    let b = store
+        .create_character_with_appearance(
+            owner,
+            WORLD,
+            CharacterName::parse("Summons").unwrap(),
+            GlobalPosition::new([8000., 0., 8000.]).unwrap(),
+            appearance,
+        )
+        .await
+        .unwrap()
+        .saved
+        .binding;
+    initialize(&mut store, b, &xp, &q).await;
+    let request = |n, key: &str, npc: &str, action| QuestJournalCommand {
+        npc: id(npc),
+        ..command(
+            n,
+            id(key),
+            action,
+            if action == Action::Accept { 0 } else { 2 },
+        )
+    };
+    let accept = request(50, "q035", "torven", Action::Accept);
+    for (n, key, npc) in [
+        (1, "q031", "elara"),
+        (3, "dw-m24", "torven"),
+        (5, "q035", "torven"),
+    ] {
+        if key != "q035" {
+            assert!(matches!(
+                store
+                    .command_quest_journal(b, WORLD, &q, &xp, &accept)
+                    .await,
+                Err(Error::QuestJournalCommand(Rule::Prerequisite))
+            ));
+        } else {
+            assert!(matches!(
+                store
+                    .command_quest_journal(
+                        b,
+                        WORLD,
+                        &q,
+                        &xp,
+                        &request(51, "q035", "elara", Action::Accept)
+                    )
+                    .await,
+                Err(Error::QuestJournalCommand(Rule::WrongNpc))
+            ));
+        }
+        let start = if key == "q035" {
+            accept.clone()
+        } else {
+            request(n, key, npc, Action::Accept)
+        };
+        store
+            .command_quest_journal(b, WORLD, &q, &xp, &start)
+            .await
+            .unwrap();
+        store
+            .record_quest_event(b, WORLD, &q, nz(n), &EventKey::Kill(id("wolf")))
+            .await
+            .unwrap();
+        let finish = request(
+            n + 1,
+            key,
+            if key == "q035" { "amabel" } else { npc },
+            Action::TurnIn,
+        );
+        let committed = store
+            .command_quest_journal(b, WORLD, &q, &xp, &finish)
+            .await
+            .unwrap();
+        assert_eq!(committed.experience_granted, 25);
+        // A realm has a single writer. Lose the response and retry on the next connection.
+        store.close().await.unwrap();
+        store = Store::connect_loopback(&url, realm).await.unwrap();
+        let retry = store
+            .command_quest_journal(b, WORLD, &q, &xp, &finish)
+            .await
+            .unwrap();
+        assert!(retry.replayed);
+        assert_eq!(retry.experience_granted, 0);
+        assert_eq!(retry.journal, committed.journal);
+    }
+    store.close().await.unwrap();
+    let mut store = Store::connect_loopback(&url, realm).await.unwrap();
+    let loaded = store
+        .command_quest_journal(b, WORLD, &q, &xp, &accept)
+        .await
+        .unwrap();
+    assert!(loaded.replayed);
+    assert_eq!(
+        loaded.journal.progress(&id("q035")).unwrap().status(),
+        Status::Completed
+    );
+    assert_eq!(
+        store.load_progression(b, WORLD, &xp).await.unwrap().total(),
+        75
+    );
+    store
+        .command_quest_journal(
+            b,
+            WORLD,
+            &q,
+            &xp,
+            &request(52, "q036", "corven", Action::Accept),
+        )
+        .await
+        .unwrap();
+
+    // The previous Human-only definitions keep their own digest and journal.
+    let mut old: Value = serde_json::from_slice(data).unwrap();
+    old["schema"] = json!(5);
+    old["revision"] = json!(1);
+    let summons = old["quests"][5].as_object_mut().unwrap();
+    summons.remove("race_finales");
+    summons.remove("race_acknowledgements");
+    summons.insert("prerequisites".into(), json!(["q031"]));
+    let prior = QuestJournalCatalog::from_json(&serde_json::to_vec(&old).unwrap(), &xp).unwrap();
+    let legacy = character(&mut store, "Older").await;
+    initialize(&mut store, legacy, &xp, &prior).await;
+    let saved = store
+        .command_quest_journal(
+            legacy,
+            WORLD,
+            &prior,
+            &xp,
+            &request(60, "q031", "elara", Action::Accept),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.ensure_quest_journal(legacy, WORLD, &q).await,
+        Err(Error::QuestJournalCatalogMismatch)
+    ));
+    assert_eq!(
+        store
+            .load_quest_journal(legacy, WORLD, &prior)
+            .await
+            .unwrap()
+            .journal,
+        saved.journal
+    );
+    store.close().await.unwrap();
+    drop(admin);
+    driver.await.unwrap().unwrap();
+}

@@ -135,7 +135,6 @@ mod tests {
             jump: false,
             axes,
             sprint: false,
-            dodge: None,
         }
     }
     #[test]

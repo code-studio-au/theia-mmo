@@ -26,11 +26,11 @@ fn base(value: u16) -> Result<i32, &'static str> {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BaseDefences {
-    values: [u16; 3],
+    values: [u16; 2],
 }
 impl BaseDefences {
-    /// Explicit nominal dodge, parry and block before skill adjustment.
-    pub fn new(values: [u16; 3]) -> Option<Self> {
+    /// Explicit nominal parry and block before skill adjustment.
+    pub fn new(values: [u16; 2]) -> Option<Self> {
         values
             .iter()
             .all(|value| *value <= BASIS_POINTS)
@@ -39,7 +39,6 @@ impl BaseDefences {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Defences {
-    pub dodge_bp: u16,
     pub parry_bp: u16,
     pub block_bp: u16,
 }
@@ -60,31 +59,28 @@ pub fn player_defences_reference_v1(
 ) -> Result<Defences, &'static str> {
     let difference = skills(attacker_skill, defense_skill)?;
     Ok(Defences {
-        dodge_bp: adjusted(chances.values[0], difference, 4),
-        parry_bp: adjusted(chances.values[1], difference, 4),
-        block_bp: adjusted(chances.values[2], difference, 4),
+        parry_bp: adjusted(chances.values[0], difference, 4),
+        block_bp: adjusted(chances.values[1], difference, 4),
     })
 }
-/// Uncontrolled creature reference. A positive defense deficit affects dodge
-/// and parry differently; it does not grant extra block. This is not a shield
-/// or parry capability default for every creature.
+/// Uncontrolled creature reference. Extra defense increases parry but
+/// grants no extra block. Both require the corresponding capability.
 pub fn creature_defences_reference_v1(
     chances: BaseDefences,
     attacker_skill: u16,
     defense_skill: u16,
 ) -> Result<Defences, &'static str> {
     let difference = skills(attacker_skill, defense_skill)?;
-    let (dodge, parry, block) = if difference > 10 {
-        (10, 60, 0)
+    let (parry, block) = if difference > 10 {
+        (60, 0)
     } else if difference > 0 {
-        (10, 10, 0)
+        (10, 0)
     } else {
-        (4, 4, 4)
+        (4, 4)
     };
     Ok(Defences {
-        dodge_bp: adjusted(chances.values[0], difference, dodge),
-        parry_bp: adjusted(chances.values[1], difference, parry),
-        block_bp: adjusted(chances.values[2], difference, block),
+        parry_bp: adjusted(chances.values[0], difference, parry),
+        block_bp: adjusted(chances.values[1], difference, block),
     })
 }
 /// Original measured melee-class glancing shape; current skill is capped by

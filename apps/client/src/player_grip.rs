@@ -21,7 +21,6 @@ const DIGITS: [&str; 11] = [
 pub(super) struct Graph {
     pub handle: Handle<AnimationGraph>,
     pub bases: [AnimationNodeIndex; 4],
-    pub dodge_bases: [Option<AnimationNodeIndex>; 4],
     pub directional_bases: [Option<AnimationNodeIndex>; super::locomotion::COUNT],
     pub hold: AnimationNodeIndex,
     pub attack: Option<super::attack::Graph>,
@@ -30,8 +29,6 @@ impl Graph {
     pub fn base(&self, clip: usize) -> AnimationNodeIndex {
         if clip < 4 {
             self.bases[clip]
-        } else if clip < super::locomotion::FIRST {
-            self.dodge_bases[clip - 6].expect("Selected masked dodge is available")
         } else {
             self.directional_bases[clip - super::locomotion::FIRST]
                 .expect("Selected masked direction is available")
@@ -45,7 +42,6 @@ pub(crate) struct Metrics {
     pub(super) capture: bool,
     pub local_frames: [u64; 4],
     pub remote_frames: [u64; 4],
-    pub dodge_local_frames: [u64; 4],
     pub directional_local_frames: [u64; super::locomotion::COUNT],
     pub directional_remote_frames: [u64; super::locomotion::COUNT],
     pub samples: Vec<Sample>,
@@ -141,8 +137,6 @@ pub(super) fn prepare(world: &mut World, root: Entity) -> Result<(), String> {
     let hold = clip(catalog.optional_slots[1].ok_or("Missing SwordIdle clip")?)?;
     let attack = catalog.attack_slot.map(clip).transpose()?;
     let combo = catalog.combo_slot.map(clip).transpose()?;
-    let dodge = |i: usize| catalog.dodge_slots[i].map(clip).transpose();
-    let dodge_sources = [dodge(0)?, dodge(1)?, dodge(2)?, dodge(3)?];
     let mut directional_sources = std::array::from_fn(|_| None);
     for (i, slot) in catalog.locomotion_slots.iter().enumerate() {
         directional_sources[i] = slot.map(clip).transpose()?;
@@ -191,13 +185,10 @@ pub(super) fn prepare(world: &mut World, root: Entity) -> Result<(), String> {
         &digits,
         &targets,
     );
-    let dodge_bases = dodge_sources
-        .map(|source| source.map(|clip| graph.add_clip_with_mask(clip, 1, 1., graph.root)));
     let handle = world.resource_mut::<Assets<AnimationGraph>>().add(graph);
     world.resource_mut::<Catalog>().grip = Some(Graph {
         handle,
         bases,
-        dodge_bases,
         directional_bases,
         hold,
         attack: strike,
@@ -227,8 +218,6 @@ pub(crate) fn observe(world: &mut World) {
                     &mut metrics.directional_remote_frames
                 };
                 counts[clip - super::locomotion::FIRST] += 1;
-            } else if clip >= 6 {
-                metrics.dodge_local_frames[clip - 6] += 1;
             } else if local {
                 metrics.local_frames[clip] += 1;
             } else {
@@ -240,11 +229,7 @@ pub(crate) fn observe(world: &mut World) {
         if !qualification || visual.layer_frames < 3 {
             continue;
         }
-        let name = if let Some(name) = super::locomotion::base_name(clip) {
-            name
-        } else {
-            crate::dodge::animation::NAMES[clip - 6]
-        };
+        let name = super::locomotion::base_name(clip).expect("Grip requires a locomotion clip");
         if world
             .resource::<Metrics>()
             .samples

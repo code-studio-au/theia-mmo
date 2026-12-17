@@ -42,7 +42,7 @@ fn actor(welcome: &Welcome) -> Result<EntityKey> {
     })
 }
 pub(crate) fn is_frame(bytes: &[u8]) -> bool {
-    bytes.starts_with(wire::STATE_TAG) || bytes.starts_with(wire::REPLY_TAG)
+    wire::is_state(bytes) || bytes.starts_with(wire::REPLY_TAG)
 }
 impl ClientState {
     pub(crate) fn new(mode: Client) -> Result<Self> {
@@ -65,7 +65,7 @@ impl ClientState {
         stats: &mut TransportStats,
     ) -> Result<()> {
         let actor = actor(welcome)?;
-        if bytes.starts_with(wire::STATE_TAG) {
+        if wire::is_state(bytes) {
             let view = wire::State::decode(bytes, &self.mode.profile)?;
             view.validate_successor(&self.mode.profile, actor, self.view.as_ref())?;
             self.view = Some(view);

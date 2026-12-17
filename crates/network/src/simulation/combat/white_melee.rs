@@ -60,7 +60,6 @@ struct RawCreature {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Defensive {
-    dodge_bp: u16,
     parry_bp: u16,
     block_bp: u16,
     block_value: u32,
@@ -70,7 +69,7 @@ impl Defensive {
         if self.block_value > MAX_VALUE {
             return Err("Ordinary block value exceeds bounds".into());
         }
-        BaseDefences::new([self.dodge_bp, self.parry_bp, self.block_bp])
+        BaseDefences::new([self.parry_bp, self.block_bp])
             .ok_or_else(|| "Ordinary defensive chances exceed bounds".into())
     }
     fn facts(&self, state: DefenderState) -> DefenderFacts {
@@ -80,7 +79,6 @@ impl Defensive {
             casting_non_melee: state.casting_non_melee,
             in_front: state.in_front,
             disarmed: state.disarmed,
-            can_dodge: self.dodge_bp > 0,
             can_parry: self.parry_bp > 0,
             can_block: self.block_bp > 0,
             usable_melee_weapon: state.usable_melee_weapon,
@@ -136,8 +134,8 @@ impl Profile {
         }
         let raw: Raw =
             serde_json::from_slice(bytes).map_err(|_| "Invalid ordinary-melee profile")?;
-        if raw.schema != 1
-            || raw.ruleset != "white_physical_reference_v1"
+        if raw.schema != 2
+            || raw.ruleset != "white_physical_reference_v2"
             || raw.definitions != physical.catalog().id().as_str()
             || raw.stats != physical.stats().id().as_str()
             || raw.creature.id != physical.creature_definition().as_str()
@@ -172,7 +170,6 @@ impl Profile {
         )?;
         let incoming = Rates::new([
             chances::creature_miss_reference_v1(500, creature_skill, raw.player.defense_skill)?,
-            incoming_defenses.dodge_bp,
             incoming_defenses.parry_bp,
             incoming_defenses.block_bp,
             0,
@@ -211,7 +208,6 @@ impl Profile {
                     Weapons::Single,
                 )?
                 .miss_bp,
-                defenses.dodge_bp,
                 defenses.parry_bp,
                 defenses.block_bp,
                 chances::player_melee_glancing_research_v1(p.level(), weapon.skill, c.level())?,
@@ -296,7 +292,7 @@ impl Profile {
                 Impact::Hit,
                 0,
             )?;
-            if weapon.rates.nominal()[5] > 0 {
+            if weapon.rates.nominal()[4] > 0 {
                 self.resolve_outgoing(
                     item,
                     weapon.damage.range().maximum(),
@@ -308,7 +304,7 @@ impl Profile {
         }
         let roll = self.physical.creature_attack().1.maximum();
         self.resolve_incoming(roll, self.physical.player_maximum_health(), Impact::Hit, 0)?;
-        if self.incoming.nominal()[5] > 0 {
+        if self.incoming.nominal()[4] > 0 {
             self.resolve_incoming(
                 roll,
                 self.physical.player_maximum_health(),
@@ -316,7 +312,7 @@ impl Profile {
                 0,
             )?;
         }
-        if self.incoming.nominal()[6] > 0 {
+        if self.incoming.nominal()[5] > 0 {
             self.resolve_incoming(
                 roll,
                 self.physical.player_maximum_health(),
@@ -486,7 +482,6 @@ fn selected_impact(
     }
     Ok(match outcome {
         Outcome::Miss => Impact::Miss,
-        Outcome::Dodge => Impact::Dodge,
         Outcome::Parry => Impact::Parry,
         Outcome::Hit => Impact::Hit,
         Outcome::Critical => Impact::Critical,

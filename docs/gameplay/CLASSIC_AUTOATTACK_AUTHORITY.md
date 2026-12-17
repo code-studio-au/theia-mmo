@@ -81,5 +81,5 @@ claim is made.
 
 Next: explicit secure transport and profile binding, then normal client
 right-click/start-stop presentation, per-ability facing/swing policies, and the
-one-hostile native acceptance run. Dodge remains deferred. All changes stay
+one-hostile native acceptance run. All changes stay
 local and unpushed.

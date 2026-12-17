@@ -38,8 +38,6 @@ struct Manifest {
     #[serde(default, deserialize_with = "optional_profile")]
     player_respawn: Option<String>,
     #[serde(default, deserialize_with = "optional_profile")]
-    dodge: Option<String>,
-    #[serde(default, deserialize_with = "optional_profile")]
     melee_weapons: Option<String>,
     #[serde(default, deserialize_with = "optional_profile")]
     physical_definitions: Option<String>,
@@ -133,9 +131,6 @@ impl Manifest {
                 path,
                 theia_core::player_life::MAX_PROFILE_BYTES,
             ));
-        }
-        if let Some(path) = &self.dodge {
-            roles.push(("dodge", path, theia_core::dodge::MAX_PROFILE_BYTES));
         }
         if let Some(path) = &self.melee_weapons {
             roles.push(("melee_weapons", path, theia_core::melee::MAX_PROFILE_BYTES));
@@ -545,9 +540,6 @@ fn check(
     if let Some(policy) = bytes.get("creature_threat") {
         theia_core::threat::Profile::from_json(policy)?;
     }
-    if let Some(policy) = bytes.get("dodge") {
-        crate::dodging::Profile::from_json(policy).map_err(|_| "Invalid dodge profile")?;
-    }
     Ok(())
 }
 /// Validate the exact profiles read from a bounded local manifest.
@@ -580,13 +572,12 @@ pub fn snapshot(path: &Path) -> Result<Snapshot> {
     let raw = bounded(&path, MAX_MANIFEST_BYTES)?;
     let manifest: Manifest =
         serde_json::from_slice(&raw).map_err(|_| "Invalid gameplay manifest")?;
-    if !matches!(manifest.schema, 1..=21)
+    if !matches!(manifest.schema, 1..=3 | 5..=21)
         || manifest.revision == 0
         || ContentId::new(&manifest.id).is_none()
         || (matches!(manifest.schema, 2..=11)) != manifest.quest_turn_in_xp.is_some()
         || (manifest.schema >= 3) != manifest.creature_retaliation.is_some()
         || (manifest.schema >= 3) != manifest.player_respawn.is_some()
-        || (manifest.schema == 4) != manifest.dodge.is_some()
         || (manifest.schema >= 5) != manifest.melee_weapons.is_some()
         || (manifest.schema >= 6) != manifest.physical_definitions.is_some()
         || (manifest.schema >= 6) != manifest.physical_stats.is_some()
@@ -1263,7 +1254,7 @@ mod tests {
         f.edit("manifest", |m| m["schema"] = json!(3));
         assert!(validate(&f.manifest()).is_err());
         let f = melee_fixture();
-        f.edit("manifest", |m| m["dodge"] = json!("development-dodge.json"));
+        f.edit("manifest", |m| m["unknown"] = json!("unknown.json"));
         assert!(validate(&f.manifest()).is_err());
     }
     #[test]
@@ -1282,49 +1273,9 @@ mod tests {
         assert!(validate(&f.manifest()).is_err());
     }
     #[test]
-    fn schema_four_binds_exact_dodge_bytes_and_rejects_missing_null_alias_and_oversized_policy() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../content/gameplay/development-gameplay-dodge.json");
-        let report = validate(&source).unwrap();
-        assert_eq!(report.manifest_schema, 4);
-        assert_eq!(report.profiles.len(), 14);
-        for value in [
-            Value::Null,
-            json!("development-character-stats.json"),
-            json!("../escape.json"),
-        ] {
-            let f = life_fixture();
-            f.edit("manifest", |m| {
-                m["schema"] = json!(4);
-                m["dodge"] = value;
-            });
-            assert!(validate(&f.manifest()).is_err());
-        }
+    fn retired_schema_is_not_an_alias_for_a_supported_bundle() {
         let f = life_fixture();
         f.edit("manifest", |m| m["schema"] = json!(4));
-        assert!(validate(&f.manifest()).is_err());
-        fs::write(
-            f.0.join("dodge.json"),
-            include_bytes!("../../../content/gameplay/development-dodge.json"),
-        )
-        .unwrap();
-        f.edit("manifest", |m| m["dodge"] = json!("dodge.json"));
-        let first = validate(&f.manifest()).unwrap();
-        let mut bytes = fs::read(f.0.join("dodge.json")).unwrap();
-        bytes.push(b' ');
-        fs::write(f.0.join("dodge.json"), bytes).unwrap();
-        assert_ne!(
-            first.validation_bundle_sha256,
-            validate(&f.manifest()).unwrap().validation_bundle_sha256
-        );
-        f.edit("manifest", |m| m["schema"] = json!(3));
-        assert!(validate(&f.manifest()).is_err());
-        f.edit("manifest", |m| m["schema"] = json!(4));
-        fs::write(
-            f.0.join("dodge.json"),
-            vec![b' '; theia_core::dodge::MAX_PROFILE_BYTES + 1],
-        )
-        .unwrap();
         assert!(validate(&f.manifest()).is_err());
     }
     #[test]

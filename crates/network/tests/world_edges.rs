@@ -107,7 +107,6 @@ fn real_avian_motion_stops_at_all_edges_and_corners_with_jump_gravity_and_retrea
                                 axes: [dx * 1000, dz * 1000],
                                 jump: (1..10).contains(&tick),
                                 sprint: false,
-                                dodge: None,
                             },
                             TickRate::from_hz(hz).unwrap(),
                         )
@@ -133,7 +132,6 @@ fn real_avian_motion_stops_at_all_edges_and_corners_with_jump_gravity_and_retrea
                                 axes: [-dx * 1000, -dz * 1000],
                                 jump: false,
                                 sprint: false,
-                                dodge: None,
                             },
                             TickRate::from_hz(hz).unwrap(),
                         )
@@ -203,7 +201,6 @@ fn metadata_binds_finite_bounds_and_retains_legacy_identity_and_open_internal_se
                     axes: [1000, 0],
                     jump: false,
                     sprint: false,
-                    dodge: None,
                 },
                 TickRate::from_hz(30).unwrap(),
             )
@@ -225,7 +222,6 @@ fn metadata_binds_finite_bounds_and_retains_legacy_identity_and_open_internal_se
                 axes: [1000, 0],
                 jump: false,
                 sprint: false,
-                dodge: None,
             },
             true,
         )])
@@ -305,7 +301,6 @@ fn unsupported_fall_recovers_inside_finite_world_without_retriggering_held_jump(
                         axes: [1000, 0],
                         jump: true,
                         sprint: false,
-                        dodge: None,
                     }
                 }
             ));
@@ -335,7 +330,6 @@ fn unsupported_fall_recovers_inside_finite_world_without_retriggering_held_jump(
                         axes: [0, 0],
                         jump: true,
                         sprint: false,
-                        dodge: None,
                     }
                 }
             ));

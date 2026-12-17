@@ -98,9 +98,7 @@ def deformed(document, data, matrices):
     return np.einsum('nk,nki->ni',weights,positions)[:,:3]
 
 
-def verify(directory, combat=False, dodge=False, include_dodge_rolls=False, directional=False):
-    if dodge and not combat:raise ValueError("Dodge verification requires the combat socket contract")
-    if include_dodge_rolls and not dodge:raise ValueError("Dodge roll verification requires dodge clips")
+def verify(directory, combat=False, directional=False):
     proof=directory/'character-verification.json';proof.unlink(missing_ok=True)
     master,master_binary=read(directory/'character-source-skin.glb')
     preview,preview_binary=read(directory/'character.glb')
@@ -156,8 +154,6 @@ def verify(directory, combat=False, dodge=False, include_dodge_rolls=False, dire
         expected.update(gait+direction for gait in ['Walk','Run']
                         for direction in ['Back','Left','Right','ForwardLeft','ForwardRight','BackLeft','BackRight'])
     if combat:expected.update({'SwordIdle','SwordAttack','SwordHit','Death'})
-    if dodge:expected.update({'Dodge'+direction for direction in ['Forward','Back','Left','Right']})
-    if include_dodge_rolls:expected.update({'DodgeRoll'+direction for direction in ['Forward','Back','Left','Right']})
     assert set(results)==expected
     result={'passed_source_pose_comparison':True,'clips':results,'preview_vertices':len(four[0]),'bones':bone_count,
             'preview_sha256':hashlib.sha256((directory/'character.glb').read_bytes()).hexdigest(),
@@ -168,8 +164,6 @@ def verify(directory, combat=False, dodge=False, include_dodge_rolls=False, dire
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('directory',type=Path);parser.add_argument('--combat',action='store_true')
-    parser.add_argument('--dodge',action='store_true')
-    parser.add_argument('--include-dodge-rolls',action='store_true')
     parser.add_argument('--directional',action='store_true')
     args=parser.parse_args()
-    print(json.dumps(verify(args.directory,args.combat,args.dodge,args.include_dodge_rolls,args.directional),indent=2))
+    print(json.dumps(verify(args.directory,args.combat,args.directional),indent=2))

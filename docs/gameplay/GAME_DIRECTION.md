@@ -9,8 +9,8 @@ and [THEIA-COMBAT-001 v1.0](COMBAT_TARGETING_MOVEMENT_SPEC.md), adopted 2026-11-
 The initial playable version uses Classic-style third-person controls, persistent
 explicit targets, manual authoritative character facing and character-relative
 movement. Weapon-timed autoattack is separate from hotkey abilities. Casting
-movement and interrupt restrictions belong to ability data. Action camera, active
-dodge, reticle targeting and automatic facing/tracking remain deferred; the earlier
+movement and interrupt restrictions belong to ability data. Action camera,
+reticle targeting and automatic facing/tracking remain deferred. The earlier
 GW2/hybrid proposal is historical. See [migration and evidence](MOVEMENT_CAMERA_TARGET.md)
 for the contract and qualified slices, and [Classic formulas](CLASSIC_FORMULAS.md)
 for source/version uncertainty and metric mappings.

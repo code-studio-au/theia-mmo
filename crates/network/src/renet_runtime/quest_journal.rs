@@ -56,7 +56,13 @@ impl Peer {
         self.router.observe_areas(world, port)
     }
     pub(super) fn request(&mut self, world: &World, bytes: &[u8], port: &Port) -> Result<bool> {
-        let request = wire::Request::decode(bytes, &self.profile)?;
+        let homeland = port
+            .state
+            .borrow()
+            .journal
+            .as_ref()
+            .and_then(|s| s.journal.homeland());
+        let request = wire::Request::decode_for(bytes, &self.profile, homeland)?;
         if request.actor != self.actor
             || world.entity_key(self.actor.entity.value()) != Some(self.actor)
         {

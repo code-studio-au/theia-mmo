@@ -16,7 +16,7 @@ impl Scale {
     }
 }
 /// The authority must establish outcome eligibility separately. No universal
-/// miss/dodge/parry/critical/glancing/crushing table is inferred from these inputs.
+/// miss/parry/critical/glancing/crushing table is inferred from these inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Impact {
     Avoided,

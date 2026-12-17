@@ -4,6 +4,18 @@ Adopted decisions, with later explicit supersessions taking precedence. Historic
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+18 December 2026 — Movement, melee outcomes and Covenant admission
+
+Remove both active dodge and passive melee dodge. Keep character-relative
+movement, keyboard turning, strafing, jump and manual facing. Retain the
+[earlier experiment](archive/experiments/DODGE_MOVEMENT.md) as historical evidence.
+The remaining attack table follows the [documented Theia exception](gameplay/CLASSIC_ATTACK_TABLES.md).
+
+The approved [shared summons](gameplay/COVENANT_SHARED_SUMMONS_ADMISSION.md)
+requires the server-owned character's own homeland finale. All four routes
+share one Q035 and one Q036. Keep old saves on their exact catalogue until a
+reviewed migration is available.
+
 28 November 2026 — Ranger finishing blows and threat
 
 Elowen's sword and spells can kill the assigned wolves and advance the escort.

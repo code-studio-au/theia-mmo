@@ -8,7 +8,7 @@ import covenant_quests_aelari as aelari
 import covenant_quests_dwarf as dwarf
 import covenant_quests_korrath as korrath
 from covenant_continent import CURRENT_DRAFT, FULL
-from covenant_homelands import experience
+from covenant_homelands import experience, install_shared_summons
 from covenant_guides import GUIDES, DECISIONS
 from covenant_waystations import STOPS
 from covenant_library import read
@@ -104,6 +104,39 @@ class Campaign(unittest.TestCase):
         for pack in dwarf,aelari,korrath:
             for ref,title,*_ in pack.QUESTS:
                 self.assertEqual(quests[index['campaign'][ref]['id']]['title'],title)
+
+    def test_summons_has_one_local_delivery_per_finale_and_one_briefing(self):
+        plan = read(REALM/'campaign-bindings.json')
+        catalog = read(REALM/'gameplay/quest.json')
+        dialogue = read(REALM/'gameplay/dialogue.json')
+        # A retained v5 export is also a valid input to the isolated upgrade check.
+        if catalog['schema'] == 5:
+            install_shared_summons(catalog, dialogue, plan)
+        self.assertEqual(catalog['schema'], 6)
+        quests = {q['id']: q for q in catalog['quests']}
+        self.assertEqual(len(quests), 192)
+        shared = ['theia.quest.human.launch.0035', 'theia.quest.human.launch.0036']
+        summons, briefing = (quests[key] for key in shared)
+        self.assertEqual(summons['prerequisites'], [])
+        self.assertEqual(briefing['prerequisites'], shared[:1])
+        self.assertEqual(summons['version'], 2)
+        self.assertEqual(summons['turn_in'], 'theia.people.amabel')
+        self.assertEqual(summons['start_stage'], shared[0]+'.s2')
+        self.assertEqual(summons['race_finales'], {
+            'human': 'theia.quest.human.launch.0031', 'dwarf': 'theia.quest.dwarven.launch.dw-m24',
+            'aelari': 'theia.quest.aelari.launch.ae1-18', 'korrath': 'theia.quest.korrath.launch.k3-08'})
+        contacts = {c['npc']: c for c in dialogue['contacts']}
+        for race, name in dict(human='Elara', dwarf='Torven', aelari='Talan', korrath='Dromak').items():
+            route = plan['homelands'][race]
+            self.assertEqual(route['main'][-1], summons['race_finales'][race])
+            self.assertEqual(route['shared'], shared)
+            npc = quests[route['main'][-1]]['turn_in']
+            self.assertIn(name, contacts[npc]['name'])
+            self.assertEqual(plan['campaign']['Q035']['delivery']['contacts'][race], npc)
+        self.assertEqual(len(set(summons['race_acknowledgements'].values())), 4)
+        self.assertNotIn(shared[0]+'.o1', str(dialogue))
+        with self.assertRaises(ValueError):
+            install_shared_summons(catalog, dialogue, plan)
 
     def test_sites_and_action_bindings(self):
         world = read(REALM/'realm.zone.json')

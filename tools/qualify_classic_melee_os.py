@@ -24,7 +24,7 @@ def angle(value):return math.atan2(math.sin(value),math.cos(value))
 def checks(desktop,window,state,folder,remapped,production=False,abilities=False,physical=False,white=False,ability_damage=False,engagement_only=False,membership=False,return_reset=False):
     reset_proof=None
     scale=state()['window'][2]
-    def feet():return state()['dodge']['authority_feet']
+    def feet():return state()['correction']['authority_feet']
     def swings():return state()['autoattack']['swings']
     def hold(key,seconds):
         desktop.key_state(key,True)
@@ -204,7 +204,7 @@ def checks(desktop,window,state,folder,remapped,production=False,abilities=False
         capture('ability-not-facing.png')
         toward();launches=state()['combat']['projectile_launches'];started=state()['combat']['started']
         desktop.key('1');wait(lambda:state()['combat']['started']>started)
-        spell_proof={'cast_ticks':state()['combat']['last_cast_ticks'],'rate':state()['dodge']['rate'],'ability':state()['combat']['last_cast_ability']}
+        spell_proof={'cast_ticks':state()['combat']['last_cast_ticks'],'rate':state()['correction']['rate'],'ability':state()['combat']['last_cast_ability']}
         assert spell_proof['cast_ticks']>=spell_proof['rate']//2
         if state()['active_cast']:capture('cast-time-ability.png')
         wait(lambda:state()['combat']['projectile_launches']>launches)

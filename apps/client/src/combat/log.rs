@@ -94,7 +94,6 @@ impl History {
             Event::AbilityDamage(fact) => {
                 let outcome = match fact.result.outcome {
                     Outcome::MeleeSpecial(melee_special::Outcome::Miss) => Some("miss"),
-                    Outcome::MeleeSpecial(melee_special::Outcome::Dodge) => Some("dodge"),
                     Outcome::MeleeSpecial(melee_special::Outcome::Parry) => Some("parry"),
                     Outcome::Arcane(spell::Outcome::Miss) => Some("resist"),
                     Outcome::MeleeSpecial(melee_special::Outcome::Critical)
@@ -195,8 +194,6 @@ fn result(
     let text = match (kind, own) {
         (Some("miss"), true) => "Your attack misses.",
         (Some("miss"), false) => "An attack misses you.",
-        (Some("dodge"), true) => "Your attack is dodged.",
-        (Some("dodge"), false) => "You dodge an attack.",
         (Some("parry"), true) => "Your attack is parried.",
         (Some("parry"), false) => "You parry an attack.",
         (Some("resist"), true) => "Your spell is resisted.",
@@ -217,7 +214,6 @@ fn ordinary(
     use white_melee::Outcome::*;
     let kind = match outcome {
         Miss => Some("miss"),
-        Dodge => Some("dodge"),
         Parry => Some("parry"),
         Block => Some("blocked"),
         Glancing => Some("glancing"),
@@ -638,8 +634,8 @@ mod tests {
             "Your attack is parried."
         );
         assert_eq!(
-            ordinary(owner, target, owner, 0, white_melee::Outcome::Dodge).unwrap(),
-            "You dodge an attack."
+            ordinary(owner, target, owner, 0, white_melee::Outcome::Parry).unwrap(),
+            "You parry an attack."
         );
         assert_eq!(
             ordinary(owner, owner, target, 17, white_melee::Outcome::Critical).unwrap(),

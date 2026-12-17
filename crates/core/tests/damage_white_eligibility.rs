@@ -16,7 +16,6 @@ fn facts() -> DefenderFacts {
         standing: true,
         can_react: true,
         in_front: true,
-        can_dodge: true,
         can_parry: true,
         can_block: true,
         usable_melee_weapon: true,
@@ -26,7 +25,7 @@ fn facts() -> DefenderFacts {
     }
 }
 #[test]
-fn behind_player_cannot_dodge_parry_or_block_but_creature_can_dodge() {
+fn neither_players_nor_creatures_can_parry_or_block_from_behind() {
     let behind = DefenderFacts {
         in_front: false,
         ..facts()
@@ -34,11 +33,11 @@ fn behind_player_cannot_dodge_parry_or_block_but_creature_can_dodge() {
     let p = actor(Kind::Player, 60);
     let npc = actor(Kind::UncontrolledCreature, 63);
     let player = resolve(npc, p, capabilities(), behind).unwrap();
-    assert!(!player.dodge && !player.parry && !player.block);
+    assert!(!player.parry && !player.block);
     let creature = resolve(p, npc, capabilities(), behind).unwrap();
-    assert!(creature.dodge && !creature.parry && !creature.block);
+    assert!(!creature.parry && !creature.block);
     let front = resolve(npc, p, capabilities(), facts()).unwrap();
-    assert!(front.dodge && front.parry && front.block);
+    assert!(front.parry && front.block);
 }
 #[test]
 fn player_parry_and_block_require_distinct_usable_gear() {
@@ -54,7 +53,6 @@ fn player_parry_and_block_require_distinct_usable_gear() {
             let eligible = resolve(npc, p, capabilities(), gear).unwrap();
             assert_eq!(eligible.parry, weapon);
             assert_eq!(eligible.block, shield);
-            assert!(eligible.dodge);
         }
     }
     let npc_caps = resolve(
@@ -92,7 +90,7 @@ fn player_parry_and_block_require_distinct_usable_gear() {
             },
         )
         .unwrap();
-        assert!(!disarmed.parry && disarmed.dodge);
+        assert!(!disarmed.parry);
     }
 }
 #[test]
@@ -111,7 +109,7 @@ fn lost_reaction_or_nonmelee_cast_suppresses_defensive_avoidance_only() {
     ] {
         for (a, d) in [(p, npc), (npc, p)] {
             let eligible = resolve(a, d, capabilities(), state).unwrap();
-            assert!(!eligible.dodge && !eligible.parry && !eligible.block);
+            assert!(!eligible.parry && !eligible.block);
             assert!(eligible.critical);
         }
     }
@@ -130,7 +128,7 @@ fn glancing_and_crushing_have_different_actor_categories_and_capabilities() {
     }
     let disabled = resolve(p, npc, AttackerCapabilities::default(), facts()).unwrap();
     assert!(!disabled.glancing && !disabled.critical && !disabled.crushing);
-    assert!(disabled.dodge);
+    assert!(disabled.parry && disabled.block);
 }
 #[test]
 fn reference_glancing_gate_excludes_level_ten_and_lower_creatures() {

@@ -13,8 +13,7 @@ actual OIDC/PostgreSQL/rejoin/restart, mouse melee and travelling-magic regressi
 `build/world-input-qualified-v1-20261101`. The previous whole-workspace result
 remains 608 passes / 40 explicit skips; it is not a new whole-workspace run.
 Earlier checkpoints remain preserved. No new FPS/capacity or Windows claim.
-Dodge is the next separate authoritative movement slice. Changes remain local;
-no commit or push was made.
+The later movement experiment has since been retired.
 
 # Current playable checkpoint — 2026-10-31: travelling magic
 

@@ -908,7 +908,6 @@ mod starter_valley_tests {
                             facing: theia_core::facing::Facing::from_radians(
                                 radians + std::f64::consts::PI,
                             ),
-                            ..default()
                         },
                         TickRate::Hz30,
                         None,

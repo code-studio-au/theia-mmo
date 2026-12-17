@@ -123,7 +123,7 @@ impl Registry {
     fn validate_dependencies(&self) -> Result<()> {
         for (quest_id, &catalogue) in &self.owners {
             let quest = self.quest(quest_id).expect("Registry owns its quest");
-            for prerequisite in quest.prerequisites() {
+            for prerequisite in quest.dependencies() {
                 if !self.owners.contains_key(prerequisite) {
                     return Err(Error::UnknownPrerequisite {
                         quest: quest_id.clone(),
@@ -154,7 +154,7 @@ impl Registry {
                     });
                 }
                 stack.push((id, true));
-                for prerequisite in quest.prerequisites().iter().rev() {
+                for prerequisite in quest.dependencies().rev() {
                     stack.push((prerequisite, false));
                 }
             }

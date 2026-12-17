@@ -1,6 +1,6 @@
 //! Pure multi-quest proposals. The durable owner authorizes characters/world
 //! facts, deduplicates original event receipts and commits rewards before ack.
-use super::catalog::{Catalog, Completion, Definition, EventKey, MAX_QUESTS, Stage, foe};
+use super::catalog::{Catalog, Completion, Definition, EventKey, Homeland, MAX_QUESTS, Stage, foe};
 use crate::content::ContentId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -101,6 +101,8 @@ impl Progress {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Journal {
+    // Bound by the character owner on restore. Never trust a race in saved progress.
+    homeland: Option<Homeland>,
     quests: BTreeMap<ContentId, Progress>,
 }
 /// Untrusted persistence envelope; `restore_quests` checks metadata and bytes
@@ -247,6 +249,13 @@ impl Journal {
         catalog: &Catalog,
         entries: Vec<(ContentId, Progress)>,
     ) -> Result<Self, Error> {
+        Self::from_progress_for(catalog, entries, None)
+    }
+    pub fn from_progress_for(
+        catalog: &Catalog,
+        entries: Vec<(ContentId, Progress)>,
+        homeland: Option<Homeland>,
+    ) -> Result<Self, Error> {
         if entries.len() > MAX_QUESTS {
             return Err(Error::Capacity);
         }
@@ -256,7 +265,7 @@ impl Journal {
                 return Err(Error::InvalidSnapshot);
             }
         }
-        let journal = Self { quests };
+        let journal = Self { quests, homeland };
         journal.validate(catalog)?;
         Ok(journal)
     }
@@ -292,6 +301,13 @@ impl Journal {
             .collect()
     }
     pub fn restore_quests(catalog: &Catalog, rows: &[QuestSnapshot]) -> Result<Self, Error> {
+        Self::restore_quests_for(catalog, rows, None)
+    }
+    pub fn restore_quests_for(
+        catalog: &Catalog,
+        rows: &[QuestSnapshot],
+        homeland: Option<Homeland>,
+    ) -> Result<Self, Error> {
         if rows.len() > MAX_QUESTS
             || rows
                 .iter()
@@ -319,9 +335,10 @@ impl Journal {
             catalog_revision: catalog.revision(),
             quests,
         };
-        Self::restore(
+        Self::restore_for(
             catalog,
             &serde_json::to_vec(&saved).map_err(|_| Error::InvalidSnapshot)?,
+            homeland,
         )
     }
     /// A committed snapshot version, not an event count. A single bounded
@@ -346,6 +363,27 @@ impl Journal {
     pub fn quests(&self) -> impl Iterator<Item = (&ContentId, &Progress)> {
         self.quests.iter()
     }
+    pub fn homeland(&self) -> Option<Homeland> {
+        self.homeland
+    }
+    pub fn prerequisites_met(&self, quest: &Definition) -> bool {
+        let completed = |id: &ContentId| {
+            self.progress(id)
+                .is_some_and(|p| p.status == Status::Completed)
+        };
+        quest.prerequisites().iter().all(completed)
+            && (!quest.has_race_finales()
+                || self
+                    .homeland
+                    .and_then(|race| quest.race_finale(race))
+                    .is_some_and(completed))
+    }
+    pub fn offer<'a>(&self, catalog: &'a Catalog, quest: &'a Definition) -> Option<&'a ContentId> {
+        if self.quests.contains_key(quest.id()) || !self.prerequisites_met(quest) {
+            return None;
+        }
+        catalog.giver_for(quest, self.homeland)
+    }
     pub fn validate(&self, catalog: &Catalog) -> Result<(), Error> {
         if self.quests.len() > MAX_QUESTS
             || self
@@ -366,14 +404,8 @@ impl Journal {
         // Even restored active/completed quests must have their prerequisites
         // completed in this same character journal; no free unlock on restore.
         for quest in self.quests.keys() {
-            for prerequisite in catalog.quest(quest).unwrap().prerequisites() {
-                if !self
-                    .quests
-                    .get(prerequisite)
-                    .is_some_and(|p| p.status == Status::Completed)
-                {
-                    return Err(Error::Prerequisite);
-                }
+            if !self.prerequisites_met(catalog.quest(quest).unwrap()) {
+                return Err(Error::Prerequisite);
             }
         }
         Ok(())
@@ -413,6 +445,13 @@ impl Journal {
     /// Logical restore only. The owner must first verify the exact definition
     /// digest and stable character binding; versions alone do not authenticate it.
     pub fn restore(catalog: &Catalog, bytes: &[u8]) -> Result<Self, Error> {
+        Self::restore_for(catalog, bytes, None)
+    }
+    pub fn restore_for(
+        catalog: &Catalog,
+        bytes: &[u8],
+        homeland: Option<Homeland>,
+    ) -> Result<Self, Error> {
         if bytes.len() > MAX_JOURNAL_BYTES {
             return Err(Error::InvalidSnapshot);
         }
@@ -449,7 +488,7 @@ impl Journal {
                 return Err(Error::InvalidSnapshot);
             }
         }
-        let journal = Self { quests };
+        let journal = Self { quests, homeland };
         journal.validate(catalog)?;
         Ok(journal)
     }
@@ -461,7 +500,11 @@ impl Journal {
     ) -> Result<Proposal, Error> {
         self.validate(catalog)?;
         let definition = catalog.quest(quest).ok_or(Error::UnknownQuest)?;
-        if definition.giver() != npc {
+        if catalog
+            .giver_for(definition, self.homeland)
+            .ok_or(Error::Prerequisite)?
+            != npc
+        {
             return Err(Error::WrongNpc);
         }
         if self.quests.contains_key(quest) {
@@ -476,12 +519,7 @@ impl Journal {
         {
             return Err(Error::Capacity);
         }
-        if definition.prerequisites().iter().any(|id| {
-            !self
-                .quests
-                .get(id)
-                .is_some_and(|q| q.status == Status::Completed)
-        }) {
+        if !self.prerequisites_met(definition) {
             return Err(Error::Prerequisite);
         }
         let counts = definition

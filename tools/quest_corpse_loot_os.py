@@ -17,7 +17,7 @@ def flow(desktop, window, state, folder, resumed=False, item_quest=False, quest_
     def corpses():
         return state()['loot']['corpses']
     def feet():
-        return state()['dodge']['authority_feet']
+        return state()['correction']['authority_feet']
     def capture(name):
         (folder/'capture.request').write_text(name+'\n')
         wait(lambda: capture_ready(folder/'input-os.png'))

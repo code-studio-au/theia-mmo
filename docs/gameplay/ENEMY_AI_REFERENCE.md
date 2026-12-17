@@ -71,7 +71,7 @@ development values until a replacement passes.
 P3-07 / P3-06: the previous acquisition-relative 30-second cutoff could reset a
 wolf during an ordinary stationary fight. The pursuit policy now refreshes that
 soft allowance whenever its retained live target has server-verified visible
-melee reach. Misses, dodges and slow weapon swings do not interrupt this contact.
+melee reach. Misses and slow weapon swings do not interrupt this contact.
 After contact ends, the allowance expires 30 seconds after the last contact.
 The original captured anchor and 35 m hard boundary never move or refresh.
 Blocked navigation, target death/disconnect/life replacement and the two-second

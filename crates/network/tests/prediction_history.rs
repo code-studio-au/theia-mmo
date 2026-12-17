@@ -25,7 +25,6 @@ fn anchor(patch: &Patch, rate: TickRate) -> Correction {
             facing: None,
             feet: patch.spawn(8062., 8000.),
             motion: Motion::default().snapshot(),
-            dodge: None,
         },
         ready_sequence: 1,
     }
@@ -36,7 +35,6 @@ fn moving(tick: u64) -> Intent {
         axes: if tick <= 140 { [1000, 0] } else { [0, 0] },
         sprint: true,
         jump: (20..=60).contains(&tick) || (100..=105).contains(&tick),
-        dodge: None,
     }
 }
 fn unchanged(pose: Pose, _: Intent, _: TickRate) -> Result<Option<Pose>, &'static str> {
@@ -514,7 +512,6 @@ fn readiness_withdrawal_discards_old_replay_but_still_allows_airborne_gravity_an
         axes: [1000, 0],
         jump: true,
         sprint: false,
-        dodge: None,
     };
     for _ in 0..6 {
         client.predict(Some(jump), 1, solve).unwrap();

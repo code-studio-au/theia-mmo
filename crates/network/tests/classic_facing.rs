@@ -126,15 +126,13 @@ fn expiry_stops_travel_but_keeps_facing_and_conflicting_or_replayed_commands_can
 fn delayed_correction_replays_travel_and_facing_without_using_camera_or_target_state() {
     let (mut w, id, patch) = world(TickRate::Hz30);
     let mut history = History::new(w.correction(id).unwrap().state).unwrap();
-    let solve =
-        |pose, intent, rate, _tick| classic::terrain_step(&patch, &patch.ids, pose, intent, rate);
+    let solve = |pose, intent, rate| classic::terrain_step(&patch, &patch.ids, pose, intent, rate);
     for n in 1..=90 {
         let intent = input(
             if n < 30 { 16384 } else { 32768 },
             if n < 15 { [0, 0] } else { [1000, 0] },
         );
-        let Predicted::Advanced(Some(command)) =
-            history.predict_at(Some(intent), 1, solve).unwrap()
+        let Predicted::Advanced(Some(command)) = history.predict(Some(intent), 1, solve).unwrap()
         else {
             panic!("Expected command")
         };
@@ -148,7 +146,7 @@ fn delayed_correction_replays_travel_and_facing_without_using_camera_or_target_s
         if n % 7 == 0 || n == 90 {
             assert!(matches!(
                 history
-                    .reconcile_at(w.correction(id).unwrap().state, solve)
+                    .reconcile(w.correction(id).unwrap().state, solve)
                     .unwrap(),
                 Reconciled::Applied { .. }
             ));
@@ -167,7 +165,6 @@ fn codecs_are_canonical_bounded_and_legacy_profiles_refuse_facing() {
         p.commands
     );
     assert!(p.encode().is_err());
-    assert!(theia_network::dodge_prediction_wire::encode_commands(&p).is_err());
     for len in 0..bytes.len() {
         assert!(classic_wire::decode_commands(&bytes[..len]).is_err());
     }
@@ -228,4 +225,36 @@ fn eight_player_snapshot_stays_within_existing_datagram_budget_with_facing() {
         classic::profile_identity(procedural::IDENTITY),
         w.identity()
     );
+}
+
+#[test]
+fn strafe_jump_preserves_facing_and_held_jump_waits_for_release_at_all_rates() {
+    for rate in [TickRate::Hz20, TickRate::Hz30, TickRate::Hz60] {
+        let (mut w, id, patch) = world(rate);
+        let mut pose = w.correction(id).unwrap().state.pose;
+        let start = pose.feet.metres();
+        let mut launches = 0;
+        for n in 1..=rate.hz() * 2 + 1 {
+            let mut intent = input(0, [1000, 0]);
+            intent.jump = n != rate.hz() * 2;
+            assert_eq!(w.command(id, &packet(&w, id, u64::from(n), intent)), 1);
+            w.step();
+            let was_grounded = pose.motion.grounded;
+            pose = classic::terrain_step(&patch, &patch.ids, pose, intent, rate)
+                .unwrap()
+                .unwrap();
+            let truth = w.correction(id).unwrap().state.pose;
+            assert_eq!(truth.motion, pose.motion);
+            assert_eq!(truth.facing, intent.facing);
+            if was_grounded && !pose.motion.grounded {
+                launches += 1;
+                assert!(n == 1 || n == rate.hz() * 2 + 1);
+            }
+            if n == rate.hz() / 4 {
+                assert!(pose.feet.metres()[1] > start[1] + 0.25);
+                assert!(pose.feet.metres()[0] > start[0]);
+            }
+        }
+        assert_eq!(launches, 2);
+    }
 }

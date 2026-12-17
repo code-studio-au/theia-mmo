@@ -49,7 +49,7 @@ eligibility are separate rules. RNG and results stay server-owned.
 Keep white swings, physical abilities, spells and periodic effects distinct.
 Record rounding and exact threshold fixtures at 20/30/60 Hz; use shared data for
 client descriptions without allowing the client to decide outcomes. A complete
-level curve, armour/resistance model, crit/block/parry/dodge, glancing/crushing,
+level curve, armour/resistance model, crit/block/parry, glancing/crushing,
 healing and class-specific regeneration are further implementation work.
 
 ### 2. Creature tagging and shared credit
@@ -111,7 +111,7 @@ normal transport pending its explicit adoption.
 | System | Implemented evidence | Required work / existing tasks |
 | --- | --- | --- |
 | Movement, selection and autoattack | Native classic movement/camera/selection; headless weapon clock and authoritative facing/reach/LOS checks | Secure autoattack transport/client adoption, ability-facing/swing rules, complete strict milestone; P2-04/05/11/12/14, P3-06/08 |
-| Hit resolution | Bounded player ability hit/miss/deflect table and private server RNG; basic fixture always hits | Attack categories, defender positioning, crit/dodge/parry/block, mitigation and evidenced skill/level rules; P1-11, P3-04/06, P4-08 |
+| Hit resolution | Bounded player ability hit/miss/deflect table and private server RNG; basic fixture always hits | Attack categories, defender positioning, crit/parry/block, mitigation and evidenced skill/level rules; P1-11, P3-04/06, P4-08 |
 | Global combat state | Authoritative bounded life-bound membership and PL02 own-life indicator, hostility/encounter reasons, death/reset release, impaired encrypted transport and normal native checks | Mounting/rest/logout/assistance/regen consumers remain ungated; P3-04/06/07, P4-08 |
 | Aggro, threat and groups | One NPC perception/chase/attack/leash/return, prepared navigation and qualified opt-in health/effect reset; retaliation reacts to hits | Bounded threat, assistance, encounter-group alerts, linked encounters, split pulls and broader evade policies; P3-07, P4-03/08 |
 | Tags, loot, XP and quests | Bounded first-effective-hit ownership and contributions; schema-10 solo tag-owner XP/accepted-quest/training-offer routing, two-peer UDP and separate real SQL restart/replay; older modes retain last-hit | Party/range/shared-target eligibility, independent quest-sharing distributions and per-corpse loot rights; P3-09/10/11, P4-08/11 |

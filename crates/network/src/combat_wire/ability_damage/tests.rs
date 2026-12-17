@@ -154,7 +154,7 @@ fn physical_and_magic_hits_critical_avoidance_and_overkill_round_trip_exactly() 
         (false, 1000, Some(500), 1000),
         (false, 1000, Some(499), 3),
         (false, 499, None, 1000),
-        (false, 500, None, 1000),
+        (false, 500, Some(0), 1000),
         (true, 399, None, 1000),
         (true, 400, Some(500), 1000),
         (true, 400, Some(499), 3),

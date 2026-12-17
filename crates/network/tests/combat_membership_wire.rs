@@ -262,7 +262,6 @@ fn membership_only_update_does_not_move_the_prediction_correction_barrier() {
             facing: None,
             feet: theia_core::coordinates::GlobalPosition::new([8000., 0., 8000.]).unwrap(),
             motion: theia_network::kinematic::Motion::default().snapshot(),
-            dodge: None,
         },
         ready_sequence: 1,
     };

@@ -279,20 +279,6 @@ fn controls(network: Res<Network>, mut ui: ResMut<Ui>, mut pending: ResMut<Pendi
     }
     ui.pending = ui.waiting.is_some() || state.quest_journal_pending;
 }
-fn eligible(profile: &Profile, state: &State, quest: &Definition) -> bool {
-    let Some(view) = state
-        .quest_journal
-        .as_ref()
-        .filter(|j| j.profile_hash == profile.hash() && state.error.is_none())
-    else {
-        return false;
-    };
-    quest.prerequisites().iter().all(|q| {
-        view.journal
-            .progress(q)
-            .is_some_and(|p| p.status() == Status::Completed)
-    })
-}
 fn action(profile: &Profile, state: &State, quest: &Definition, nonce: u64) -> Option<Intent> {
     let view = state.quest_journal.as_ref().filter(|j| {
         j.profile_hash == profile.hash() && state.error.is_none() && !state.quest_journal_pending
@@ -311,14 +297,13 @@ fn action(profile: &Profile, state: &State, quest: &Definition, nonce: u64) -> O
         return None;
     }
     let progress = view.journal.progress(quest.id());
-    let action = match progress.map(|p| p.status()) {
-        None if eligible(profile, state, quest) => Action::Accept,
-        Some(Status::Ready) => Action::TurnIn,
+    let (action, contact) = match progress.map(|p| p.status()) {
+        None => (
+            Action::Accept,
+            view.journal.offer(profile.catalog(), quest)?,
+        ),
+        Some(Status::Ready) => (Action::TurnIn, quest.turn_in()),
         _ => return None,
-    };
-    let contact = match action {
-        Action::Accept => quest.giver(),
-        Action::TurnIn => quest.turn_in(),
     };
     if !presence.contacts.is_empty() && presence.npc(open.guide) != Some(contact) {
         return None;
@@ -337,10 +322,7 @@ fn action(profile: &Profile, state: &State, quest: &Definition, nonce: u64) -> O
         command: Command {
             request_id: NonZeroU128::new(u128::from_le_bytes(hash[..16].try_into().ok()?).max(1))?,
             quest: quest.id().clone(),
-            npc: match action {
-                Action::Accept => quest.giver().clone(),
-                Action::TurnIn => quest.turn_in().clone(),
-            },
+            npc: contact.clone(),
             expected_revision: progress.map_or(0, |p| p.revision()),
             action,
         },
@@ -434,6 +416,18 @@ fn reward_items(profile: &Profile, quest: &Definition) -> Option<String> {
             .collect::<Vec<_>>()
             .join(", "),
     )
+}
+fn offer_text(profile: &Profile, state: &State, quest: &Definition) -> String {
+    let offer = action_text(profile, quest, Action::Accept);
+    match state
+        .quest_journal
+        .as_ref()
+        .and_then(|view| view.journal.homeland())
+        .and_then(|race| quest.acknowledgement(race))
+    {
+        Some(line) => format!("{line}\n{offer}"),
+        None => offer,
+    }
 }
 fn action_text(profile: &Profile, quest: &Definition, action: Action) -> String {
     let verb = match action {
@@ -537,6 +531,7 @@ fn present(
         } else if let Some(label) = quest {
             let definition = profile.catalog().quest(&label.0).unwrap();
             match ui.intents.get(&label.0).map(|i| i.command.action) {
+                Some(Action::Accept) => offer_text(profile, &state, definition),
                 Some(action) => action_text(profile, definition, action),
                 None => String::new(),
             }

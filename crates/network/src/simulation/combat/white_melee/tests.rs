@@ -78,11 +78,11 @@ fn candidate_binds_level_one_rates_without_granting_glancing_parry_block_or_crus
     let p = profile();
     assert_eq!(
         p.outgoing_distribution(&item(), state()).unwrap().weights(),
-        [50, 500, 0, 0, 0, 500, 0, 8950]
+        [50, 0, 0, 0, 500, 0, 9450]
     );
     assert_eq!(
         p.incoming_distribution(state()).unwrap().weights(),
-        [500, 500, 0, 0, 0, 500, 0, 8500]
+        [500, 0, 0, 0, 500, 0, 9000]
     );
     let behind = DefenderState {
         in_front: false,
@@ -90,13 +90,13 @@ fn candidate_binds_level_one_rates_without_granting_glancing_parry_block_or_crus
     };
     assert_eq!(
         p.incoming_distribution(behind).unwrap().weights(),
-        [500, 0, 0, 0, 0, 500, 0, 9000]
+        [500, 0, 0, 0, 500, 0, 9000]
     );
     assert_eq!(
         p.outgoing_distribution(&item(), behind).unwrap().weights(),
-        [50, 500, 0, 0, 0, 500, 0, 8950]
+        [50, 0, 0, 0, 500, 0, 9450]
     );
-    assert_eq!(p.outgoing_rates(&item()).unwrap().nominal()[4], 1000);
+    assert_eq!(p.outgoing_rates(&item()).unwrap().nominal()[3], 1000);
 }
 #[test]
 fn checked_draws_resolve_both_directions_with_separate_avoidance_and_overkill() {
@@ -114,14 +114,14 @@ fn checked_draws_resolve_both_directions_with_separate_avoidance_and_overkill() 
         (Outcome::Hit, 12, 3, 9)
     );
     let crit = p
-        .evaluate_outgoing(&item(), state(), draws(550), 100)
+        .evaluate_outgoing(&item(), state(), draws(50), 100)
         .unwrap();
     assert_eq!(crit.resolved_damage, 24);
-    for (roll, outcome) in [(0, Outcome::Miss), (50, Outcome::Dodge)] {
+    for roll in [0, 49] {
         let r = p
             .evaluate_outgoing(&item(), state(), draws(roll), 100)
             .unwrap();
-        assert_eq!(r.outcome, outcome);
+        assert_eq!(r.outcome, Outcome::Miss);
         assert_eq!(r.health_lost, 0);
         assert!(r.armour.is_none());
     }
@@ -131,7 +131,7 @@ fn checked_draws_resolve_both_directions_with_separate_avoidance_and_overkill() 
             Draws {
                 attack_level: 0,
                 base: 5,
-                ..draws(1000)
+                ..draws(500)
             },
             100,
         )
@@ -157,20 +157,20 @@ fn capability_and_gear_are_checked_separately_from_nominal_defensive_rates() {
     };
     assert_eq!(
         p.incoming_distribution(no_gear).unwrap().weights(),
-        [500, 500, 0, 0, 0, 500, 0, 8500]
+        [500, 0, 0, 0, 500, 0, 9000]
     );
     let front = p.outgoing_distribution(&item(), state()).unwrap();
-    assert_eq!(front.weights()[2..4], [500, 500]);
+    assert_eq!(front.weights()[1..3], [500, 500]);
     let behind = DefenderState {
         in_front: false,
         ..state()
     };
     assert_eq!(
-        p.outgoing_distribution(&item(), behind).unwrap().weights()[2..4],
+        p.outgoing_distribution(&item(), behind).unwrap().weights()[1..3],
         [0, 0]
     );
     let block = p
-        .evaluate_outgoing(&item(), state(), draws(1050), 100)
+        .evaluate_outgoing(&item(), state(), draws(550), 100)
         .unwrap();
     assert_eq!(
         (block.outcome, block.blocked, block.resolved_damage),
@@ -181,8 +181,8 @@ fn capability_and_gear_are_checked_separately_from_nominal_defensive_rates() {
         ..state()
     };
     assert_eq!(
-        p.incoming_distribution(casting).unwrap().weights()[1..4],
-        [0, 0, 0]
+        p.incoming_distribution(casting).unwrap().weights()[1..3],
+        [0, 0]
     );
     assert!(p.incoming_distribution(DefenderState::default()).is_err());
 }
@@ -199,12 +199,12 @@ fn profile_identity_binds_exact_bytes_and_the_complete_physical_context() {
     stats["player"]["physical"]["armour"] = json!(101);
     let other = Profile::new(DATA, physical_with(DEFINITIONS, &bytes(&stats))).unwrap();
     assert_ne!(first.context_hash(), other.context_hash());
-    assert_eq!(first.id().as_str(), "theia.dev.white-melee-v1");
+    assert_eq!(first.id().as_str(), "theia.dev.white-melee-v2");
 }
 #[test]
 fn profile_rejects_unknown_missing_null_and_incompatible_references_without_echoing_input() {
     for (key, value) in [
-        ("schema", json!(2)),
+        ("schema", json!(1)),
         ("id", json!("bad id")),
         ("definitions", json!("theia.dev.other")),
         ("stats", json!("theia.dev.other")),
@@ -244,7 +244,7 @@ fn complete_weapon_bindings_and_all_numeric_budgets_are_enforced() {
         let mut r = raw();
         r[role]["critical_bp"] = json!(10001);
         assert!(Profile::new(&bytes(&r), physical()).is_err());
-        for key in ["dodge_bp", "parry_bp", "block_bp"] {
+        for key in ["parry_bp", "block_bp"] {
             let mut r = raw();
             r[role]["defences"][key] = json!(10001);
             assert!(Profile::new(&bytes(&r), physical()).is_err());

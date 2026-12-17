@@ -26,7 +26,6 @@ pub(super) fn credit_authority(
     for ability in policy["abilities"].as_array_mut().unwrap() {
         if ability.get("miss_bp").is_some() {
             ability["miss_bp"] = json!(if miss { 10000 } else { 0 });
-            ability["dodge_bp"] = json!(0);
         }
         ability["critical_bp"] = json!(0);
     }

@@ -13,9 +13,6 @@ pub fn encode_commands(value: &Commands) -> Result<Vec<u8>, &'static str> {
     let mut base = value.clone();
     let mut headings = Vec::with_capacity(MAX_COMMANDS * 2);
     for command in &mut base.commands {
-        if command.intent.dodge.is_some() {
-            return Err("Classic command cannot dodge");
-        }
         let facing = command
             .intent
             .facing
@@ -50,11 +47,7 @@ pub fn decode_commands(bytes: &[u8]) -> Result<Commands, &'static str> {
     Ok(value)
 }
 pub fn encode_correction(value: Corrected) -> Result<Vec<u8>, &'static str> {
-    if !value.state.valid()
-        || value.speed != 1
-        || value.state.pose.dodge.is_some()
-        || value.state.input.intent.dodge.is_some()
-    {
+    if !value.state.valid() || value.speed != 1 {
         return Err("Invalid classic correction profile");
     }
     let mut base = value;

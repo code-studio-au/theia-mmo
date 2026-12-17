@@ -916,7 +916,6 @@ mod tests {
                             axes: [1000, 0],
                             sprint: true,
                             jump: false,
-                            dodge: None,
                         }
                     }
                 ));

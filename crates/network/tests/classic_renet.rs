@@ -28,7 +28,6 @@ fn mode(
         public_attacks: None,
         journal: None,
         classic_source: Some(source),
-        dodge: None,
         player_life: None,
         lifecycle: None,
         dialogue: None,

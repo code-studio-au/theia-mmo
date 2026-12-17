@@ -561,7 +561,6 @@ fn fatal_special_facts_feed_once_only_xp_loot_and_do_not_repeat_after_creature_r
     let (mut w, npc) = inactive(TickRate::Hz30, Some(DATA));
     let mut p: Value = serde_json::from_slice(POLICY).unwrap();
     p["abilities"][0]["miss_bp"] = json!(0);
-    p["abilities"][0]["dodge_bp"] = json!(0);
     p["abilities"][0]["critical_bp"] = json!(10000);
     w.enable_ability_damage(STARTING, &serde_json::to_vec(&p).unwrap(), ABILITIES)
         .unwrap();

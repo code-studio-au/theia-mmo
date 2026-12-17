@@ -258,7 +258,6 @@ impl ClientPeer {
                     avatar_life: None,
                     public_attacks: None,
                     classic_source: None,
-                    dodge: None,
                     player_life: None,
                     lifecycle: None,
                     journal: Some(Client {

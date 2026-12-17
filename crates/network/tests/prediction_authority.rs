@@ -44,7 +44,6 @@ fn queued_commands_acknowledge_completed_steps_and_teleports_invalidate_pending_
                 axes: [1000, 0],
                 jump: true,
                 sprint: true,
-                dodge: None,
             },
         }],
     };

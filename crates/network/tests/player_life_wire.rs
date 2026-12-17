@@ -78,7 +78,6 @@ fn correction(stream: u64, tick: u64) -> Correction {
             facing: None,
             feet: theia_core::coordinates::GlobalPosition::new([8000., 0., 8000.]).unwrap(),
             motion: theia_network::kinematic::Motion::default().snapshot(),
-            dodge: None,
         },
         ready_sequence: 1,
     }

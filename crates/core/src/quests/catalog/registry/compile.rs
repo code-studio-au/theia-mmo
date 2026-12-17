@@ -114,9 +114,14 @@ impl Registry {
             if objectives > MAX_TOTAL_OBJECTIVES {
                 return Err(CompileError::ObjectiveBudget);
             }
-            stack.extend(definition.prerequisites());
+            stack.extend(definition.dependencies());
         }
-        let schema = if closure.iter().any(|q| {
+        let schema = if closure
+            .iter()
+            .any(|q| self.quest(q).expect("Validated closure").has_race_finales())
+        {
+            6
+        } else if closure.iter().any(|q| {
             self.quest(q)
                 .expect("Validated closure")
                 .ready_label()
@@ -181,6 +186,25 @@ fn definition(q: &Definition) -> RawQuest {
             .iter()
             .map(|p| p.as_str().into())
             .collect(),
+        race_finales: q
+            .race_finales
+            .as_ref()
+            .map(
+                |[human, dwarf, aelari, korrath]| super::super::RawHomelands {
+                    human: human.as_str().into(),
+                    dwarf: dwarf.as_str().into(),
+                    aelari: aelari.as_str().into(),
+                    korrath: korrath.as_str().into(),
+                },
+            ),
+        race_acknowledgements: q.race_acknowledgements.as_ref().map(
+            |[human, dwarf, aelari, korrath]| super::super::RawHomelands {
+                human: human.clone(),
+                dwarf: dwarf.clone(),
+                aelari: aelari.clone(),
+                korrath: korrath.clone(),
+            },
+        ),
         giver: q.giver().as_str().into(),
         turn_in: q.turn_in().as_str().into(),
         repeat_policy: "once".into(),

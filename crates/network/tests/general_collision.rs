@@ -35,7 +35,6 @@ fn step(world: &mut World, id: u64, seq: u64, axes: [i16; 2], jump: bool) -> Pla
                 axes,
                 sprint: false,
                 jump,
-                dodge: None,
             }
         }
     ));

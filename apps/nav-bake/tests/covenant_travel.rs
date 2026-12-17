@@ -46,7 +46,6 @@ impl Walk<'_> {
                 vertical_speed: 0.,
                 jump_held: false,
             },
-            dodge: None,
         })
     }
 

@@ -18,6 +18,7 @@ STORY = ROOT.parent / 'theia-story/Theia/Campaigns'
 SOURCE = ROOT / 'content/zones/covenant/campaign'
 BASE = ROOT / 'build/covenant-realm/seven-roads-r9'
 OUTPUT = BASE.with_name('seven-roads-story')
+SHARED_IDS = {ref: f'theia.quest.human.launch.0{ref[1:]}' for ref in ('Q031', 'Q035', 'Q036')}
 MAIN = (*range(1, 5), *range(9, 14), *range(18, 23), *range(27, 32))
 HOMELAND = [f'Q{n:03}' for n in MAIN]
 # R9 local work retains its own IDs and prerequisite chain. Avoid duplicate
@@ -52,6 +53,11 @@ def inputs(story):
     if (registry['schema'] != 1 or registry['transfer_playtest_credit']
             or set(human) != set(registry['human']) or len(human) != len(plan['quests'])):
         raise ValueError('The campaign binding registry needs review')
+    if 'Q035' in bindings and (
+            any(bindings[ref]['runtime_id'] != qid for ref, qid in SHARED_IDS.items())
+            or bindings['Q035']['race_completion_gate'] != dict(scope='human_route_only', finale_ref='Q031')
+            or bindings['Q036']['prerequisite_runtime_ids'] != [SHARED_IDS['Q035']]):
+        raise ValueError('Seven Roads summons bindings need review')
     keys = {b['runtime_id'] for b in bindings.values()}
     if len(keys) != len(bindings) or keys.intersection(registry['playtest']):
         raise ValueError('Campaign IDs alias a local job or another campaign entry')
@@ -62,8 +68,8 @@ def inputs(story):
         if ref in {f'Q{i:03}' for i in range(1, 37)}:
             depends = doc['eligibility']['prerequisite_quest_refs']
             if ref == 'Q035':
-                # Human-only authoring pass. Shared admission must use the
-                # active race's finale before enabling other racial routes.
+                # This source draft contains only the Human main chain. The four-route
+                # exporter replaces this edge once all four finale definitions exist.
                 depends = [link['race_completion_gate']['finale_ref']]
             if link['prerequisite_runtime_ids'] != [bindings[r]['runtime_id'] for r in depends]:
                 raise ValueError(f'Prerequisite mismatch at {ref}')
@@ -293,6 +299,13 @@ class Compiler:
               f"{len(self.zone['quest_areas'])} areas, {len(self.zone['markers'])} markers")
 
 
+def refresh_combat_profiles(folder):
+    """The retained R9 editor inputs predate the current combat profile schemas."""
+    for name in ('white_melee', 'ability_damage'):
+        source = ROOT/'content/gameplay'/f"development-{name.replace('_', '-')}.json"
+        shutil.copyfile(source, folder/'gameplay'/f'{name}.json')
+
+
 def prepare(base, output, story):
     import covenant_passage
     import covenant_tidehold
@@ -301,6 +314,7 @@ def prepare(base, output, story):
         raise ValueError('Changed R9 quest content. Review the bindings before deriving another draft.')
     for directory in ('gameplay', 'scenery', 'map'):
         shutil.copytree(base/directory, output/directory)
+    refresh_combat_profiles(output)
     # The harbour approach changes navigation for two Stoneford scouts.
     # Reuse unoccupied R8 homes northeast and southeast of the new road.
     homes = output/'scenery/field-enemies.json'

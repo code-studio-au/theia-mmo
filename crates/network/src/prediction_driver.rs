@@ -34,7 +34,6 @@ pub struct Stats {
     pub max_same_tick_vertical_speed_mps: f64,
     pub same_tick_grounded_mismatches: u64,
     pub same_tick_jump_held_mismatches: u64,
-    pub same_tick_dodge_mismatches: u64,
     pub same_tick_facing_mismatches: u64,
     /// Inclusive upper bounds below, then one overflow bucket. No sample log.
     pub same_tick_error_buckets: [u64; 8],
@@ -85,7 +84,6 @@ impl Stats {
         self.applied_sequence_mismatches += u64::from(error.applied_sequence_mismatch);
         self.input_freshness_mismatches += u64::from(error.freshness_mismatch);
         self.same_tick_samples += 1;
-        self.same_tick_dodge_mismatches += u64::from(error.dodge_mismatch);
         self.same_tick_facing_mismatches += u64::from(error.facing_mismatch);
         self.max_same_tick_error_metres = self.max_same_tick_error_metres.max(error.metres);
         self.max_same_tick_horizontal_metres = self
@@ -106,7 +104,6 @@ impl Stats {
 pub struct Driver {
     classic_world: Option<[u8; 32]>,
     development_speed: bool,
-    dodge: Option<([u8; 32], std::sync::Arc<crate::dodging::Profile>)>,
     life_required: bool,
     life_held: bool,
     history: Option<History>,
@@ -157,19 +154,6 @@ impl Driver {
             ..Self::default()
         }
     }
-    /// Fixed movement-profile-2 binding, configured before observing corrections.
-    pub fn with_dodge(
-        source_world: [u8; 32],
-        profile: std::sync::Arc<crate::dodging::Profile>,
-        player_life: bool,
-    ) -> Self {
-        Self {
-            dodge: Some((source_world, profile)),
-            life_required: player_life,
-            life_held: player_life,
-            ..Self::default()
-        }
-    }
     /// Opt in before the first correction so movement cannot race the initial
     /// reliable life observation. Legacy clients retain the default driver.
     pub fn with_player_life() -> Self {
@@ -202,7 +186,6 @@ impl Driver {
             if !c.valid()
                 || (corrected.speed != 1
                     && (!self.development_speed || !crate::development::valid(corrected.speed)))
-                || self.dodge.is_some()
                 || c.world != world
                 || c.pose.facing.is_none()
                 || intent.facing.is_none()
@@ -215,24 +198,6 @@ impl Driver {
                 return Err("Classic prediction requires an immutable binding");
             }
             false
-        };
-        let dodge = match &self.dodge {
-            Some((source, profile)) => {
-                if corrected.speed != 1 {
-                    return Err("Dodge prediction requires normal movement speed");
-                }
-                Some(crate::dodge_prediction::Binding::from_correction(
-                    *source,
-                    c,
-                    profile.clone(),
-                )?)
-            }
-            None => {
-                if c.pose.dodge.is_some() || intent.dodge.is_some() {
-                    return Err("Dodge prediction requires an immutable binding");
-                }
-                None
-            }
         };
         if (self.life_required || state.player_life.is_some())
             && state
@@ -277,11 +242,8 @@ impl Driver {
                     .collect()
             })
             .unwrap_or_default();
-        let solve = |pose, intent, rate, tick| match (patch, &dodge) {
-            (Some(patch), Some(binding)) => {
-                binding.terrain_step_at(patch, &ready, pose, intent, rate, tick, true)
-            }
-            (Some(patch), None) if classic => crate::classic::terrain_step_development(
+        let solve = |pose, intent, rate| match patch {
+            Some(patch) if classic => crate::classic::terrain_step_development(
                 patch,
                 &ready,
                 pose,
@@ -289,7 +251,7 @@ impl Driver {
                 rate,
                 f32::from(corrected.speed),
             ),
-            (Some(patch), None) => crate::prediction::terrain_step(
+            Some(patch) => crate::prediction::terrain_step(
                 patch,
                 &ready,
                 pose,
@@ -297,7 +259,7 @@ impl Driver {
                 rate,
                 f32::from(corrected.speed),
             ),
-            (None, _) => Ok(None),
+            None => Ok(None),
         };
         let readiness_pending = state
             .chunk_report
@@ -323,7 +285,7 @@ impl Driver {
             });
             self.accepted = Some(key);
             if let Some(history) = &mut self.history {
-                match history.reconcile_at(c, solve)? {
+                match history.reconcile(c, solve)? {
                     Reconciled::Applied {
                         replayed,
                         correction_metres,
@@ -427,7 +389,7 @@ impl Driver {
             reset = true;
             for _ in c.input.tick..target {
                 if matches!(
-                    history.predict_at(None, c.ready_sequence, solve)?,
+                    history.predict(None, c.ready_sequence, solve)?,
                     Predicted::Suspended(_)
                 ) {
                     break;
@@ -437,7 +399,7 @@ impl Driver {
         let report_sequence = c.ready_sequence;
         let mut produced = false;
         for _ in history.input().tick..target {
-            match history.predict_at(Some(intent), report_sequence, solve)? {
+            match history.predict(Some(intent), report_sequence, solve)? {
                 Predicted::Advanced(Some(command)) => {
                     self.stats.predicted_steps += 1;
                     produced = true;

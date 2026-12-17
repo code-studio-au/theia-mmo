@@ -157,7 +157,6 @@ impl Client {
                         public_attacks: None,
                         journal: None,
                         classic_source: None,
-                        dodge: None,
                         player_life: None,
                         lifecycle: None,
                         dialogue: if vendor_enabled {
@@ -266,7 +265,6 @@ impl Client {
                                     axes: [1000, 0],
                                     sprint: false,
                                     jump: false,
-                                    dodge: None,
                                 },
                             }],
                         })

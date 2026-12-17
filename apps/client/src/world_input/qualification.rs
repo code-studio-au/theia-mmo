@@ -250,12 +250,18 @@ fn os_trace(world: &mut World) {
         let adapter = world
             .get_resource::<bevy::render::renderer::RenderAdapterInfo>()
             .map(|a| serde_json::json!({"name":a.name.clone(),"driver":a.driver.clone(),"driver_info":a.driver_info.clone(),"backend":format!("{:?}",a.backend)}));
-        let dodge=state.correction.map(|c|serde_json::json!({"tick":c.state.input.tick,"rate":c.state.rate.hz(),"snapshot":c.state.pose.dodge,"authority_feet":c.state.pose.feet.metres(),"input":c.state.input.intent}));
+        let correction = state.correction.map(|c| {
+            serde_json::json!({
+                "tick": c.state.input.tick,
+                "rate": c.state.rate.hz(),
+                "authority_feet": c.state.pose.feet.metres(),
+                "input": c.state.input.intent
+            })
+        });
         let rendered = world
             .resource::<crate::network::Network>()
             .rendered_global()
             .map(|p| p.metres());
-        let dodge_animation=world.get_resource::<crate::dodge::animation::State>().map(|s|serde_json::json!({"available":s.available,"starts":s.starts,"resumes":s.resumes,"maximum_pose_changes":s.maximum_pose_changes,"current":s.current.map(|c|serde_json::json!({"slot":c.slot,"started_at":c.key.first_start,"elapsed":c.elapsed}))}));
         let grip = world
             .get_resource::<crate::reference_scene::grip::Metrics>()
             .map(|m| serde_json::to_value(m).unwrap());
@@ -282,7 +288,7 @@ fn os_trace(world: &mut World) {
             .map(|p| serde_json::to_value(&p.metrics).unwrap());
         let journal = crate::quest_journal::qualification(world, &state);
         let selection = world.resource::<super::Selection>();
-        let mut data = serde_json::json!({"enemy_health":state.combat.as_ref().and_then(|c|c.targets.first()).map(|t|t.current),"quest_journal":journal,"quest_marker":world.get_resource::<crate::quest_marker::Metrics>(),"main_hand_item":state.inventory.as_ref().and_then(|i|i.bag.main_hand()).map(|stack|stack.item().as_str()),"wand_slot_screen":wand_slot.map(|p|p.to_array()),"ability_reply":state.combat.as_ref().and_then(|c|c.reply).map(|r|format!("{:?}",r.outcome)),"active_cast":state.combat.as_ref().and_then(|c|c.cast.as_ref()).map(|c|serde_json::json!({"started":c.started,"completes":c.completes,"ability":c.ability.as_str()})),"enemy_global":state.targeting.as_ref().and_then(|v|v.targets.first()).map(|t|t.position.metres()),"autoattack":autoattack,"combat":combat,"attack_animation":attack_animation,"melee_labels":melee_labels,"combat_ui":world.get_resource::<crate::combat::ui::Model>(),"combat_layout":world.get_resource::<crate::combat::ui::Metrics>(),"selected_hostile":state.targeting.as_ref().and_then(|v|v.selected).map(|id|id.value()),"classic_facing":state.correction.and_then(|c|c.state.pose.facing),"classic_enabled":world.contains_resource::<crate::classic_controls::Controller>(),"pawn_heading":pawn_heading,"sword_equipped":sword,"sword_slot_screen":sword_slot.map(|v|v.to_array()),"equip_screen":equip.map(|v|v.to_array()),"dodge_animation":dodge_animation,"grip":grip,"dodge":dodge,"rendered_body":rendered,"pid":std::process::id(),"connected":state.error.is_none()&&state.welcome.is_some(),"guide_screen":guide.map(|p|p.to_array()),"contacts":contacts,"enemy_screen":enemy.map(|p|p.to_array()),"window":size,"camera_angles":angles.to_array(),"camera_mode":camera_mode,"cursor":cursor,"movement":movement,"inventory_open":inventory_open,"dialogue_open":state.dialogue.as_ref().is_some_and(|v|v.open.is_some()),"friendly_selected":selection.friendly.is_some(),"controls":selection,"adapter":adapter});
+        let mut data = serde_json::json!({"enemy_health":state.combat.as_ref().and_then(|c|c.targets.first()).map(|t|t.current),"quest_journal":journal,"quest_marker":world.get_resource::<crate::quest_marker::Metrics>(),"main_hand_item":state.inventory.as_ref().and_then(|i|i.bag.main_hand()).map(|stack|stack.item().as_str()),"wand_slot_screen":wand_slot.map(|p|p.to_array()),"ability_reply":state.combat.as_ref().and_then(|c|c.reply).map(|r|format!("{:?}",r.outcome)),"active_cast":state.combat.as_ref().and_then(|c|c.cast.as_ref()).map(|c|serde_json::json!({"started":c.started,"completes":c.completes,"ability":c.ability.as_str()})),"enemy_global":state.targeting.as_ref().and_then(|v|v.targets.first()).map(|t|t.position.metres()),"autoattack":autoattack,"combat":combat,"attack_animation":attack_animation,"melee_labels":melee_labels,"combat_ui":world.get_resource::<crate::combat::ui::Model>(),"combat_layout":world.get_resource::<crate::combat::ui::Metrics>(),"selected_hostile":state.targeting.as_ref().and_then(|v|v.selected).map(|id|id.value()),"classic_facing":state.correction.and_then(|c|c.state.pose.facing),"classic_enabled":world.contains_resource::<crate::classic_controls::Controller>(),"pawn_heading":pawn_heading,"sword_equipped":sword,"sword_slot_screen":sword_slot.map(|v|v.to_array()),"equip_screen":equip.map(|v|v.to_array()),"grip":grip,"correction":correction,"rendered_body":rendered,"pid":std::process::id(),"connected":state.error.is_none()&&state.welcome.is_some(),"guide_screen":guide.map(|p|p.to_array()),"contacts":contacts,"enemy_screen":enemy.map(|p|p.to_array()),"window":size,"camera_angles":angles.to_array(),"camera_mode":camera_mode,"cursor":cursor,"movement":movement,"inventory_open":inventory_open,"dialogue_open":state.dialogue.as_ref().is_some_and(|v|v.open.is_some()),"friendly_selected":selection.friendly.is_some(),"controls":selection,"adapter":adapter});
         data["mouse_hover"] = world
             .get_resource::<bevy::picking::hover::HoverMap>()
             .and_then(|h| h.0.get(&bevy::picking::pointer::PointerId::Mouse))

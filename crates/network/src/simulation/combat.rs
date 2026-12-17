@@ -904,12 +904,7 @@ impl Authority {
             return Err(Reason::NotReady);
         }
         if !ability.cast_while_moving()
-            && (moved
-                || actor.intent.axes != [0, 0]
-                || actor.body.vertical_speed().abs() > 0.001
-                || actor
-                    .dodge
-                    .is_some_and(|d| d.snapshot().policy.active.is_some()))
+            && (moved || actor.intent.axes != [0, 0] || actor.body.vertical_speed().abs() > 0.001)
         {
             return Err(Reason::Moving);
         }
@@ -1283,10 +1278,7 @@ impl Authority {
                 } else if !ability.cast_while_moving()
                     && (moved
                         || world.players[&id].intent.axes != [0, 0]
-                        || world.players[&id].body.vertical_speed().abs() > 0.001
-                        || world.players[&id]
-                            .dodge
-                            .is_some_and(|d| d.snapshot().policy.active.is_some()))
+                        || world.players[&id].body.vertical_speed().abs() > 0.001)
                 {
                     Some(Reason::Moving)
                 } else if world.tick >= impact_at {

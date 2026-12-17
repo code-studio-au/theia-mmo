@@ -19,8 +19,8 @@ Renet transport revision 1 and library pins remain unchanged.
 
 Only the explicit Classic profile with a complete directional set enables the
 new selection. Zero optional clips retain the qualified four/eight-clip fallback;
-a partial set fails explicitly. Semantic slots 10–23 leave the existing 0–5
-base/life/stance and deferred 6–9 dodge slots intact. No dodge work is adopted.
+a partial set fails explicitly. Directional slots 10–23 follow the base set.
+Sidekick uses the preceding indices for its sword combo, recovery and jump.
 
 The presentation classifier separates walking from running at the midpoint of
 the shared 2.5 m/s walk and 4.5 m/s backward-run rates. Thus backward running
@@ -33,7 +33,7 @@ foot-contact/stride-rate calibration.
 
 Standard Bevy masks preserve the existing partitions across all new bases:
 body/wrist/socket versus authored closed fingers, or lower gait versus upper
-sword strike. Death, jump, stance, accepted strikes and deferred dodge retain
+sword strike. Death, jump, stance and accepted strikes retain
 their priority. The sampled bounds of all 22 clips fit the existing conservative
 body bounds; ordinary frustum culling stays enabled. Pose diagnostics aggregate
 directional variants into the existing walk/run buckets.

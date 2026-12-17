@@ -244,7 +244,6 @@ async fn real_udp_loss_delay_duplicate_reorder_and_bandwidth_profiles() {
             jump: false,
             axes: [0, -1000],
             sprint: false,
-            dodge: None,
         });
         let command = Instant::now();
         a.until(|s| actor(s, id).is_some_and(|p| p.xz[1] < start[1] - 0.1))
@@ -322,7 +321,6 @@ async fn outages_expire_inputs_disconnect_and_old_packets_cannot_move_replacemen
         jump: false,
         axes: [0, -1000],
         sprint: false,
-        dodge: None,
     });
     observer
         .until(|s| actor(s, id).is_some_and(|p| p.xz[1] < -1.))
@@ -349,7 +347,6 @@ async fn outages_expire_inputs_disconnect_and_old_packets_cannot_move_replacemen
         jump: false,
         axes: [0, -1000],
         sprint: false,
-        dodge: None,
     });
     observer
         .until(|s| actor(s, id).is_some_and(|p| p.xz[1] < stopped[1] - 0.5))
@@ -460,7 +457,6 @@ async fn procedural_seams_and_readiness_withdrawal_survive_delayed_lost_reordere
         axes: [1000, 0],
         sprint: true,
         jump: false,
-        dodge: None,
     });
     sleep(Duration::from_millis(700)).await;
     assert_eq!(
@@ -619,7 +615,6 @@ async fn prediction_profile(
                             axes: [1000, 0],
                             sprint: true,
                             jump: true,
-                            dodge: None,
                         },
                         Some(&patch),
                         std::time::Instant::now(),
@@ -679,7 +674,6 @@ async fn prediction_profile(
                 },
                 sprint: true,
                 jump: (1.2..2.2).contains(&elapsed),
-                dodge: None,
             };
             if let Some(driven) = driver
                 .tick(&state, intent, Some(&patch), std::time::Instant::now())

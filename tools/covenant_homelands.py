@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from covenant_campaign import add_choice, write
+from covenant_campaign import SHARED_IDS, SOURCE, add_choice, refresh_combat_profiles, write
 from covenant_continent import ORIGIN
 from covenant_encounters import _group
 from covenant_habitats import SCENIC_TILES
@@ -151,6 +151,50 @@ def remove_provisional(data,zone,bindings):
     return previous
 
 
+def install_shared_summons(catalog, dialogue, plan):
+    """Bind the summons to the four existing finale turn-ins, with one shared journal entry."""
+    quests = {q['id']: q for q in catalog['quests']}
+    campaign = plan['campaign']
+    routes = plan['homelands']
+    finales = {race: route['main'][-1] for race, route in routes.items()}
+    if (any(campaign[ref]['id'] != qid for ref, qid in SHARED_IDS.items())
+            or finales != dict(human=SHARED_IDS['Q031'], dwarf='theia.quest.dwarven.launch.dw-m24',
+                               aelari='theia.quest.aelari.launch.ae1-18',
+                               korrath='theia.quest.korrath.launch.k3-08')):
+        raise ValueError('Unreviewed summons or homeland finale')
+    summons, briefing = (quests[SHARED_IDS[ref]] for ref in ('Q035', 'Q036'))
+    givers = {race: quests[qid]['turn_in'] for race, qid in finales.items()}
+    contacts = {c['npc']: c for c in dialogue['contacts']}
+    if (catalog['schema'] != 5 or summons['prerequisites'] != [finales['human']]
+            or briefing['prerequisites'] != [summons['id']] or summons['giver'] != givers['human']
+            or len(set(givers.values())) != 4 or not set(givers.values()) <= contacts.keys()):
+        raise ValueError('Unreviewed summons prerequisites or contacts')
+
+    # Receiving the letter is now the local acceptance itself. Keep the common
+    # quay and registration stages and their original source IDs.
+    first = summons['stages'][0]
+    goal, = first['objectives']
+    source = campaign['Q035']['source_actions']
+    if (first['id'] != summons['start_stage'] or goal['npc'] != summons['giver']
+            or source[0]['objectives'] != [goal['id']] or first['next'] != summons['stages'][1]['id']):
+        raise ValueError('Unreviewed summons delivery stage')
+    speaker = contacts[goal['npc']]
+    start, = (node for node in speaker['nodes'] if node['id'] == speaker['start'])
+    choice, = (c for c in start['choices'] if c.get('requires_objective') == goal['id']
+               and c['id'] == goal['interaction'])
+    letter, = (node for node in speaker['nodes'] if node['id'] == choice['next'])
+    start['choices'].remove(choice)
+    speaker['nodes'].remove(letter)
+    # Local delivery is presentation only. Corven's formal wording is shared.
+    summons.update(prerequisites=[], race_finales=finales, version=summons['version'] + 1,
+                   race_acknowledgements=read(SOURCE/'summons.json'),
+                   description=letter['text'], start_stage=first['next'], stages=summons['stages'][1:])
+    catalog.update(schema=6, revision=catalog['revision'] + 1)
+    campaign['Q035']['delivery'] = dict(source=source.pop(0)['source'], contacts=givers)
+    for route in routes.values():
+        route['shared'] = [summons['id'], briefing['id']]
+
+
 def install(folder,zone,ground,layer):
     import covenant_quests_dwarf as dwarf
     import covenant_quests_aelari as aelari
@@ -161,6 +205,7 @@ def install(folder,zone,ground,layer):
     from covenant_provinces import SHARED_CAST
     packs = [dwarf,aelari,korrath]
     plan = read(folder/'campaign-bindings.json')
+    refresh_combat_profiles(folder)
     files = folder/'gameplay'
     data = {key:read(files/f'{key}.json') for key in
             ('quest','dialogue','quest_areas','items','rewards')}
@@ -310,6 +355,7 @@ def install(folder,zone,ground,layer):
     shared.install(journal,contacts,plan,goals)
     guides.install(zone,ground,journal,plan,marks,speakers)
     covenant_waystations.install(zone,ground,marks,speakers)
+    install_shared_summons(data['quest'], data['dialogue'], plan)
     assert len(journal)==len({q['id'] for q in journal})==192
     assert set(previous)<={q['id'] for q in journal}
     assert len(marks)<=640 and len(data['rewards']['rewards'])<=32

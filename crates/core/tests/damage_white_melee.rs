@@ -4,7 +4,6 @@ use theia_core::{
 };
 fn all() -> Eligibility {
     Eligibility {
-        dodge: true,
         parry: true,
         block: true,
         glancing: true,
@@ -17,12 +16,11 @@ fn roll(value: u16) -> Roll {
 }
 #[test]
 fn every_roll_has_one_distinct_outcome_and_exact_declared_frequency() {
-    let weights = [500, 600, 700, 800, 900, 1000, 1100];
+    let weights = [500, 700, 800, 900, 1000, 1100];
     let table = Rates::new(weights).unwrap().distribution(all());
-    assert_eq!(table.weights(), [500, 600, 700, 800, 900, 1000, 1100, 4400]);
+    assert_eq!(table.weights(), [500, 700, 800, 900, 1000, 1100, 5000]);
     let outcomes = [
         Outcome::Miss,
-        Outcome::Dodge,
         Outcome::Parry,
         Outcome::Block,
         Outcome::Glancing,
@@ -30,7 +28,7 @@ fn every_roll_has_one_distinct_outcome_and_exact_declared_frequency() {
         Outcome::Crushing,
         Outcome::Hit,
     ];
-    let mut counts = [0u16; 8];
+    let mut counts = [0u16; 7];
     for value in 0..10_000 {
         let outcome = table.resolve(roll(value));
         counts[outcomes.iter().position(|o| *o == outcome).unwrap()] += 1;
@@ -39,24 +37,21 @@ fn every_roll_has_one_distinct_outcome_and_exact_declared_frequency() {
 }
 #[test]
 fn each_half_open_boundary_selects_the_next_nonempty_interval() {
-    let table = Rates::new([1, 1, 1, 1, 1, 1, 1])
-        .unwrap()
-        .distribution(all());
+    let table = Rates::new([1; 6]).unwrap().distribution(all());
     assert_eq!(table.resolve(roll(0)), Outcome::Miss);
-    assert_eq!(table.resolve(roll(1)), Outcome::Dodge);
-    assert_eq!(table.resolve(roll(2)), Outcome::Parry);
-    assert_eq!(table.resolve(roll(3)), Outcome::Block);
-    assert_eq!(table.resolve(roll(4)), Outcome::Glancing);
-    assert_eq!(table.resolve(roll(5)), Outcome::Critical);
-    assert_eq!(table.resolve(roll(6)), Outcome::Crushing);
-    assert_eq!(table.resolve(roll(7)), Outcome::Hit);
+    assert_eq!(table.resolve(roll(1)), Outcome::Parry);
+    assert_eq!(table.resolve(roll(2)), Outcome::Block);
+    assert_eq!(table.resolve(roll(3)), Outcome::Glancing);
+    assert_eq!(table.resolve(roll(4)), Outcome::Critical);
+    assert_eq!(table.resolve(roll(5)), Outcome::Crushing);
+    assert_eq!(table.resolve(roll(6)), Outcome::Hit);
     assert_eq!(table.resolve(roll(9999)), Outcome::Hit);
 }
 #[test]
 fn ineligible_outcomes_consume_no_domain_and_do_not_change_miss() {
-    let rates = Rates::new([500; 7]).unwrap();
+    let rates = Rates::new([500; 6]).unwrap();
     let table = rates.distribution(Eligibility::default());
-    assert_eq!(table.weights(), [500, 0, 0, 0, 0, 0, 0, 9500]);
+    assert_eq!(table.weights(), [500, 0, 0, 0, 0, 0, 9500]);
     assert_eq!(table.resolve(roll(499)), Outcome::Miss);
     assert_eq!(table.resolve(roll(500)), Outcome::Hit);
     let table = rates.distribution(Eligibility {
@@ -68,10 +63,10 @@ fn ineligible_outcomes_consume_no_domain_and_do_not_change_miss() {
 }
 #[test]
 fn earlier_buckets_push_later_crit_crush_and_hit_off_the_table() {
-    let rates = Rates::new([500, 500, 500, 500, 4000, 6000, 1500]).unwrap();
+    let rates = Rates::new([500, 500, 500, 4000, 6000, 1500]).unwrap();
     assert_eq!(
         rates.distribution(all()).weights(),
-        [500, 500, 500, 500, 4000, 4000, 0, 0]
+        [500, 500, 500, 4000, 4500, 0, 0]
     );
     let behind_mask = Eligibility {
         parry: false,
@@ -80,30 +75,30 @@ fn earlier_buckets_push_later_crit_crush_and_hit_off_the_table() {
     };
     assert_eq!(
         rates.distribution(behind_mask).weights(),
-        [500, 500, 0, 0, 4000, 5000, 0, 0]
+        [500, 0, 0, 4000, 5500, 0, 0]
     );
-    assert_eq!(rates.nominal(), [500, 500, 500, 500, 4000, 6000, 1500]);
+    assert_eq!(rates.nominal(), [500, 500, 500, 4000, 6000, 1500]);
 }
 #[test]
 fn independently_maximal_rates_cannot_wrap_or_create_extra_probability() {
-    let table = Rates::new([10_000; 7]).unwrap().distribution(all());
-    assert_eq!(table.weights(), [10_000, 0, 0, 0, 0, 0, 0, 0]);
+    let table = Rates::new([10_000; 6]).unwrap().distribution(all());
+    assert_eq!(table.weights(), [10_000, 0, 0, 0, 0, 0, 0]);
     assert_eq!(table.resolve(roll(9999)), Outcome::Miss);
-    let rates = Rates::new([0, 10_000, 10_000, 10_000, 10_000, 10_000, 10_000]).unwrap();
+    let rates = Rates::new([0, 10_000, 10_000, 10_000, 10_000, 10_000]).unwrap();
     assert_eq!(
         rates.distribution(all()).weights(),
-        [0, 10_000, 0, 0, 0, 0, 0, 0]
+        [0, 10_000, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         rates.distribution(Eligibility::default()).weights(),
-        [0, 0, 0, 0, 0, 0, 0, 10_000]
+        [0, 0, 0, 0, 0, 0, 10_000]
     );
 }
 #[test]
 fn malformed_individual_rates_and_rolls_fail_before_resolution() {
-    for index in 0..7 {
+    for index in 0..6 {
         for bad in [10_001, u16::MAX] {
-            let mut weights = [0; 7];
+            let mut weights = [0; 6];
             weights[index] = bad;
             assert!(Rates::new(weights).is_none());
         }

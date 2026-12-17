@@ -98,8 +98,6 @@ struct Catalog {
     optional_slots: [Option<usize>; 2],
     attack_slot: Option<usize>,
     combo_slot: Option<usize>,
-    dodge_slots: [Option<usize>; 4],
-    dodge_durations: [f32; 4],
     locomotion_slots: [Option<usize>; locomotion::COUNT],
     grip: Option<grip::Graph>,
 }
@@ -109,8 +107,6 @@ impl Catalog {
             pose
         } else if pose < 6 {
             self.optional_slots[pose - 4].expect("Selected optional clip must be available")
-        } else if pose < locomotion::FIRST {
-            self.dodge_slots[pose - 6].expect("Selected dodge clip must be available")
         } else {
             self.locomotion_slots[pose - locomotion::FIRST]
                 .expect("Selected direction must be available")
@@ -167,7 +163,6 @@ pub struct Visual {
     grip_active: bool,
     layer_frames: u8,
     attack_sequence: Option<u64>,
-    dodge_key: Option<crate::dodge::animation::Key>,
     instantiation_started: Instant,
 }
 impl Visual {
@@ -181,7 +176,6 @@ impl Visual {
             self.grip_active = false;
             self.layer_frames = 0;
             self.attack_sequence = None;
-            self.dodge_key = None;
             self.samples = std::array::from_fn(|_| Vec::new());
         }
         self.life_key = Some(key);
@@ -242,7 +236,6 @@ pub fn load(mut commands: Commands, server: Res<AssetServer>, config: Res<Config
     commands.init_resource::<locomotion::Metrics>();
     commands.insert_resource(grip::Metrics {
         capture: std::env::var_os("THEIA_EQUIPMENT_QUALIFY").is_some()
-            || std::env::var_os("THEIA_DODGE_ANIMATION_QUALIFY").is_some()
             || std::env::var_os("THEIA_DIRECTIONAL_LOCOMOTION_QUALIFY").is_some(),
         ..default()
     });
@@ -292,8 +285,6 @@ fn catalog(world: &mut World) -> Result<Option<Catalog>, String> {
     let mut player_optional = [None; 2];
     let mut attack_slot = None;
     let mut combo_slot = None;
-    let mut dodge_slots = [None; 4];
-    let mut dodge_durations = [0.; 4];
     for (i, handle) in loading.models.iter().enumerate() {
         let gltf = world
             .resource::<Assets<Gltf>>()
@@ -332,32 +323,6 @@ fn catalog(world: &mut World) -> Result<Option<Catalog>, String> {
                 {
                     combo_slot = Some(names.len());
                     names.push("SwordCombo");
-                }
-                let dodge_count = crate::dodge::animation::NAMES
-                    .iter()
-                    .filter(|name| gltf.named_animations.contains_key(**name))
-                    .count();
-                if !matches!(dodge_count, 0 | 4) {
-                    return Err("Directional dodge art requires all four inspected clips".into());
-                }
-                if dodge_count == 4 {
-                    for (slot, name) in crate::dodge::animation::NAMES.into_iter().enumerate() {
-                        dodge_slots[slot] = Some(names.len());
-                        names.push(name);
-                        let handle = &gltf.named_animations[name];
-                        let duration = world
-                            .resource::<Assets<AnimationClip>>()
-                            .get(handle)
-                            .ok_or("Missing dodge animation asset")?
-                            .duration();
-                        if !duration.is_finite() || (duration - 17. / 30.).abs() > 0.01 {
-                            return Err(
-                                "Dodge animation duration differs from inspected short clips"
-                                    .into(),
-                            );
-                        }
-                        dodge_durations[slot] = duration;
-                    }
                 }
                 locomotion_slots = locomotion::append_slots(&mut names, |name| {
                     gltf.named_animations.contains_key(name)
@@ -399,8 +364,6 @@ fn catalog(world: &mut World) -> Result<Option<Catalog>, String> {
         optional_slots: player_optional,
         attack_slot,
         combo_slot,
-        dodge_slots,
-        dodge_durations,
         locomotion_slots,
         grip: None,
     }))
@@ -462,11 +425,6 @@ pub fn tick(world: &mut World) {
                 world
                     .resource_mut::<LifeAnimationMetrics>()
                     .sword_stance_available = assets.optional_slots[1].is_some();
-                if let Some(mut animation) =
-                    world.get_resource_mut::<crate::dodge::animation::State>()
-                {
-                    animation.available = assets.dodge_slots.iter().all(Option::is_some);
-                }
                 world.insert_resource(assets);
             }
             Ok(None) => return,
@@ -526,7 +484,6 @@ pub fn tick(world: &mut World) {
                 grip_active: false,
                 layer_frames: 0,
                 attack_sequence: None,
-                dodge_key: None,
                 instantiation_started: Instant::now(),
             },
         ));
@@ -560,11 +517,8 @@ pub fn tick(world: &mut World) {
                     || world
                         .resource::<LifeAnimationMetrics>()
                         .sword_stance_available
-                    || world.resource::<Catalog>().dodge_slots[0].is_some()
                     || world.resource::<Catalog>().locomotion_slots[0].is_some())
             {
-                // Retained body bounds also cover the four inspected short
-                // dodges, with preview/interpolation margin and normal culling.
                 for e in descendants(world, root) {
                     if world.get::<Mesh3d>(e).is_some() {
                         world.entity_mut(e).insert(Aabb::from_min_max(
@@ -761,26 +715,13 @@ pub fn tick(world: &mut World) {
         if directional && !dead && locomotion::moving(clip) {
             clip = ground_clip;
         }
-        // Existing critical sword cues keep priority over this local cosmetic pose.
-        let dodge = (local && !dead && attack.is_none())
-            .then(|| {
-                world
-                    .get_resource::<crate::dodge::animation::State>()
-                    .and_then(|s| s.current)
-            })
-            .flatten();
-        if let Some(cue) = dodge {
-            clip = 6 + cue.slot;
-        }
         if clip == 5 && attack.is_none() {
             let mut metrics = world.resource_mut::<LifeAnimationMetrics>();
             metrics.sword_stance_local_frames += u64::from(local);
             metrics.sword_stance_remote_frames += u64::from(!local);
         }
-        let grip_active = sword_stance
-            && !dead
-            && (locomotion::base_name(clip).is_some() || dodge.is_some())
-            && attack.is_none();
+        let grip_active =
+            sword_stance && !dead && locomotion::base_name(clip).is_some() && attack.is_none();
         if let Some(mut metrics) = world.get_resource_mut::<attack::Metrics>()
             && attack.is_some()
         {
@@ -799,7 +740,6 @@ pub fn tick(world: &mut World) {
         if visual.clip != Some(clip)
             || visual.grip_active != grip_active
             || visual.attack_sequence != attack.map(|a| a.0)
-            || visual.dodge_key != dodge.map(|c| c.key)
         {
             let leaving_stance = visual.sword_stance_active();
             let catalog = world.resource::<Catalog>();
@@ -828,10 +768,6 @@ pub fn tick(world: &mut World) {
                 (node, elapsed, combo || graph.full_body_strike)
             });
             let new_attack = attack.is_some() && visual.attack_sequence != attack.map(|a| a.0);
-            let dodge_playback = dodge.map(|cue| {
-                let speed = catalog.dodge_durations[cue.slot] / cue.duration;
-                (speed, cue.elapsed * speed)
-            });
             let players = visual.players.clone();
             let owner = visual.owner;
             let old_attack = visual.attack_sequence;
@@ -889,14 +825,11 @@ pub fn tick(world: &mut World) {
                     // Track the gait phase while the full-body clip owns the pose.
                     active.set_weight(0.);
                 }
-                if clip != 4 && dodge.is_none() {
+                if clip != 4 {
                     active.repeat();
                 }
                 if let Some(time) = phase {
                     active.seek_to(time);
-                }
-                if let Some((speed, elapsed)) = dodge_playback {
-                    active.set_speed(speed).seek_to(elapsed);
                 }
                 if let Some((index, elapsed, _)) = strike {
                     player.play(index).seek_to(elapsed);
@@ -931,7 +864,6 @@ pub fn tick(world: &mut World) {
             visual.clip = Some(clip);
             visual.grip_active = grip_active;
             visual.attack_sequence = attack.map(|a| a.0);
-            visual.dodge_key = dodge.map(|c| c.key);
             visual.layer_frames = 0;
         }
         if kind == 0
@@ -1086,13 +1018,6 @@ fn sample_poses(world: &mut World) {
                 metrics.maximum_sword_pose_changes =
                     metrics.maximum_sword_pose_changes.max(changes);
             }
-            if (6..10).contains(&gait)
-                && let Some(mut animation) =
-                    world.get_resource_mut::<crate::dodge::animation::State>()
-            {
-                animation.maximum_pose_changes[gait - 6] =
-                    animation.maximum_pose_changes[gait - 6].max(changes);
-            }
             if let Some(index) = locomotion::gait_index(gait)
                 && let Some(mut gray) = world.get_resource_mut::<crate::graybox::Graybox>()
             {
@@ -1133,8 +1058,6 @@ mod tests {
             optional_slots: [None; 2],
             attack_slot: None,
             combo_slot: None,
-            dodge_slots: [None; 4],
-            dodge_durations: [0.; 4],
             locomotion_slots: [None; locomotion::COUNT],
             grip: None,
         });
@@ -1217,7 +1140,6 @@ mod tests {
                     grip_active: false,
                     layer_frames: 0,
                     attack_sequence: None,
-                    dodge_key: None,
                     instantiation_started: Instant::now(),
                 },
             ))
@@ -1367,7 +1289,6 @@ mod tests {
             grip_active: false,
             layer_frames: 0,
             attack_sequence: None,
-            dodge_key: None,
             instantiation_started: Instant::now(),
         };
         let key = LifeKey {
@@ -1434,7 +1355,6 @@ mod tests {
                     grip_active: false,
                     layer_frames: 0,
                     attack_sequence: None,
-                    dodge_key: None,
                     instantiation_started: Instant::now(),
                 },
             ))

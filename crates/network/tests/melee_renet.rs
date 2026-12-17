@@ -235,7 +235,6 @@ async fn scenario(rate: TickRate, blocked_presentation: bool, explicit_rules: bo
                 public_attacks: None,
                 journal: None,
                 classic_source: Some(source),
-                dodge: None,
                 player_life: None,
                 lifecycle: None,
                 dialogue: None,

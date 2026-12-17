@@ -35,7 +35,7 @@ def fantasy_ui_options(directory, classic, combat_catalog, ui_scale=None, ui_pre
     return ['--fantasy-ui', str(directory), *(['--ui-scale', str(ui_scale)] if ui_scale is not None else []), *(['--ui-preferences', str(Path(ui_preferences).resolve())] if ui_preferences is not None else [])]
 
 
-def play(world, players, clients, binaries, tick_hz=30, transport="renet", chunk_world=None, camera_collision=None, graybox=False, dev_speed=1, dev_spawn=None, dev_tour=False, prediction=False, saved_terrain=None, targeting=False, combat_catalog=None, feedback=None, persistence=False, account_login=False, character_stats=None, item_catalog=None, status_catalog=None, creature_profile=None, navigation=None, reward_catalog=None, progression_catalog=None, window_size=None, fullscreen=False, quest_catalog=None, dialogue_catalog=None, guide_position=None, vendor_catalog=None, quest_lifecycle=False, quest_turn_in_xp=None, creature_retaliation=None, player_respawn=None, creature_asset=None, dodge_profile=None, classic=False, controls_file=None, melee_weapons=None, physical_definitions=None, physical_stats=None, white_melee=None, ability_starting=None, ability_damage=None, combat_membership=None, creature_credit=None, creature_reset=None, quest_journal=False, creature_threat=None, public_creature_attacks=False, public_avatar_life=False, quest_areas=None, creature_loot=False, quest_items=False, quest_loot=False, document_catalog=None, quest_item_rewards=None, fantasy_ui=None, ui_scale=None, ui_preferences=None, authored_world=None, population_config=None, test_route=None, character_id=None, stop_requested=None, session_directory=None, character_picker=False, parties=False, test_window=None, game_frontend=False, chat_area=None):
+def play(world, players, clients, binaries, tick_hz=30, transport="renet", chunk_world=None, camera_collision=None, graybox=False, dev_speed=1, dev_spawn=None, dev_tour=False, prediction=False, saved_terrain=None, targeting=False, combat_catalog=None, feedback=None, persistence=False, account_login=False, character_stats=None, item_catalog=None, status_catalog=None, creature_profile=None, navigation=None, reward_catalog=None, progression_catalog=None, window_size=None, fullscreen=False, quest_catalog=None, dialogue_catalog=None, guide_position=None, vendor_catalog=None, quest_lifecycle=False, quest_turn_in_xp=None, creature_retaliation=None, player_respawn=None, creature_asset=None, classic=False, controls_file=None, melee_weapons=None, physical_definitions=None, physical_stats=None, white_melee=None, ability_starting=None, ability_damage=None, combat_membership=None, creature_credit=None, creature_reset=None, quest_journal=False, creature_threat=None, public_creature_attacks=False, public_avatar_life=False, quest_areas=None, creature_loot=False, quest_items=False, quest_loot=False, document_catalog=None, quest_item_rewards=None, fantasy_ui=None, ui_scale=None, ui_preferences=None, authored_world=None, population_config=None, test_route=None, character_id=None, stop_requested=None, session_directory=None, character_picker=False, parties=False, test_window=None, game_frontend=False, chat_area=None):
     if game_frontend and (not account_login or not classic or clients != 1 or character_id is not None or character_picker or session_directory is None):
         raise ValueError("Game front end requires one Classic account client, a new private session directory and no other character picker")
     if test_window is not None:
@@ -96,7 +96,7 @@ def play(world, players, clients, binaries, tick_hz=30, transport="renet", chunk
     match = re.fullmatch(r'(\d+)x(\d+)', window_size)
     if not match or not (640 <= int(match[1]) <= 7680 and 480 <= int(match[2]) <= 4320):
         raise ValueError('Expected --window-size WIDTHxHEIGHT within 640x480 to 7680x4320')
-    if classic and (not prediction or not graybox or transport != 'renet' or dev_tour or dev_speed != 1 or dodge_profile):
+    if classic and (not prediction or not graybox or transport != 'renet' or dev_tour or dev_speed != 1):
         raise ValueError('Classic controls require exclusive normal-speed predicted secure Renet movement')
     if melee_weapons and (not classic or not combat_catalog or not item_catalog or not account_login):
         raise ValueError('Melee weapons require classic controls, combat and account-backed equipment')
@@ -124,8 +124,6 @@ def play(world, players, clients, binaries, tick_hz=30, transport="renet", chunk
         raise ValueError("Creature credit requires explicit combat membership")
     if controls_file and not classic:
         raise ValueError('Controls file requires classic controls')
-    if dodge_profile and (not prediction or not graybox or transport != 'renet' or dev_tour or dev_speed != 1):
-        raise ValueError('Dodge requires normal-speed predicted terrain and secure Renet without a tour')
     if bool(creature_retaliation) != bool(player_respawn):
         raise ValueError('Retaliation and player respawn profiles must be selected together')
     if creature_retaliation and (not prediction or (not creature_profile and population_config is None) or not character_stats or not combat_catalog):
@@ -272,9 +270,6 @@ def play(world, players, clients, binaries, tick_hz=30, transport="renet", chunk
     if melee_weapons is not None:
         required.append(melee_weapons)
         scene.extend(['--melee-weapons', str(melee_weapons)])
-    if dodge_profile is not None:
-        required.append(dodge_profile)
-        scene.extend(['--dodge-profile', str(dodge_profile)])
     if item_catalog is not None:
         required.append(item_catalog)
         scene.extend(['--item-catalog', str(item_catalog)])
@@ -514,7 +509,7 @@ def main(argv=None):
     parser.add_argument('--transport', choices=['quinn', 'renet'], default='renet')
     parser.add_argument('--camera-collision', choices=['world', 'visual'],
                         help='Override authored world camera clearance or legacy visual-mesh refinement')
-    parser.add_argument('--classic',action='store_true',help='Strict classic movement/facing profile; excludes dodge/action camera')
+    parser.add_argument('--classic',action='store_true',help='Strict classic movement/facing profile; excludes action camera')
     parser.add_argument('--controls-file',type=Path,help='Classic movement key bindings JSON')
     parser.add_argument('--white-melee', type=Path, help='Explicit ordinary-melee outcomes; requires physical damage and pursuit')
     parser.add_argument('--ability-starting', type=Path, help='Explicit paired ability starting recipes')
@@ -528,7 +523,6 @@ def main(argv=None):
     parser.add_argument('--physical-definitions', type=Path, help='Explicit physical damage definitions; requires physical stats and classic melee')
     parser.add_argument('--physical-stats', type=Path, help='Explicit physical damage stat templates')
     parser.add_argument('--melee-weapons', type=Path, help='Explicit weapon-timed melee profile; requires classic account-backed combat')
-    parser.add_argument('--dodge-profile', type=Path, help='Opt-in checked dodge movement; V key')
     args = parser.parse_args(argv)
     stopped = threading.Event()
     if args.stop_on_stdin_eof:
@@ -553,7 +547,7 @@ def main(argv=None):
                     parser.error('Authored gameplay bundles use their bound contact; omit --guide-position or use authored')
             if any([args.world, args.chunk_world, args.graybox_world, args.prediction is False, args.transport != 'renet', args.persistence, args.dev_tour, args.dev_speed != 1, args.clients != 1]):
                 parser.error('--gameplay-manifest requires one normal predicted saved/authored-terrain Renet client')
-            if any([args.quest_catalog, args.progression_catalog, args.reward_catalog, args.items, args.abilities, args.character_stats, args.statuses, args.creature_profile, args.dialogue_catalog, args.vendor_catalog, args.quest_turn_in_xp, args.creature_retaliation, args.player_respawn, args.dodge_profile, args.melee_weapons, args.physical_definitions, args.physical_stats, args.white_melee, args.ability_starting, args.ability_damage, args.combat_membership, args.creature_credit, args.creature_reset, args.creature_threat, args.quest_areas, args.document_catalog, args.quest_item_rewards]):
+            if any([args.quest_catalog, args.progression_catalog, args.reward_catalog, args.items, args.abilities, args.character_stats, args.statuses, args.creature_profile, args.dialogue_catalog, args.vendor_catalog, args.quest_turn_in_xp, args.creature_retaliation, args.player_respawn, args.melee_weapons, args.physical_definitions, args.physical_stats, args.white_melee, args.ability_starting, args.ability_damage, args.combat_membership, args.creature_credit, args.creature_reset, args.creature_threat, args.quest_areas, args.document_catalog, args.quest_item_rewards]):
                 parser.error('--gameplay-manifest cannot be mixed with individual gameplay profile overrides')
             from gameplay_bundle import snapshot
             validator = args.gameplay_validator or args.binaries / ('validate_gameplay.exe' if os.name == 'nt' else 'validate_gameplay')
@@ -584,7 +578,6 @@ def main(argv=None):
             args.dialogue_catalog, args.vendor_catalog = paths['dialogue'], paths['vendor']
             args.creature_retaliation, args.player_respawn = paths.get('creature_retaliation'), paths.get('player_respawn')
             args.quest_turn_in_xp = paths.get('quest_turn_in_xp')
-            args.dodge_profile = paths.get('dodge')
             args.melee_weapons = paths.get('melee_weapons')
             args.physical_definitions = paths.get('physical_definitions')
             args.physical_stats = paths.get('physical_stats')
@@ -655,7 +648,7 @@ def main(argv=None):
         from player_assets import default_player_assets
         players = args.players or (default_player_assets() if graybox else Path('build/reference-scene'))
         play(args.world.resolve() if args.world else None, players.resolve(), args.clients, args.binaries.resolve(), args.tick_hz, args.transport,
-             args.chunk_world.resolve() if args.chunk_world else None, args.camera_collision, graybox, args.dev_speed, args.dev_spawn, args.dev_tour, prediction, saved_terrain, args.targeting, combat_catalog, feedback, args.persistence, args.account_login, character_stats, item_catalog, status_catalog, creature_profile, navigation, reward_catalog, progression_catalog, args.window_size, args.fullscreen, quest_catalog, dialogue_catalog, guide_position, vendor_catalog, args.quest_lifecycle, args.quest_turn_in_xp.resolve() if args.quest_turn_in_xp else None, args.creature_retaliation.resolve() if args.creature_retaliation else None, args.player_respawn.resolve() if args.player_respawn else None, args.creature_asset.resolve() if args.creature_asset else None, args.dodge_profile.resolve() if args.dodge_profile else None, args.classic, args.controls_file, args.melee_weapons.resolve() if args.melee_weapons else None, args.physical_definitions.resolve() if args.physical_definitions else None, args.physical_stats.resolve() if args.physical_stats else None, args.white_melee.resolve() if args.white_melee else None, args.ability_starting.resolve() if args.ability_starting else None, args.ability_damage.resolve() if args.ability_damage else None, args.combat_membership.resolve() if args.combat_membership else None, args.creature_credit.resolve() if args.creature_credit else None, args.creature_reset.resolve() if args.creature_reset else None, args.quest_journal, args.creature_threat.resolve() if args.creature_threat else None, args.public_creature_attacks, args.public_avatar_life, args.quest_areas.resolve() if args.quest_areas else None, args.creature_loot, args.quest_items, args.quest_loot, args.document_catalog.resolve() if args.document_catalog else None, args.quest_item_rewards.resolve() if args.quest_item_rewards else None, args.fantasy_ui, args.ui_scale, args.ui_preferences, args.authored_world.resolve() if args.authored_world else None, args.population_config.resolve() if args.population_config else None, args.test_route.resolve() if args.test_route else None, args.character_id, stopped.is_set if args.stop_on_stdin_eof else None, args.session_directory, args.character_picker, args.parties, args.test_window, args.game_front_end, args.chat_area)
+             args.chunk_world.resolve() if args.chunk_world else None, args.camera_collision, graybox, args.dev_speed, args.dev_spawn, args.dev_tour, prediction, saved_terrain, args.targeting, combat_catalog, feedback, args.persistence, args.account_login, character_stats, item_catalog, status_catalog, creature_profile, navigation, reward_catalog, progression_catalog, args.window_size, args.fullscreen, quest_catalog, dialogue_catalog, guide_position, vendor_catalog, args.quest_lifecycle, args.quest_turn_in_xp.resolve() if args.quest_turn_in_xp else None, args.creature_retaliation.resolve() if args.creature_retaliation else None, args.player_respawn.resolve() if args.player_respawn else None, args.creature_asset.resolve() if args.creature_asset else None, args.classic, args.controls_file, args.melee_weapons.resolve() if args.melee_weapons else None, args.physical_definitions.resolve() if args.physical_definitions else None, args.physical_stats.resolve() if args.physical_stats else None, args.white_melee.resolve() if args.white_melee else None, args.ability_starting.resolve() if args.ability_starting else None, args.ability_damage.resolve() if args.ability_damage else None, args.combat_membership.resolve() if args.combat_membership else None, args.creature_credit.resolve() if args.creature_credit else None, args.creature_reset.resolve() if args.creature_reset else None, args.quest_journal, args.creature_threat.resolve() if args.creature_threat else None, args.public_creature_attacks, args.public_avatar_life, args.quest_areas.resolve() if args.quest_areas else None, args.creature_loot, args.quest_items, args.quest_loot, args.document_catalog.resolve() if args.document_catalog else None, args.quest_item_rewards.resolve() if args.quest_item_rewards else None, args.fantasy_ui, args.ui_scale, args.ui_preferences, args.authored_world.resolve() if args.authored_world else None, args.population_config.resolve() if args.population_config else None, args.test_route.resolve() if args.test_route else None, args.character_id, stopped.is_set if args.stop_on_stdin_eof else None, args.session_directory, args.character_picker, args.parties, args.test_window, args.game_front_end, args.chat_area)
 
 
 if __name__ == '__main__':

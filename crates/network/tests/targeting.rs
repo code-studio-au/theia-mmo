@@ -61,7 +61,6 @@ fn real_authority_traverses_a_selected_target_without_actor_collision_at_every_r
                         axes: [1000, 0],
                         sprint: true,
                         jump: false,
-                        dodge: None,
                     }
                 }
             ));

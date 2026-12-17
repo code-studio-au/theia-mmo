@@ -111,7 +111,7 @@ def flow(desktop, windows, states, folder):
         selected = wait(lambda: selected_member(index), 8)
         after = states[index]()
         assert after['camera_angles'] == before['camera_angles'] and after['classic_facing'] == before['classic_facing']
-        assert math.dist(after['dodge']['authority_feet'], before['dodge']['authority_feet']) < .01
+        assert math.dist(after['correction']['authority_feet'], before['correction']['authority_feet']) < .01
         for key in ['enemy_clicks','friendly_clicks','basic_requests','interaction_requests']:
             assert after['controls'][key] == before['controls'][key], key
         selection_proofs.append(dict(player=index+1, selected=selected))
@@ -167,9 +167,9 @@ def flow(desktop, windows, states, folder):
         assert view(i)['party'] is None and view(i)['incoming'] is None
         focus(i); desktop.key('o')
         wait(lambda: states[i]()['party']['open'], 5)
-        start = states[i]()['dodge']['authority_feet']
+        start = states[i]()['correction']['authority_feet']
         desktop.hold_key('w', .35)
-        distance = wait(lambda: value if (value := math.dist(start, states[i]()['dodge']['authority_feet'])) > .4 else None, 5)
+        distance = wait(lambda: value if (value := math.dist(start, states[i]()['correction']['authority_feet'])) > .4 else None, 5)
         movement.append(distance)
     # Incoming invitations must be actionable without opening party management.
     focus(1); desktop.key('o')
@@ -255,7 +255,7 @@ def flow(desktop, windows, states, folder):
             wait(lambda: states[0]()['party']['marks']['target_rendered'])
         after = states[0]()
         assert after['camera_angles'] == before['camera_angles'] and after['classic_facing'] == before['classic_facing']
-        assert math.dist(after['dodge']['authority_feet'], before['dodge']['authority_feet']) < .03
+        assert math.dist(after['correction']['authority_feet'], before['correction']['authority_feet']) < .03
         for key in ['enemy_clicks','friendly_clicks','basic_requests','interaction_requests']:
             assert after['controls'][key] == before['controls'][key], key
         assert after['ability_reply'] == before['ability_reply'] and after['active_cast'] == before['active_cast']

@@ -176,9 +176,8 @@ changes facing. Account for latency without bypassing authoritative validation.
 ## 10. Deferred GW2-inspired features
 
 The initial scope excludes automatic facing assistance, action camera/permanent
-mouse-look, crosshair targeting, active dodge (including the existing movement-only
-experiment and any future invulnerability version), repeating weapon skills as
-basic attacks, directional action combat, camera-aim target switching and
+mouse-look, crosshair targeting, repeating weapon skills as basic attacks,
+directional action combat, camera-aim target switching and
 skill-specific automatic tracking.
 
 Deferral does not promise eventual inclusion. Each feature needs evidence of

@@ -53,7 +53,6 @@ fn drive(world: &mut World, id: u64, sequence: u64, axes: [i16; 2], jump: bool) 
                 axes,
                 sprint: true,
                 jump,
-                dodge: None,
             }
         }
     ));
@@ -117,7 +116,6 @@ fn readiness_freezes_unloaded_travel_and_rejects_stale_or_foreign_reports() {
                     axes: [1000, 0],
                     sprint: true,
                     jump: false,
-                    dodge: None,
                 }
             }
         ));
@@ -282,7 +280,6 @@ fn readiness_withdrawal_holds_horizontal_motion_but_keeps_airborne_gravity_and_l
                     axes: [1000, 0],
                     sprint: true,
                     jump: false,
-                    dodge: None,
                 }
             }
         ));
