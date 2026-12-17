@@ -44,6 +44,33 @@ class HumanAlphaLoreSourceTests(unittest.TestCase):
                     self.assertIsNone(COACH.search(line), f"{zone}: obsolete coach travel: {line}")
         self.assertEqual(all_ids, {f"Q{i:03}" for i in range(1, 37)})
 
+
+    def test_authored_contact_and_resident_text_no_early_revelations(self):
+        # Committed source inventories, not the final compiled/exported dialogue.
+        paths = [
+            SOURCE / "contacts.json",
+            SOURCE.parent / "contacts.json",
+            SOURCE.parent / "residents-waysides.json",
+        ]
+        for path in paths:
+            with self.subTest(path=path.name):
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                for line in strings(doc):
+                    self.assertIsNone(SPOILERS.search(line), f"{path.name}: {line}")
+                    self.assertIsNone(COACH.search(line), f"{path.name}: {line}")
+
+    def test_human_alpha_quest_script_structure(self):
+        for zone in ZONES:
+            quests = json.loads((SOURCE / (zone + ".json")).read_text(encoding="utf-8"))
+            for quest_id, entry in quests.items():
+                with self.subTest(zone=zone, quest=quest_id):
+                    self.assertIsInstance(entry, list)
+                    self.assertGreaterEqual(len(entry), 4)
+                    self.assertIsInstance(entry[0], str)  # giver alias
+                    self.assertIsInstance(entry[1], str)  # turn-in alias
+                    self.assertIsInstance(entry[2], str)  # offer text
+                    self.assertTrue(entry[2].strip())
+
     def test_tidehold_government_terms_and_non_human_gate_not_claimed(self):
         quests = json.loads((SOURCE / "tidehold.json").read_text(encoding="utf-8"))
         self.assertEqual(set(quests), {"Q035", "Q036"})
