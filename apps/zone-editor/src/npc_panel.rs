@@ -30,6 +30,7 @@ struct Panel(Option<(Selection, u64, bool, Option<npc_model::Gait>)>);
 #[derive(Component, Clone, Copy, Debug)]
 enum Control {
     Preset(Option<usize>),
+    Stature,
     Expand,
     Part(usize, i8),
     Assist,
@@ -152,6 +153,24 @@ fn refresh(
                 .find(|l| l.appearance == appearance)
                 .map_or("Custom", |l| l.name.as_str());
             panel.spawn(theme::label(look_name, 11., theme::BODY));
+            let stature = match settings.stature {
+                None => "Standard stature",
+                Some(npc::Stature::Dwarven) => "Dwarven stature",
+                Some(npc::Stature::Aelari) => "Aelari stature",
+                Some(npc::Stature::Korrath) => "Korrath stature",
+            };
+            control(panel, key, Control::Stature, stature);
+            if let Some(player) = appearance.sidekick() {
+                let race = &theia_core::appearance::sidekick::races()[player.race()].id;
+                panel.spawn(theme::label(
+                    &format!("Sidekick {race} · view in playtest"),
+                    11.,
+                    theme::BODY,
+                ));
+                // Keep the authored player wardrobe intact. Legacy part
+                // controls would silently replace it with a default look.
+                return;
+            }
             control(
                 panel,
                 key,
@@ -286,6 +305,14 @@ fn activate(
             return;
         }
         Control::Preset(index) => settings.appearance = index.map(|i| npc::looks()[i].appearance),
+        Control::Stature => {
+            settings.stature = match settings.stature {
+                None => Some(npc::Stature::Dwarven),
+                Some(npc::Stature::Dwarven) => Some(npc::Stature::Aelari),
+                Some(npc::Stature::Aelari) => Some(npc::Stature::Korrath),
+                Some(npc::Stature::Korrath) => None,
+            };
+        }
         Control::Part(field, step) => {
             let current = npc::appearance(marker.definition.as_deref(), marker.npc);
             let values = current.values();
@@ -324,27 +351,34 @@ pub(super) fn preview(world: &mut World) {
         return;
     }
     let session = world.resource::<Session>();
-    let selected = selected(session).map(|(key, marker)| {
-        let pose = group_selection::preview(
-            session,
-            marker.id,
-            &group_selection::pose(marker.position, marker.yaw_degrees, marker.radius_metres),
-        );
-        let position = Vec3::from_array(session.editor.zone().local(pose.position).unwrap());
-        let transform = Transform::from_translation(position).with_rotation(Quat::from_rotation_y(
-            pose.yaw_degrees.to_radians() as f32 + std::f32::consts::PI,
-        ));
-        let armed = marker.definition.as_deref() == Some("theia.dev.ranger")
-            || npc::settings(marker.definition.as_deref(), marker.npc)
-                .assist
-                .is_some();
-        (
-            key,
-            transform,
-            npc::appearance(marker.definition.as_deref(), marker.npc),
-            armed,
-        )
-    });
+    let selected = selected(session)
+        .filter(|(_, marker)| {
+            npc::appearance(marker.definition.as_deref(), marker.npc)
+                .sidekick()
+                .is_none()
+        })
+        .map(|(key, marker)| {
+            let pose = group_selection::preview(
+                session,
+                marker.id,
+                &group_selection::pose(marker.position, marker.yaw_degrees, marker.radius_metres),
+            );
+            let position = Vec3::from_array(session.editor.zone().local(pose.position).unwrap());
+            let settings = npc::settings(marker.definition.as_deref(), marker.npc);
+            let transform = Transform::from_translation(position)
+                .with_scale(Vec3::from_array(settings.visual_scale()))
+                .with_rotation(Quat::from_rotation_y(
+                    pose.yaw_degrees.to_radians() as f32 + std::f32::consts::PI,
+                ));
+            let armed = marker.definition.as_deref() == Some("theia.dev.ranger")
+                || settings.assist.is_some();
+            (
+                key,
+                transform,
+                npc::appearance(marker.definition.as_deref(), marker.npc),
+                armed,
+            )
+        });
     let existing = world
         .query::<(Entity, &Preview)>()
         .iter(world)

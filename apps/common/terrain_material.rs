@@ -45,7 +45,11 @@ pub fn install(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Material>::default());
 }
 
-pub fn coordinates(mesh: &mut Mesh, local_xz: [f32; 2], local_y: f32) {
+pub fn continental([lo, hi]: [[f64; 2]; 2]) -> bool {
+    (hi[0] - lo[0]).max(hi[1] - lo[1]) > 8192.
+}
+
+pub fn coordinates(mesh: &mut Mesh, local_xz: [f32; 2], local_y: f32, continent: bool) {
     let Some(VertexAttributeValues::Float32x3(vertices)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
     else {
         return;
@@ -54,7 +58,10 @@ pub fn coordinates(mesh: &mut Mesh, local_xz: [f32; 2], local_y: f32) {
         .iter()
         .map(|p| [(p[0] - local_xz[0]) / 128., (p[2] - local_xz[1]) / 128.])
         .collect();
-    let uv1: Vec<_> = vertices.iter().map(|p| [p[1] - local_y, 0.]).collect();
+    let uv1: Vec<_> = vertices
+        .iter()
+        .map(|p| [p[1] - local_y, f32::from(continent)])
+        .collect();
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv0);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, uv1);
 }

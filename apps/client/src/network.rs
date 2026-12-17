@@ -2195,7 +2195,7 @@ mod smoothing_tests {
     }
     #[test]
     fn teleport_snapshot_before_correction_does_not_project_old_interpolation_into_new_frame() {
-        let old = GlobalPosition::new([8000., 1., 8000.]).unwrap();
+        let old = GlobalPosition::new([7000., 1., 8000.]).unwrap();
         let new = GlobalPosition::new([15800., 25., 180.]).unwrap();
         let mut frame = crate::floating_origin::Frame::default();
         frame.focus_large(new);

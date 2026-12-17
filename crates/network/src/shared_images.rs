@@ -13,7 +13,7 @@ pub const MAX_IMAGES: usize = 512;
 pub const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 pub const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MAX_RGBA_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-const MAX_GLB_JSON: u32 = 16 * 1024 * 1024;
+const MAX_GLB_JSON: u32 = 32 * 1024 * 1024;
 
 /// Validates the common bounded PNG header and returns base-level RGBA bytes.
 pub fn png_rgba_bytes(header: &[u8; 33]) -> Result<u64> {

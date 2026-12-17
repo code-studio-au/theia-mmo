@@ -22,14 +22,14 @@ use theia_core::{
 pub const MANIFEST: &str = "navigation.manifest.json";
 /// Sparse coverage of encounter sites across the regional heightfield.
 /// The editor includes their pursuit bounds without filling the space between sites.
-pub const MAX_TILES: usize = 4096;
+pub const MAX_TILES: usize = 8192;
 /// Match imported heightfields. Tiles use world elevation and tile-relative XZ.
 pub const MAX_ELEVATION: f32 = 1024.;
 const MAX_SURFACE_HEIGHT: f32 = MAX_ELEVATION + 1.;
 pub const MAX_VERTICES: usize = 8192;
 pub const MAX_POLYGONS: usize = 4096;
 pub const MAX_ROUTE_POINTS: usize = 256;
-pub const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+pub const MAX_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_TILE_BYTES: usize = 2 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -376,6 +376,9 @@ pub struct Store {
     root: PathBuf,
     manifest: Manifest,
     identity: [u8; 32],
+    // An admitted population can share its verified immutable mesh with
+    // the escort planner. Standalone tools still check tiles from disk.
+    prepared: Option<std::sync::Arc<query::Query>>,
 }
 impl Store {
     pub fn open(root: &Path, expected_source: [u8; 32]) -> Result<Self> {
@@ -388,6 +391,7 @@ impl Store {
             root,
             manifest,
             identity: crate::terrain::sha256(&identity),
+            prepared: None,
         })
     }
     pub fn identity(&self) -> [u8; 32] {

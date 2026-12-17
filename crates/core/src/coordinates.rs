@@ -3,7 +3,8 @@
 
 /// A conservative bound makes chunk indices and relative-coordinate arithmetic safe.
 pub const MAX_GLOBAL_METRES: f64 = 1.0e12;
-pub const MAX_LOCAL_METRES: f64 = 4096.;
+/// A continental authoring frame centred at 8 km retains sub-millimetre f32 spacing.
+pub const MAX_LOCAL_METRES: f64 = 8192.;
 pub const INITIAL_CHUNK_METRES: u32 = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -173,11 +174,11 @@ mod tests {
             assert!(GlobalPosition::new([value, 0., 0.]).is_none());
         }
         assert!(LocalPosition::new([f32::NAN, 0., 0.]).is_none());
-        assert!(LocalPosition::new([4097., 0., 0.]).is_none());
+        assert!(LocalPosition::new([8193., 0., 0.]).is_none());
         let origin = GlobalPosition::new([0.; 3]).unwrap();
         assert!(
             LocalFrame::new(origin)
-                .to_local(GlobalPosition::new([4097., 0., 0.]).unwrap())
+                .to_local(GlobalPosition::new([8193., 0., 0.]).unwrap())
                 .is_none()
         );
         let edge = GlobalPosition::new([MAX_GLOBAL_METRES, 0., 0.]).unwrap();

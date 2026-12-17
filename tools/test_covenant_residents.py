@@ -1,4 +1,6 @@
-"""Covenant contact, story, placement and compass checks without a licensed package."""
+"""Covenant contact, story, placement and compass checks."""
+from collections import Counter
+from copy import deepcopy
 from itertools import combinations
 import json
 import math
@@ -7,6 +9,7 @@ import shutil
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -14,11 +17,14 @@ from covenant_atlas import PLACES, atlas
 from covenant_branches import PLANS
 from covenant_capital import PEOPLE, at
 from covenant_ground import DRAFT, SITES, Ground
+from covenant_library import LOCAL
 from covenant_road_crews import _bearing, staff
 from covenant_waysides import ROUNDS
 from covenant_residents import (
     SOURCES, _install_contacts, _install_quests, _roaming, _range, populate, wayside_contacts,
+    _HOMELANDS, _OCCUPATION, _OCCUPATIONS, _STATURE, _WOMEN, dress,
 )
+from covenant_wardrobe import ART, WIRE
 
 
 def height(x, z):
@@ -252,6 +258,102 @@ class WorkCrews(unittest.TestCase):
         self.assertIn('100 metres north ', _bearing(2000, 6100, 2000, 6000))
         self.assertIn('140 metres southeast ', _bearing(2000, 6100, 2100, 6200))
         self.assertIn('1,200 metres west ', _bearing(2000, 6100, 800, 6100))
+
+
+class ContactWardrobe(unittest.TestCase):
+    @staticmethod
+    def marker(slug, body=0):
+        return dict(kind='npc', name=slug, definition='theia.people.' + slug,
+                    npc=dict(appearance=dict(schema=3, body=body), assist={'radius': 14}))
+
+    def test_unique_assignments(self):
+        for assignments in (_HOMELANDS, _OCCUPATIONS):
+            counts = Counter(key for group in assignments.values() for key in group.split())
+            self.assertFalse([key for key, count in counts.items() if count > 1])
+        self.assertTrue(_WOMEN <= _OCCUPATION.keys())
+        self.assertTrue({key for group in _HOMELANDS.values() for key in group.split()}
+                        <= _OCCUPATION.keys())
+
+    def test_baked_dialogue_contacts_have_explicit_casting(self):
+        from covenant_wardrobe import OUTFITS
+        import covenant_quests_aelari, covenant_quests_dwarf, covenant_quests_korrath
+
+        from covenant_continent import CURRENT_DRAFT, FULL
+        from covenant_guides import GUIDES
+        from covenant_waystations import STOPS, TRAVELLERS
+        from covenant_provinces import SHARED_CAST
+        packages = [LOCAL/'seven-roads-story', FULL/CURRENT_DRAFT]
+        catalogues = [p/'gameplay'/'dialogue.json' for p in packages]
+        available = [file for file in catalogues if file.is_file()]
+        if not available:
+            self.skipTest('Requires an authored Covenant dialogue catalogue')
+        planned = _OCCUPATION.keys() | {f'{code.lower()}-{key}' for code, key in OUTFITS}
+        for pack in covenant_quests_aelari, covenant_quests_dwarf, covenant_quests_korrath:
+            planned.update(pack.CONTACTS)
+        planned.update(SHARED_CAST)
+        planned.update('road-stop-'+code.lower() for code in STOPS)
+        planned.update(f'road-traveller-{i}' for i in range(len(TRAVELLERS)))
+        planned.update(guide[0] for guide in GUIDES)
+        for file in available:
+            speakers = {v['npc'].rsplit('.', 1)[-1] for v in read(file)['contacts']}
+            self.assertFalse(speakers - planned, file)
+
+    def test_relocation_does_not_recast_crew_or_replace_behaviour(self):
+        expected = {
+            'ranger': ('human', 'ranger', True),
+            'h3-oswin': ('human', 'kingsguard', False),
+            'road-hilda': ('dwarf', 'worker', True),
+            's1-repair': ('dwarf', 'smith', False),
+            's1-host': ('aelari', 'delegate', True),
+            's1-keeper': ('korrath', 'delegate', True),
+            'road-nira': ('aelari', 'hunter', True),
+            'd2-hilda': ('dwarf', 'healer', True),
+            'k1-rovan': ('korrath', 'smith', False),
+            'k2-zadra': ('korrath', 'healer', True),
+        }
+        markers = [self.marker(slug, 1) for slug in expected]
+        other = [dict(kind='location')] + [self.marker(key) for key in
+                                          ('d3-bromund', 'k3-dromak', 'a3-seralyth')]
+        zone = dict(markers=markers + deepcopy(other))
+
+        def appear(race, slug, name, role, female):
+            self.assertEqual(expected[slug], (race, role, female))
+            return dict(schema=4, female=female, race=race)
+
+        with patch('covenant_wardrobe.resident_appearance', side_effect=appear):
+            dress(zone)
+            cast = deepcopy(zone)
+            zone['markers'].reverse()
+            dress(zone)
+            zone['markers'].reverse()
+        self.assertEqual(zone, cast)
+        self.assertEqual(zone['markers'][len(markers):], other)
+        for actor in markers:
+            settings = actor['npc']
+            race = expected[actor['name']][0]
+            self.assertEqual(settings.get('stature'), _STATURE.get(race))
+            self.assertEqual(settings['assist'], {'radius': 14})
+            self.assertEqual(settings['appearance']['schema'], 4)
+
+    @unittest.skipUnless((ART/'catalogue.json').is_file(), 'requires locally prepared Sidekick art')
+    def test_every_contact_has_a_valid_stable_sidekick(self):
+        from character_appearance import validate
+
+        zone = dict(markers=[self.marker(slug, i%2) for i, slug in enumerate(_OCCUPATION)])
+        dress(zone)
+        once = deepcopy(zone)
+        dress(zone)
+        self.assertEqual(zone, once)
+        races = set()
+        for marker in zone['markers']:
+            settings = marker['npc']
+            look = settings['appearance']
+            self.assertEqual(look['schema'], 4)
+            self.assertEqual(look, validate(look))
+            race = WIRE['races'][look['race']]['id']
+            self.assertEqual(settings.get('stature'), _STATURE.get(race))
+            races.add(race)
+        self.assertEqual(races, {'human', 'dwarf', 'aelari', 'korrath'})
 
 
 if __name__ == '__main__':

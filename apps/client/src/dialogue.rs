@@ -3,6 +3,7 @@
 mod motion;
 pub(crate) mod names;
 mod qualification;
+pub(crate) mod residents;
 use crate::{floating_origin::Frame, network::Network, scene::PawnAssets};
 use bevy::{
     input::mouse::{MouseScrollUnit, MouseWheel},
@@ -109,6 +110,7 @@ pub(crate) fn install(
                 controls.in_set(InputControls),
                 present,
                 crate::npc_model::sync,
+                residents::sync,
                 show_models,
                 scroll,
             )
@@ -150,6 +152,31 @@ fn button(widget: Widget) -> impl Bundle {
         BackgroundColor(Color::srgb(0.08, 0.14, 0.19)),
     )
 }
+pub(crate) fn contact_model(
+    id: &str,
+    authored: Option<&theia_network::authored_world::Contact>,
+) -> (crate::npc_model::Model, Transform) {
+    let appearance = theia_core::npc::appearance(Some(id), authored.and_then(|c| c.settings));
+    let settings = theia_core::npc::settings(Some(id), authored.and_then(|c| c.settings));
+    let yaw = authored.and_then(|c| c.yaw_degrees).unwrap_or_default();
+    let mut model = crate::npc_model::Model::new(
+        appearance,
+        Transform::from_xyz(0., -theia_network::world::PAWN_Y, 0.)
+            .with_scale(Vec3::from_array(settings.visual_scale())),
+    );
+    model.armed = id == "theia.dev.ranger"
+        || authored
+            .and_then(|c| c.settings)
+            .and_then(|s| s.assist)
+            .is_some();
+    (
+        model,
+        Transform::from_rotation(Quat::from_rotation_y(
+            yaw.to_radians() as f32 + std::f32::consts::PI,
+        )),
+    )
+}
+
 fn setup(
     mut commands: Commands,
     pawns: Res<PawnAssets>,
@@ -162,17 +189,7 @@ fn setup(
     for contact in config.0.contacts() {
         let id = contact.npc().as_str();
         let authored = looks.0.iter().find(|c| c.npc == id);
-        let appearance = theia_core::npc::appearance(Some(id), authored.and_then(|c| c.settings));
-        let yaw = authored.and_then(|c| c.yaw_degrees).unwrap_or_default();
-        let mut model = crate::npc_model::Model::new(
-            appearance,
-            Transform::from_xyz(0., -theia_network::world::PAWN_Y, 0.),
-        );
-        model.armed = id == "theia.dev.ranger"
-            || authored
-                .and_then(|c| c.settings)
-                .and_then(|s| s.assist)
-                .is_some();
+        let (model, transform) = contact_model(id, authored);
         commands.spawn((
             GuideVisual,
             ContactDefinition(contact.npc().clone()),
@@ -181,9 +198,7 @@ fn setup(
             model,
             Mesh3d(pawns.mesh.clone()),
             MeshMaterial3d(materials.add(Color::srgb(0.1, 0.65, 0.72))),
-            Transform::from_rotation(Quat::from_rotation_y(
-                yaw.to_radians() as f32 + std::f32::consts::PI,
-            )),
+            transform,
             Visibility::Hidden,
         ));
     }
@@ -465,6 +480,7 @@ fn present(
     time: Res<Time>,
     network: Res<Network>,
     config: Res<Config>,
+    definitions: Option<Res<crate::quest_journal::Definitions>>,
     frame: Res<Frame>,
     mut ui: ResMut<Ui>,
     mut visuals: Query<Visual<'_>, VisualFilter>,
@@ -479,12 +495,17 @@ fn present(
     let dialogue_node = open.and_then(|open| config.0.node(&open.node));
     let node_id = dialogue_node.map(|node| node.id().as_str().to_owned());
     ui.displayed_revision = view.map(|view| view.revision);
-    ui.choices = dialogue_node.map_or_else(Vec::new, |node| {
-        node.choices()
-            .iter()
-            .map(|choice| (view.unwrap().revision, choice.id().clone()))
-            .collect()
+    let progress = definitions.as_ref().and_then(|definitions| {
+        let journal = state.quest_journal.as_ref()?;
+        (journal.actor == view?.actor && journal.profile_hash == definitions.0.hash())
+            .then_some((definitions.0.catalog(), &journal.journal))
     });
+    // The painted key, pointer target and label all refer to this same list.
+    let offered = dialogue_node.map_or_else(Vec::new, |node| node.available_choices(progress));
+    ui.choices = offered
+        .iter()
+        .map(|choice| (view.unwrap().revision, choice.id().clone()))
+        .collect();
     if ui.node != node_id {
         for mut scroll in &mut bodies {
             *scroll = ScrollPosition::default();
@@ -628,11 +649,9 @@ fn present(
                 String::new()
             }
         } else if let Some(choice) = choice {
-            dialogue_node
-                .and_then(|node| node.choices().get(choice.0))
-                .map_or(String::new(), |offered| {
-                    format!("[F{}] {}", choice.0 + 1, offered.label())
-                })
+            offered.get(choice.0).map_or(String::new(), |offered| {
+                format!("[F{}] {}", choice.0 + 1, offered.label())
+            })
         } else {
             continue;
         };
@@ -641,8 +660,7 @@ fn present(
         }
     }
     for (widget, mut button_node, mut color, hovered, pressed) in &mut buttons {
-        button_node.display = if matches!(widget,Widget::Choice(index) if dialogue_node.is_none_or(|node|*index>=node.choices().len()))
-        {
+        button_node.display = if matches!(widget,Widget::Choice(index) if *index >= offered.len()) {
             Display::None
         } else {
             Display::Flex

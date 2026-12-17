@@ -172,6 +172,9 @@ fn synthetic_owner(
                         revision = journal.next_head_revision(revision).unwrap();
                     }
                 }
+                JournalOperation::GroupKill { .. } => {
+                    panic!("This fixture has no authored hostile groups")
+                }
                 JournalOperation::Kill(event) => {
                     if seen.insert((1, event.id.bytes())) {
                         journal = journal

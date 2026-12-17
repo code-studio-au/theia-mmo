@@ -139,7 +139,7 @@ fn registry_retains_strict_definition_and_per_pack_budgets() {
     assert!(parse(&[invalid]).is_err());
 }
 #[test]
-fn full_bounded_registry_accepts_1024_quest_chain_at_byte_budget_and_refuses_its_cycle() {
+fn full_registry_accepts_maximum_quest_chain_at_byte_budget_and_refuses_its_cycle() {
     let mut values = Vec::new();
     for pack in 0..MAX_CATALOGUES {
         let quests = (0..MAX_QUESTS)

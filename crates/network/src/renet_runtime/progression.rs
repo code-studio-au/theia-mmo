@@ -24,6 +24,12 @@ pub struct JournalInput {
 pub enum JournalOperation {
     /// Original authority victim life, committed with optional XP in one transaction.
     Kill(KillEvent),
+    /// Same typed fact, with a separately verified original spawn group for
+    /// journals that have an objective scoped to this exact enemy group.
+    GroupKill {
+        event: KillEvent,
+        group: std::num::NonZeroU64,
+    },
     /// Already-authorized occupancy sealed to original eligible quest stages.
     Areas {
         id: std::num::NonZeroU128,

@@ -1,10 +1,11 @@
 //! Validate escort bindings and prepare their runtime routes before publication.
+use std::collections::BTreeSet;
 use theia_core::{
     content::ContentId,
-    coordinates::GlobalPosition,
+    coordinates::{ChunkId, GlobalPosition},
     quests::catalog::{Catalog, EventKey, Follow},
 };
-use theia_network::{authored_world, navigation};
+use theia_network::{authored_world, navigation, procedural};
 use theia_zone::{Zone, markers::MarkerKind};
 
 struct Binding {
@@ -72,6 +73,26 @@ pub(super) fn destinations(
         .into_iter()
         .map(|b| (b.npc, b.policy.destination))
         .collect())
+}
+
+/// Static contact metadata only records meeting points that spawn an
+/// assistance encounter. Use the actual journal for civilians too. The
+/// 512 m binding limit bounds each rectangle to at most 5 by 5 centres.
+/// The population bake includes the usual one-tile border for detours.
+pub(super) fn navigation_centres(zone: &Zone, bytes: &[u8]) -> Result<BTreeSet<ChunkId>, String> {
+    let mut centres = BTreeSet::new();
+    for guide in bindings(zone, bytes)? {
+        let target = navigation::escort::destination(guide.home, &guide.policy, &zone.markers)
+            .map_err(|e| e.to_string())?;
+        let start = procedural::owner(guide.home).ok_or("Escort outside navigation domain")?;
+        let end = procedural::owner(target).ok_or("Destination outside navigation domain")?;
+        for x in start.x.min(end.x)..=start.x.max(end.x) {
+            for z in start.z.min(end.z)..=start.z.max(end.z) {
+                centres.insert(ChunkId { x, z });
+            }
+        }
+    }
+    Ok(centres)
 }
 
 #[derive(serde::Serialize)]
@@ -148,6 +169,17 @@ mod tests {
             ],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn peaceful_guide_covers_every_tile_to_the_meeting_point() {
+        let mut zone = fixture();
+        zone.markers[0].npc = Some(Default::default());
+        zone.markers[0].position = [8576., 0., 8174.];
+        let centres = navigation_centres(&zone, QUESTS).unwrap();
+        assert_eq!(centres, (64..=67).map(|x| ChunkId { x, z: 63 }).collect());
+        zone.markers[1].position[0] -= 300.;
+        assert!(navigation_centres(&zone, QUESTS).is_err());
     }
 
     #[test]

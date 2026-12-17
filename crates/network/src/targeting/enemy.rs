@@ -83,8 +83,7 @@ impl Enemy {
     }
 }
 
-pub(crate) const ORDINARY_ID: &str = "theia.foe.enemy";
-pub(crate) const BOSS_ID: &str = "theia.foe.boss";
+pub(crate) use theia_core::quests::catalog::foe::{BOSS_ID, ORDINARY_ID};
 
 impl Kind {
     /// Gameplay identities for grants. The shared attack template is

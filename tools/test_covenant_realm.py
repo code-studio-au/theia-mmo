@@ -160,7 +160,15 @@ class PlayableExport(unittest.TestCase):
                     self.assertEqual(actual['spawn'][::2], places[key])
                 self.assertEqual(dict(actual, spawn=baseline['spawn']), baseline)
                 world = read(path/'world/world.manifest.json')
-                self.assertEqual(world['revision'], revision)
+                # Campaign Millhaven has its own base revision. The alternate
+                # start IDs 2–9 are stable across the two local builders.
+                story_base = key == 'millhaven' and (root/'campaign-bindings.json').is_file()
+                self.assertEqual(world['revision'], 10 if story_base else revision)
+                for profile in ('quest', 'dialogue'):
+                    relative = f'world/gameplay/{profile}.json'
+                    self.assertEqual((path/relative).read_bytes(), (PACKAGE/relative).read_bytes())
+                areas = 'world/gameplay/quest_areas.json'
+                self.assertEqual(read(path/areas), dict(read(PACKAGE/areas), revision=world['revision']))
                 self.assertEqual(world['visual_sha256'], rendering)
                 if (root/'yards.json').exists():
                     abilities = read(path/'world/gameplay/abilities.json')['abilities']

@@ -10,6 +10,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 pub const IDLE_SECONDS: u64 = 300;
 pub const START_SECONDS: u64 = 300;
+/// Extra time for a reporting controller to load the full realm on Standard credits.
+const LOADING_GRACE_SECONDS: u64 = 420;
 pub const RESERVATION_SECONDS: u64 = 60;
 pub const HEARTBEAT_SECONDS: u64 = 40;
 pub const PUBLISH_SECONDS: u64 = 15;
@@ -143,6 +145,13 @@ impl Realm {
                 Phase::Ready
             }
             Instance::Running if self.start_deadline != 0 && self.start_deadline <= now => {
+                if now < self.start_deadline.saturating_add(LOADING_GRACE_SECONDS)
+                    && self.host.as_ref().is_some_and(|host| {
+                        !host.ready && host.heartbeat.saturating_add(HEARTBEAT_SECONDS) > now
+                    })
+                {
+                    return Phase::Initialising;
+                }
                 Phase::Error
             }
             Instance::Running => Phase::Initialising,
@@ -341,6 +350,36 @@ mod tests {
         build.content = release.content.clone();
         build.launcher = "0.1.6".into();
         assert!(!release.accepts(&build));
+    }
+
+    #[test]
+    fn only_a_live_loading_host_gets_bounded_extra_time() {
+        let mut realm = Realm::default();
+        assert!(realm.claim_start(Instance::Stopped, 1));
+        let deadline = realm.start_deadline;
+        assert_eq!(realm.phase(Instance::Running, deadline), Phase::Error);
+        let loading = |at| Host {
+            ready: false,
+            ..host(at, false)
+        };
+        assert!(!realm.report(loading(deadline), deadline));
+        assert_eq!(
+            realm.phase(Instance::Running, deadline),
+            Phase::Initialising
+        );
+        assert_eq!(
+            realm.phase(Instance::Running, deadline + HEARTBEAT_SECONDS),
+            Phase::Error
+        );
+        let limit = deadline + LOADING_GRACE_SECONDS;
+        assert!(!realm.report(loading(limit - 1), limit - 1));
+        assert_eq!(
+            realm.phase(Instance::Running, limit - 1),
+            Phase::Initialising
+        );
+        assert_eq!(realm.phase(Instance::Running, limit), Phase::Error);
+        assert!(!realm.report(host(limit, false), limit));
+        assert_eq!(realm.phase(Instance::Running, limit), Phase::Ready);
     }
 
     #[test]

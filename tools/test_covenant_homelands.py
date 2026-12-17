@@ -1,0 +1,139 @@
+"""Covenant story coverage, level curves and installed objective references."""
+from collections import Counter
+import os
+from pathlib import Path
+import unittest
+
+import covenant_quests_aelari as aelari
+import covenant_quests_dwarf as dwarf
+import covenant_quests_korrath as korrath
+from covenant_continent import CURRENT_DRAFT, FULL
+from covenant_homelands import experience
+from covenant_guides import GUIDES, DECISIONS
+from covenant_waystations import STOPS
+from covenant_library import read
+from covenant_wardrobe import WIRE
+
+
+REALM = Path(os.environ.get('THEIA_COVENANT_DRAFT',FULL/CURRENT_DRAFT))
+EXPECTED = {'human':(19,15),'dwarf':(24,16),'aelari':(18,16),'korrath':(24,16)}
+
+
+class Register(unittest.TestCase):
+    def test_curve_discards_no_level_budget(self):
+        curve = [0,100,250,425,650,900,1200,1550,1950,2400,
+                 2900,3450,4050,4700,5400,6150,6950,7800,8700,9650]
+        for pack in dwarf,aelari,korrath:
+            grants = list(experience(pack.QUESTS,curve))
+            self.assertEqual((len(grants),len(pack.QUESTS)-len(grants)),EXPECTED[pack.RACE])
+            self.assertEqual(grants[0],curve[1])
+            self.assertTrue(all(0<=n<=1000 for n in grants))
+            self.assertEqual(sum(grants),curve[-1])
+
+    def test_post_and_encounter_ids_do_not_alias(self):
+        for key in ['CONTACTS','GROUPS']:
+            keys = Counter(k for mod in [dwarf,aelari,korrath] for k in getattr(mod,key))
+            self.assertEqual(max(keys.values()),1)
+
+
+@unittest.skipUnless((REALM/'homeland-sites.json').exists(),'requires the full homeland draft')
+class Campaign(unittest.TestCase):
+    def test_journal_guides_and_correctable_choices(self):
+        zone = read(REALM/'realm.zone.json')
+        people = {m['definition']:m for m in zone['markers'] if m['kind']=='npc'}
+        destinations = {m['id']:m for m in zone['markers'] if m['kind']=='quest'}
+        quests = {q['id']:q for q in read(REALM/'gameplay/quest.json')['quests']}
+        order = read(REALM/'campaign-bindings.json')
+        for key,name,_,home,end,stop,*_ in GUIDES:
+            q = quests['theia.covenant.'+key]
+            self.assertIn(q['id'],order['local'])
+            self.assertTrue(all(q['id'] not in race['order'] for race in order['homelands'].values()))
+            stage, = q['stages']
+            goal, = stage['objectives']
+            self.assertEqual(goal['kind'],'follow_npc')
+            self.assertEqual({q['giver'],q['turn_in']},{goal['npc']})
+            guide = people[goal['npc']]
+            self.assertEqual(guide['name'],name)
+            self.assertEqual(tuple(guide['position'][::2]),home)
+            target = destinations[goal['travel']['destination']]
+            self.assertEqual((target['name'],tuple(target['position'][::2])),(stop,end))
+        for code in STOPS:
+            self.assertIn('theia.people.road-stop-'+code.lower(),people)
+        choices = {a['id']:a for c in read(REALM/'gameplay/dialogue.json')['contacts']
+                   for node in c['nodes'] for a in node['choices']}
+        attempts = 0
+        for q in quests.values():
+            for stage in q['stages']:
+                for o in stage['objectives']:
+                    if o['kind']!='npc_interaction':
+                        continue
+                    right = choices[o['interaction']]
+                    key = (o['npc'].rsplit('.',1)[-1],right['label'])
+                    if key in DECISIONS:
+                        hint = choices[o['id']+'.retry-1']
+                        self.assertEqual(hint['requires_objective'],o['id'])
+                        self.assertNotEqual(right['next'],hint['next'])
+                        self.assertNotIn(right['label'],o['label'])
+                        attempts += 1
+        self.assertEqual(attempts,len(DECISIONS))
+
+    def test_independent_ordered_paths_and_unique_names(self):
+        data = REALM/'gameplay'
+        index = read(REALM/'campaign-bindings.json')
+        quests = {q['id']:q for q in read(data/'quest.json')['quests']}
+        cap = read(data/'progression.json')['level_thresholds'][-1]
+        self.assertEqual(len(quests),192)
+        done = set()
+        for race,(main,extra) in EXPECTED.items():
+            route = index['homelands'][race]
+            self.assertEqual(WIRE['races'][route['appearance']['race']]['id'],race)
+            self.assertEqual(len(route['order']),main+extra)
+            self.assertEqual(len(route['main']),main)
+            seen = set()
+            for key in route['order']:
+                self.assertNotIn(key,done)
+                self.assertLessEqual(set(quests[key]['prerequisites']),seen,key)
+                seen.add(key)
+                done.add(key)
+            main_set = set(route['main'])
+            self.assertLessEqual(main_set,seen)
+            self.assertEqual(sum(quests[k]['experience'] for k in main_set),cap,race)
+            for key in main_set:
+                self.assertLessEqual(set(quests[key]['prerequisites']),main_set,key)
+        self.assertEqual(len(done),148)
+        for pack in dwarf,aelari,korrath:
+            for ref,title,*_ in pack.QUESTS:
+                self.assertEqual(quests[index['campaign'][ref]['id']]['title'],title)
+
+    def test_sites_and_action_bindings(self):
+        world = read(REALM/'realm.zone.json')
+        markers = {p['definition']:p for p in world['markers'] if p['kind']=='npc'}
+        groups = {g['id']:g for g in world['spawn_groups'] if g['enabled']}
+        source = REALM/'gameplay'
+        actors = {c['npc']:c for c in read(source/'dialogue.json')['contacts']}
+        self.assertEqual(markers.keys(),actors.keys())
+        self.assertEqual(len(markers),584)
+        for key,c in actors.items():
+            self.assertEqual(c['name'],markers[key]['name'])
+            self.assertEqual(markers[key]['npc']['appearance']['schema'],4)
+        area = {a['definition']:a for a in world['quest_areas']}
+        links = {o for a in area.values() for o in a['map_objectives']}
+        items = {r['ground']['quest'] for r in read(source/'rewards.json')['rewards'] if r.get('ground')}
+        for q in read(source/'quest.json')['quests']:
+            for s in q['stages']:
+                for o in s['objectives']:
+                    if o.get('creature','').startswith('theia.foe.group.'):
+                        group = groups[int(o['creature'].rsplit('.',1)[1])]
+                        self.assertGreaterEqual(group['target_alive'],o['required'])
+                        self.assertIn(o['id'],links)
+                    if o['kind']=='reach_area':
+                        self.assertIn(o['area'],area)
+                    if o['kind']=='possess_item' and q['id'].startswith('theia.quest.'):
+                        self.assertIn(q['id'],items)
+                    if o['kind']=='npc_interaction':
+                        self.assertIn(o['interaction'],[c['id'] for n in actors[o['npc']]['nodes']
+                                                        for c in n['choices']])
+
+
+if __name__=='__main__':
+    unittest.main()

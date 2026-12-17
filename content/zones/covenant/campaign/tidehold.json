@@ -1,0 +1,14 @@
+{
+  "Q035": ["elara", "amabel", "A letter from Corven’s office reached the watch this morning. Take the freight road east. At the harbour turning beyond Long Rein Yard, follow the road south to Tidehold. Present the summons at the High Ruler’s office.",
+    ["elara", "Receive the formal summons from Corven’s office", "Your service in your homeland has been brought to the attention of the Covenant. You are requested to present yourself at Tidehold for duties beyond the borders of your own people. Report to the High Ruler's office upon arrival."],
+    ["visit", "quay", "Travel to Tidehold by the harbour road and reach the quay"],
+    ["amabel", "Register the summons with Amabel Cross at the High Ruler’s office", "I have the seal and the matching entry. The next briefing is here at the harbour."],
+    ["amabel", "Confirm your appointment for Corven’s briefing", "You are on the list. Take the outer steps to the High Ruler. The delegates are already gathering."]],
+  "Q036": ["corven", "corven", "Look out over the harbour. The ships of four peoples share this water. Meet their representatives, learn where the Covenant’s authority ends, then return for your first assignment.",
+    ["corven", "Attend the High Ruler’s briefing at Tidehold", "Aldren answers for the Human crown, Bromund for his holds, Seralyth for her woodland kingdom and Dromak for his council."],
+    ["delegates", "Meet the four delegations on the harbour steps", "Four seals, four sets of instructions. Each people sends its own representative. We meet here to agree what we can do together."],
+    ["check", "corven", "Confirm the limits of Covenant jurisdiction", [
+      ["The member peoples keep authority over their own homes.", "Precisely. Our agreement gives me a duty to them. Their crowns and councils remain their own."],
+      ["The High Ruler can command the four homelands directly.", "Their rulers have entrusted duties to us. None has surrendered a kingdom."]]],
+    ["corven", "Accept a limited inspection of the Tidehold provision depot", "Begin with the provision depot. Check the shortages against its records and bring the findings to me. That is the extent of this order."]]
+}

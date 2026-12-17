@@ -114,7 +114,7 @@ fn fixture() -> Fixture {
         documents: None,
         vendor: None,
         rewards: Some(reward),
-        opportunities: Some(mpsc::channel(16).0),
+        opportunities: Some(mpsc::channel(theia_core::rewards::MAX_DEFINITIONS).0),
         catalog: profile.catalog.clone(),
         hash: profile.hash(),
         requests,

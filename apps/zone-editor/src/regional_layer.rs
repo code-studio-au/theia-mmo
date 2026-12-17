@@ -9,10 +9,10 @@ use std::{
 };
 use theia_zone::scenery::SceneryPlacement;
 
-const MAX_INSTANCES: usize = 375_000;
-const MAX_OBJECTS: usize = 4096;
-const MAX_LIGHTS: usize = 128;
-const MAX_BYTES: usize = 32 * 1024 * 1024;
+const MAX_INSTANCES: usize = 640_000;
+const MAX_OBJECTS: usize = 8192;
+const MAX_LIGHTS: usize = 512;
+const MAX_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

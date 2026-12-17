@@ -55,7 +55,10 @@ pub async fn prepare_contacts(
         .iter()
         .map(|(_, p)| p.focus())
         .collect::<Result<Vec<_>>>()?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    // Many cold patches may be paged in during full-realm admission on the
+    // Standard-credit host. Keep this bounded and entirely before simulation.
+    let deadline = tokio::time::Instant::now()
+        + Duration::from_secs(if focuses.len() > 128 { 120 } else { 5 });
     loop {
         world.poll_contact_terrain(&focuses)?;
         if focuses

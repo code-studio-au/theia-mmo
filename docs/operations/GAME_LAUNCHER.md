@@ -120,7 +120,13 @@ manual check, installed it into an isolated Debian package root and restarted
 into the updated app with game 0.1.0.4 still active. The test substituted the
 isolated Debian install for the live desktop administrator prompt.
 
-## Seven Roads Linux releases
+## Covenant Linux releases
+
+The full realm client 0.1.0.17 requires launcher 0.1.21. Its 42,781 files
+exceed the previous file count and metadata limits. Allow up to 50,000 files,
+12 MiB of decoded metadata, a 16 MiB signed envelope and 4 GiB of installed
+content for GitHub delivery. The Pages budget is unchanged. Check the launcher
+update first on an older installation.
 
 Launcher 0.1.20 adds signed GitHub Release downloads for client 0.1.0.16.
 Older launchers discover the launcher update first through the existing

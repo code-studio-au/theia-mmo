@@ -511,10 +511,10 @@ mod tests {
         let mut unordered = snapshot.clone();
         unordered.players.swap(0, 1);
         assert!(Snapshot::decode(&encode(&unordered).unwrap()).is_err());
-        snapshot.players[0].xz[0] = 4097.;
+        snapshot.players[0].xz[0] = 8193.;
         assert!(Snapshot::decode(&encode(&snapshot).unwrap()).is_err());
         snapshot.players[0].xz[0] = 18.;
-        snapshot.players[0].y = 4097.;
+        snapshot.players[0].y = 8193.;
         assert!(Snapshot::decode(&encode(&snapshot).unwrap()).is_err());
     }
     #[test]

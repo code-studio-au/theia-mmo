@@ -85,3 +85,24 @@ pub async fn watch(
         }
     }
 }
+
+/// Supply the two observations normally published by an authenticated peer
+/// while driving a local simulation without a transport. Never a wire command.
+#[cfg(feature = "quest-playthrough")]
+pub fn observe_playthrough_character(
+    world: &mut crate::simulation::World,
+    actor: theia_core::identity::EntityKey,
+    items: [u8; 32],
+    bag: &theia_core::inventory::Bag,
+    level: u8,
+) {
+    world.observe_combat_level(actor.entity.value(), level);
+    world.observe_combat_equipment(
+        actor,
+        Some((
+            items,
+            bag.revision(),
+            bag.main_hand().map(|s| s.item().clone()),
+        )),
+    );
+}

@@ -9,6 +9,65 @@ use crate::{
 };
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
+#[test]
+fn quest_group_follows_exact_camp_lives_and_excludes_field_template_copies() {
+    let mut world = World::with_procedural([8000., 8000.], 1.).unwrap();
+    world.enable_prediction().unwrap();
+    world.enable_classic().unwrap();
+    let origin = GlobalPosition::new([8000., 0., 8000.]).unwrap();
+    let patch = world.procedural().unwrap().patch(origin).unwrap().clone();
+    let mut points = Vec::new();
+    for (i, (group, model)) in [
+        (93030, "theia.foe.pirate_captain.20.boss"),
+        (93031, "theia.foe.pirate_captain.20.boss"),
+        (93032, "theia.foe.pirate.16"),
+        (93032, "theia.foe.pirate.16"),
+        (93033, "theia.foe.pirate.16"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let kind = Kind::Enemy {
+            enemy: crate::targeting::Enemy::from_model(model).unwrap(),
+            group,
+            neutral: false,
+        };
+        let feet = GlobalPosition::new([8000. + (i as f64) * 2., 0., 8000.]).unwrap();
+        let key = world.spawn_prepared_target(feet).unwrap();
+        let position = world.targets[&key.entity.value()].position;
+        points.push(position);
+        world.population_slots.insert(key.entity.value(), i);
+        world.population_motion.push(
+            motion::Actor::new(key, position, patch.clone(), vec![])
+                .unwrap()
+                .with_kind(kind),
+        );
+    }
+    world.field = Some(Field::new(3, &points));
+    for (i, expected) in [Some(93030), Some(93031), Some(93032), None, None]
+        .into_iter()
+        .enumerate()
+    {
+        let key = world.population_motion[i].key;
+        assert_eq!(
+            world.quest_kill_group(key).map(|group| group.get()),
+            expected
+        );
+    }
+    let installed =
+        |id| world.has_quest_creature(&ContentId::new(&format!("theia.foe.group.{id}")).unwrap());
+    assert!(installed(93030) && installed(93032));
+    assert!(!installed(93033) && !installed(99999));
+    let previous = world.population_motion[0].key;
+    let next = EntityKey {
+        entity: EntityId::new(99999).unwrap(),
+        ..previous
+    };
+    world.population_respawn(previous, next).unwrap();
+    assert_eq!(world.quest_kill_group(previous), None);
+    assert_eq!(world.quest_kill_group(next).unwrap().get(), 93030);
+}
+
 /// Compare the indexed read side against an exhaustive scan without advancing
 /// simulation, including health for defeated creatures that remain visible.
 fn check_field_view(world: &mut World, actor: u64) {

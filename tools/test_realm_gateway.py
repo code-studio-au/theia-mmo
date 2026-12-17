@@ -19,6 +19,15 @@ class RealmPlay(unittest.TestCase):
         return self.gateway.wait_ready('token', 'join', {'client': 'test'}, cancelled,
                                        self.progress, self.ready, seconds=1, interval=0)
 
+    def test_slow_load_renews_reservation_and_still_requires_ready(self):
+        self.gateway.request = Mock(side_effect=[{'state': 'initialising'}, {'state': 'ready'}])
+        with patch('realm_gateway.time.monotonic', side_effect=[0, 301, 301, 301, 301, 302]):
+            self.gateway.wait_ready('token', 'join', {}, lambda: False, self.progress,
+                                    self.ready, interval=0)
+        self.assertIn('still loading', self.progress.call_args_list[0].args[0])
+        self.ready.assert_called_once()
+        self.assertEqual(self.gateway.request.call_count, 2)
+
     def test_waits_through_shutdown_and_retries_with_one_reservation(self):
         self.gateway.request = Mock(side_effect=[
             {'state': 'shutting_down'}, GatewayUnavailable(), {'state': 'starting'},

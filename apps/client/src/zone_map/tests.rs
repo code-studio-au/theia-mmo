@@ -241,6 +241,40 @@ fn map_fits_small_and_wide_windows_without_stretching_terrain() {
 }
 
 #[test]
+fn capital_chart_names_stay_inside_the_chart_and_clear_of_neighbours() {
+    // The two southern pins and the east coast as seen at 1280 x 800.
+    let pins = [
+        (4, [246., 463.], 81.),
+        (5, [311., 473.], 77.),
+        (150, [401., 459.], 88.),
+        (126, [440., 252.], 65.),
+        (144, [504., 230.], 113.),
+        (148, [534., 259.], 122.),
+    ];
+    assert_eq!(pin_width(98), 22.);
+    assert!(pin_width(99) > 22.);
+    for scale in [1., 1.5] {
+        let map = Vec2::splat(648. * scale);
+        let markers = pins.map(|(index, point, _)| {
+            Rect::from_center_size(Vec2::from(point) * scale, Vec2::new(pin_width(index), 22.))
+        });
+        let mut occupied = markers.to_vec();
+        for (marker, (_, _, width)) in markers.into_iter().zip(pins) {
+            let size = Vec2::new(width, 21.);
+            let at = place_name(map, marker, size, &mut occupied).unwrap();
+            assert!(at.cmpge(Vec2::ZERO).all() && (at + size).cmple(map).all());
+            let name = Rect::from_corners(at, at + size);
+            for other in &occupied[..occupied.len() - 1] {
+                assert!(name.intersect(*other).is_empty());
+            }
+        }
+        let count = occupied.len();
+        assert_eq!(place_name(map, markers[0], map, &mut occupied), None);
+        assert_eq!(occupied.len(), count);
+    }
+}
+
+#[test]
 fn focused_map_keys_toggle_and_consume_only_the_owned_escape() {
     let mut app = App::new();
     app.init_resource::<Ui>()

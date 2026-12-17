@@ -136,7 +136,7 @@ mod tests {
             Vec3::NAN,
             Vec3::new(513., 0., 0.),
             Vec3::new(0., 0., -513.),
-            Vec3::new(0., 4097., 0.),
+            Vec3::new(0., 8193., 0.),
         ] {
             assert!(position(&zone, point, false, 1.).is_err());
         }

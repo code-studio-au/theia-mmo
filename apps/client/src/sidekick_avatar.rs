@@ -643,6 +643,17 @@ pub(crate) fn present(
     Ok(())
 }
 
+pub(crate) fn off_hand(world: &World, root: Entity) -> Option<Entity> {
+    let source = world.get::<Avatar>(root)?.source;
+    crate::reference_scene::descendants(world, source)
+        .into_iter()
+        .find(|&id| {
+            world
+                .get::<Name>(id)
+                .is_some_and(|name| name.as_str() == "hand_l")
+        })
+}
+
 pub(crate) fn world_ready(world: &World, legacy: Entity) -> bool {
     world
         .get::<WorldAvatar>(legacy)

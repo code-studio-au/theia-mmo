@@ -2,7 +2,7 @@
 //! a separate source-bound navigation bake and clearance check before runtime use.
 use super::{Result, Zone, label, require};
 use serde::{Deserialize, Serialize};
-pub const MAX_PATHS: usize = 128;
+pub const MAX_PATHS: usize = 384;
 pub const MAX_POINTS: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

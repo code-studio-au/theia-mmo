@@ -297,7 +297,7 @@ mod tests {
             ("/effects/0/bytes", json!(MAX_EFFECT_BYTES + 1)),
             ("/placements/0/id", json!(0)),
             ("/placements/0/effect", json!("vfx.other")),
-            ("/placements/0/position", json!([4097., 0., 0.])),
+            ("/placements/0/position", json!([8193., 0., 0.])),
             ("/placements/0/scale", json!(0.)),
             ("/placements/0/yaw_degrees", json!(360001.)),
         ] {

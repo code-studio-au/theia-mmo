@@ -99,7 +99,13 @@ impl Authority {
             true
         });
     }
-    fn request(&mut self, world: &World, actor: u64, request: &Request) -> Result<(), Rejection> {
+    fn request(
+        &mut self,
+        world: &World,
+        actor: u64,
+        request: &Request,
+        quests: Option<theia_core::dialogue::QuestState<'_>>,
+    ) -> Result<(), Rejection> {
         if world.entity_key(actor).is_none() {
             return Err(Rejection::Unavailable);
         }
@@ -156,7 +162,7 @@ impl Authority {
                     .profile
                     .contact(contact.as_ref().ok_or(Rejection::InvalidAction)?)
                     .ok_or(Rejection::InvalidAction)?
-                    .choose(&open.node, choice)
+                    .choose_for(&open.node, choice, quests)
                     .map_err(|_| Rejection::InvalidAction)?;
                 Some(Open {
                     guide: open.guide,
@@ -403,8 +409,16 @@ impl World {
     /// Actor is supplied by the admitted owner, never decoded from a request.
     /// This library boundary is not yet an adopted network endpoint.
     pub fn interact(&mut self, actor: u64, request: &Request) -> Result<(), Rejection> {
+        self.interact_with_progress(actor, request, None)
+    }
+    pub(super) fn interact_with_progress(
+        &mut self,
+        actor: u64,
+        request: &Request,
+        quests: Option<theia_core::dialogue::QuestState<'_>>,
+    ) -> Result<(), Rejection> {
         let mut authority = self.dialogue.take().ok_or(Rejection::Unavailable)?;
-        let result = authority.request(self, actor, request);
+        let result = authority.request(self, actor, request, quests);
         self.dialogue = Some(authority);
         result
     }

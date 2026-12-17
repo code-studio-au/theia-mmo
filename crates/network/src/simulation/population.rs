@@ -295,6 +295,28 @@ impl World {
                         .any(|kind| kind.enemy_id() == Some(id.as_str()))
             })
     }
+    /// Group selectors are journal-only. Admission requires an authored,
+    /// installed hostile, even if a supplemental field home shares its model.
+    pub(super) fn has_quest_creature(&self, id: &ContentId) -> bool {
+        let Some(group) = theia_core::quests::catalog::foe::group(id) else {
+            return self.has_creature_definition(id);
+        };
+        self.population_motion.iter().take(self.field_start()).any(|actor| {
+            matches!(actor.kind, Kind::Enemy { group: original, .. } if original == group.get())
+        })
+    }
+    /// A field wanderer borrows the template's group ID but does not inhabit
+    /// that camp. Resolve the original slot and exact incarnation on death.
+    pub(crate) fn quest_kill_group(&self, key: EntityKey) -> Option<std::num::NonZeroU64> {
+        let slot = *self.population_slots.get(&key.entity.value())?;
+        if slot >= self.field_start() {
+            return None;
+        }
+        let Kind::Enemy { group, .. } = self.population_actor(key)?.kind else {
+            return None;
+        };
+        std::num::NonZeroU64::new(group)
+    }
     /// A wolf, another hostile and a named boss may share combat behavior
     /// without crediting one another's quests, loot or XP.
     pub(super) fn kill_definition(&self, key: EntityKey) -> Option<ContentId> {

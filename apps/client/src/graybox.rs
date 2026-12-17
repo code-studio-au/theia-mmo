@@ -222,16 +222,17 @@ pub(crate) fn mesh(mut g: Geometry, cells: usize) -> Mesh {
         (0..=cells).map(|z| z * (cells + 1)).collect(),
         (0..=cells).map(|z| z * (cells + 1) + cells).collect(),
     ] {
-        for pair in edge.windows(2) {
-            let a = pair[0] as u32;
-            let b = pair[1] as u32;
-            let c = g.positions.len() as u32;
-            for i in [a, b] {
-                let mut p = g.positions[i as usize];
-                p[1] -= 4.;
-                g.positions.push(p);
-            }
-            g.triangles.extend([[a, b, c], [b, c + 1, c]]);
+        // Use a separate rim, as in the editor. Sharing the top vertices
+        // averages vertical skirt normals into the ground every 128 metres.
+        let start = g.positions.len() as u32;
+        for i in edge {
+            let [x, y, z] = g.positions[i];
+            g.positions.extend([[x, y, z], [x, y - 4., z]]);
+        }
+        for i in 0..cells as u32 {
+            let a = start + i * 2;
+            g.triangles
+                .extend([[a, a + 2, a + 1], [a + 2, a + 3, a + 1]]);
         }
     }
     let colors: Vec<_> = g
@@ -393,7 +394,11 @@ pub fn tick(world: &mut World) {
             };
             let mut geometry = mesh(built.geometry, built.cells);
             if palette.is_some() {
-                terrain_material::coordinates(&mut geometry, [0.; 2], 0.);
+                let continent = gray
+                    .source
+                    .saved()
+                    .is_some_and(|g| terrain_material::continental(g.bounds()));
+                terrain_material::coordinates(&mut geometry, [0.; 2], 0., continent);
             }
             let handle = world.resource_mut::<Assets<Mesh>>().add(geometry);
             let material = world
@@ -967,7 +972,18 @@ mod tests {
                 .as_float3()
                 .unwrap();
             assert_eq!(&points[..source.len()], source);
-            assert_eq!(points.len(), (cells + 1).pow(2) + cells * 8);
+            assert_eq!(points.len(), (cells + 1).pow(2) + (cells + 1) * 8);
+            let normals = result
+                .attribute(Mesh::ATTRIBUTE_NORMAL)
+                .unwrap()
+                .as_float3()
+                .unwrap();
+            let slope = Vec3::new(-0.03125, 1., -0.0625).normalize();
+            assert!(
+                normals[..source.len()]
+                    .iter()
+                    .all(|&n| Vec3::from(n).dot(slope) > 0.99999)
+            );
             assert!(result.indices().unwrap().iter().all(|i| i < points.len()));
             assert!(points.iter().all(|p| p.iter().all(|v| v.is_finite())));
             assert_eq!(

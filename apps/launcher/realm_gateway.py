@@ -51,8 +51,11 @@ class RealmGateway:
             raise GatewayUnavailable('Could not reach the realm gateway') from None
 
     def wait_ready(self, token, reservation, build, cancelled, progress, account_ready,
-                   *, seconds=300, interval=5):
-        deadline = time.monotonic() + seconds
+                   *, seconds=780, interval=5):
+        # The gateway allows up to twelve minutes for a reporting cold boot.
+        # Allow another minute for an earlier shutdown and the final HTTPS check.
+        started = time.monotonic()
+        deadline = started + seconds
         labels = {
             'offline': 'Waiting to start Theia…',
             'starting': 'Starting Theia…',
@@ -72,7 +75,10 @@ class RealmGateway:
                     raise InstallError('Theia is in maintenance')
                 if state == 'error' or state not in labels:
                     raise InstallError('Theia could not start')
-                progress(labels[state])
+                if state == 'initialising' and time.monotonic() - started >= 300:
+                    progress('Theia is still loading the realm. You can cancel and retry later.')
+                else:
+                    progress(labels[state])
                 if state == 'ready' and account_ready():
                     return
             until = min(deadline, time.monotonic() + interval)

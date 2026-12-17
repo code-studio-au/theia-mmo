@@ -41,7 +41,7 @@ struct Data {
     #[serde(default)]
     regions: Vec<regions::Region>,
 }
-const MAX_LANDMARKS: usize = 96;
+const MAX_LANDMARKS: usize = 192;
 impl Data {
     fn project(&self, xz: [f64; 2]) -> Option<Vec2> {
         if !(0..2)
@@ -528,7 +528,7 @@ fn setup(
                             Pin(i),
                             Node {
                                 position_type: PositionType::Absolute,
-                                width: px(22),
+                                width: px(pin_width(i)),
                                 height: px(22),
                                 border_radius: BorderRadius::MAX,
                                 justify_content: JustifyContent::Center,
@@ -558,6 +558,7 @@ fn setup(
                             .with_child((
                                 MapLabelText(i),
                                 label(&landmark.name, 13., Color::srgb(1., 0.92, 0.72)),
+                                TextLayout::no_wrap(),
                             ));
                         }
                     }
@@ -728,6 +729,46 @@ fn layout(size: Vec2, aspect: f32) -> (Vec2, Vec2) {
     let map = Vec2::new(map_width, map_width / aspect);
     (map, Vec2::new(map.x + 268., map.y.max(320.) + 136.))
 }
+
+fn pin_width(index: usize) -> f32 {
+    if index >= 99 { 30. } else { 22. }
+}
+
+// Prefer a name beside its pin, then try above and below. Reserve the pins
+// first so text never obscures a different destination. The sidebar remains
+// available for names that cannot fit at very small window sizes.
+fn place_name(map: Vec2, pin: Rect, size: Vec2, occupied: &mut Vec<Rect>) -> Option<Vec2> {
+    let margin = Vec2::splat(2.);
+    let limit = map - size - margin;
+    if size.min_element() <= 0. || limit.cmplt(margin).any() {
+        return None;
+    }
+    let centre = pin.center() - size * 0.5;
+    let left = pin.min - size - 4.;
+    let right = pin.max + 4.;
+    for candidate in [
+        Vec2::new(right.x, centre.y),
+        Vec2::new(left.x, centre.y),
+        Vec2::new(centre.x, left.y),
+        Vec2::new(centre.x, right.y),
+        Vec2::new(pin.center().x, left.y),
+        Vec2::new(pin.center().x, right.y),
+        Vec2::new(pin.center().x - size.x, left.y),
+        Vec2::new(pin.center().x - size.x, right.y),
+    ] {
+        let start = candidate.clamp(margin, limit);
+        let rect = Rect::from_corners(start - margin, start + size + margin);
+        if occupied
+            .iter()
+            .all(|other| rect.intersect(*other).is_empty())
+        {
+            occupied.push(rect);
+            return Some(start);
+        }
+    }
+    None
+}
+
 fn present(world: &mut World) {
     let data = world.resource::<Data>().clone();
     let ui = world.resource::<Ui>();
@@ -802,6 +843,7 @@ fn present(world: &mut World) {
         }
         transform.rotation = crate::minimap::heading_rotation(heading, data.north_positive_z);
     }
+    let mut occupied = vec![Rect::from_corners(Vec2::ZERO, Vec2::new(36., 38.))];
     for (pin, mut node, mut color) in world
         .query::<(&Pin, &mut Node, &mut BackgroundColor)>()
         .iter_mut(world)
@@ -809,11 +851,12 @@ fn present(world: &mut World) {
         let landmark = &data.landmarks[pin.0];
         let q = data.project(landmark.xz).unwrap() * map;
         node.display = if landmark.major || pin.0 == selected {
+            occupied.push(Rect::from_center_size(q, Vec2::new(pin_width(pin.0), 22.)));
             Display::Flex
         } else {
             Display::None
         };
-        node.left = px(q.x - 11.);
+        node.left = px(q.x - pin_width(pin.0) * 0.5);
         node.top = px(q.y - 11.);
         color.0 = if pin.0 == selected {
             Color::srgb(0.48, 0.25, 0.08)
@@ -821,10 +864,21 @@ fn present(world: &mut World) {
             PANEL
         };
     }
-    for (label, mut node) in world.query::<(&MapLabel, &mut Node)>().iter_mut(world) {
+    for (label, mut node, computed, mut visibility) in world
+        .query::<(&MapLabel, &mut Node, &ComputedNode, &mut Visibility)>()
+        .iter_mut(world)
+    {
         let q = data.project(data.landmarks[label.0].xz).unwrap() * map;
-        node.left = px(q.x + 14.);
-        node.top = px(q.y - 11.);
+        let pin = Rect::from_center_size(q, Vec2::new(pin_width(label.0), 22.));
+        let size = computed.size() * computed.inverse_scale_factor();
+        // Keep hidden names measurable so a resize can bring them back.
+        if let Some(start) = place_name(map, pin, size, &mut occupied) {
+            node.left = px(start.x);
+            node.top = px(start.y);
+            *visibility = Visibility::Inherited;
+        } else {
+            *visibility = Visibility::Hidden;
+        }
     }
     for (label, mut text) in world.query::<(&MapLabelText, &mut Text)>().iter_mut(world) {
         let name = match (map.x < 600., data.landmarks[label.0].name.as_str()) {

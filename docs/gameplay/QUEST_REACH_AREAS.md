@@ -41,10 +41,10 @@ their own attempt identity and compatibility design.
 ## Current implementation boundary
 
 The qualified geometry prerequisite is `theia_core::quests::areas`. Its separate
-strict schema-1 catalogue requires stable IDs, positive revision and 1–32 named
+strict schema-1 catalogue requires stable IDs, positive revision and 1–384 named
 axis-aligned boxes. Each endpoint is a checked f64 global position. Extents are
-1–1024 metres on all axes; the entire input is at most 16 KiB. These are
-development safeguards, not final world/campaign limits. Overlap is allowed and
+1–1024 metres on all axes. The entire input is at most 192 KiB. Each area can
+link to 32 map objectives, with 512 links overall. Overlap is allowed and
 definition IDs are unique; the catalogue ID cannot alias an area.
 
 The pure predicate checks all three dimensions without a global f32 conversion.
@@ -63,9 +63,9 @@ and qualified by the regression below. Offline registry/compiler and review
 support retain the new area selector. Opt-in World/reference binding and alive
 occupancy sampling and durable storage/worker proposals are now qualified below.
 Retained owner routing, normal-launch installation and the combined native/SQL
-area quest are qualified below. Existing quest schema 1, its
-32-quest/512-objective/64-KiB bounds and the qualified normal manifests stay in
-place. This slice does not implement runtime multi-pack loading or saved-content
+area quest are qualified below. Existing quest schema 1 remains supported.
+The current closed catalogue supports 192 quests and 768 objectives within
+512 KiB. This slice does not implement runtime multi-pack loading or saved-content
 migration.
 
 ## Concrete acceptance
@@ -127,7 +127,7 @@ area objective; old-kind-only output remains schema 1. Stable area references
 cannot alias quest/stage/objective definitions, including across source packs.
 
 `Journal::prepare_reached_areas` seals eligible quest, definition version, active
-stage and area. It is bounded to 32 input areas / 128 eligible goals (16 active
+stage and area. It is bounded to 384 input areas and 128 eligible goals (16 active
 quests × 8 objectives). `propose_reached_areas` applies to those original stages
 only. Same-stage progress changes do not invalidate the original observation;
 later stages and later acceptances cannot consume it. Replays saturate without

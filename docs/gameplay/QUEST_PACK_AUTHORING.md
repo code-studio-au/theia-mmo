@@ -71,8 +71,8 @@ area-free manifests refuse this kind. Do not ship campaign area quests yet.
 
 # Executable quest packs and offline registry
 
-The offline registry lets authors validate more than 32 quests across manageable
-files. The current playable still loads one closed catalogue of at most 32 quests.
+The offline registry lets authors validate more than 192 quests across manageable
+files. The current playable loads one closed catalogue of at most 192 quests.
 Passing this checker does not yet make a cross-pack campaign loadable in the game.
 The [quest engine agreement](QUEST_ENGINE.md) defines the supported gameplay
 subset; narrative planning documents remain separate from executable definitions.
@@ -178,11 +178,11 @@ provenance while leaving compiled bytes unchanged when definitions are unchanged
 Objective presentation order is preserved. The result passes the existing closed
 `Catalog::from_json` parser; no partially linked catalogue is exposed to journals.
 
-The whole dependency closure must fit **32 quests, 512 objectives and 64 KiB**.
+The whole dependency closure must fit **192 quests, 768 objectives and 512 KiB**.
 The compiler refuses larger closures rather than dropping prerequisites, stages
 or objectives. A long campaign chain can therefore validate globally yet still
 require the future runtime/history work before it can be played across packs.
-Selection files are regular JSON files bounded to 8 KiB, schema 1, with 1–32
+Selection files are regular JSON files bounded to 8 KiB, schema 1, with 1–192
 distinct valid root IDs and a positive output revision.
 
 Run the existing gameplay manifest validator with the compiled catalogue selected
@@ -196,17 +196,18 @@ incompatible content instead of migrating character progress automatically.
 
 | Input | Bound |
 | --- | --- |
-| Index | 16 KiB; schema 1; positive revision |
-| Pack paths | 1–32 distinct files; at most 256 ASCII bytes per path |
-| Individual catalogue | 64 KiB; 1–32 quests; at most 512 objectives |
-| Combined catalogue bytes | 2 MiB; index is separate |
-| Combined quests | At most 1,024 under the above bounds |
-| Per quest/stage | Eight stages per quest, eight objectives per stage, 32 prerequisites per quest |
+| Index | 16 KiB, schema 1, positive revision |
+| Pack paths | 1–32 distinct files, at most 256 ASCII bytes per path |
+| Individual catalogue | 512 KiB, 1–192 quests, at most 768 objectives |
+| Combined catalogue bytes | 16 MiB plus the index |
+| Combined quests | At most 6,144 under the above bounds |
+| Per quest/stage | Eight stages per quest, eight objectives per stage, up to 192 prerequisite references per quest |
 | Successful report | 32 KiB |
 
-These are offline development safeguards. A synthetic full 1,024-quest chain at
-the 2-MiB input boundary is tested; it is not proof of authored campaign quality,
-runtime loading or server population capacity. Production limits require
+These are offline development safeguards. The registry regression tests a
+synthetic 6,144-quest chain at the 16-MiB input boundary and rejects a cycle.
+The closed catalogue and the retained runtime history still share the 192-quest
+limit. Production limits require
 measurements and an explicit loading/history design.
 
 ## What remains before runtime packs
@@ -291,14 +292,14 @@ catalogues, unsupported planning fields, nonregular/oversized inputs and output
 budget overflow refuse. Exit success means a valid review was produced, not that
 an update is approved or safe to apply. No narrative text is copied into reports.
 
-Each input keeps the current 64-KiB/32-quest closed-catalogue limits. The union has
-at most 64 quest IDs and output is bounded to 32 KiB. Seven focused checks include
+Each input keeps the current 512-KiB/192-quest closed-catalogue limits. The union has
+at most 384 quest IDs and output is bounded to 256 KiB. The focused checks include
 maximum-length IDs/union size, presentation/layout normalization, missing version
-bumps, regressions, unsupported input and deterministic output. All 65 current
-authoring-example checks (47 gameplay, 11 pack/compiler, 7 update review), formatting
-and workspace/all-target denied-warning Clippy pass. Actual built CLI proof
-verifies exact hashes, input preservation, deterministic output and refusals.
-Preserve `build/quest-update-review-qualified-v1-20261103`.
+bumps, regressions, unsupported input and deterministic output. The December
+continental pass ran the ten update checks and eleven pack/compiler checks.
+The earlier CLI proof in `build/quest-update-review-qualified-v1-20261103`
+records exact hashes, input preservation, deterministic output and refusals
+for its original revision.
 
 **Today's runtime still refuses changed catalogue bytes against existing saved
 journal identity, including presentation/layout-only edits.** A higher version or
@@ -357,7 +358,7 @@ This check grants no credit, changes no file, installs no catalogue and migrates
 no save. It does not validate NPC/creature existence, loot probability, XP binding,
 transport admission or gameplay balance. Validate the full gameplay manifest
 before installing content in the game. The compiled catalogue remains subject
-to the existing 32-quest runtime development limit.
+to the 192-quest runtime development limit.
 
 Authoring-check qualification, 6 November 2026 (P3-11 / P3-15): five focused
 Linux tests pass at `build/quest-document-authoring-tests-v2-20261106.log`.

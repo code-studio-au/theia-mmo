@@ -1,12 +1,11 @@
 //! Codec-only synthetic journals. No actor entitlement, SQL or encrypted runtime.
 use serde_json::json;
-use std::sync::Arc;
 use theia_core::{
     content::ContentId,
     identity::{EntityId, EntityKey, WorldEpoch},
     quests::{
-        catalog::EventKey,
-        journal::{Journal, Progress, Status},
+        catalog::{EventKey, MAX_QUESTS, MAX_TOTAL_OBJECTIVES},
+        journal::{Journal, MAX_ACTIVE_QUESTS, MAX_JOURNAL_BYTES, Progress, Status},
     },
 };
 use theia_network::{
@@ -102,7 +101,7 @@ fn malformed_noncanonical_truncated_and_foreign_frames_refuse() {
     assert!(State::decode(&extra, &p).is_err());
     for (at, value) in [
         (0, b'X'),
-        (60, 33),
+        (60, (MAX_QUESTS + 1) as u8),
         (61, 255),
         (70, 0),
         (71, 255),
@@ -173,45 +172,52 @@ fn valid_but_regressed_missing_completed_or_conflicting_states_refuse() {
     assert!(all[1].validate_successor(&p, wrong, None).is_err());
 }
 #[test]
-fn maximum_catalogue_objective_state_fits_one_small_reliable_frame() {
+fn maximum_history_roundtrips_persistent_snapshots_and_reliable_renet_event() {
+    use theia_network::renet_transport::{EVENT_CHANNEL, connection_config};
+    // Force the longest legal stable IDs and fill every objective slot.
     let mut quests = Vec::new();
-    for q in 0..32 {
-        let stages:Vec<_>=(0..2).map(|s| {
-            let objectives:Vec<_>=(0..8).map(|o|json!({"id":format!("o{q:02}{s}{o}"),"label":"Kill","kind":"kill","creature":format!("c{o}"),"required":1})).collect();
-            let mut stage=json!({"id":format!("s{q:02}{s}"),"completion":{"kind":"all"},"objectives":objectives});
-            if s==0 {stage["next"]=json!(format!("s{q:02}1"));}stage
-        }).collect();
-        quests.push(json!({"id":format!("q{q:02}"),"version":1,"title":"Quest","description":"Test.","prerequisites":[],"giver":"guide","turn_in":"guide","repeat_policy":"once","credit_scope":"character","experience":0,"start_stage":format!("s{q:02}0"),"stages":stages}));
+    for q in 0..MAX_QUESTS {
+        // Distribute slots round-robin, including when the limits divide evenly.
+        let count = (q..MAX_TOTAL_OBJECTIVES).step_by(MAX_QUESTS).count();
+        let objectives: Vec<_> = (0..count)
+            .map(|o| {
+                json!({
+                    "id": format!("o{:095}",q * 8 + o), "label":"Kill",
+                    "kind":"kill","creature":format!("c{o}"),"required":1
+                })
+            })
+            .collect();
+        let stage = format!("s{q:095}");
+        quests.push(json!({
+            "id":format!("q{q:095}"),"version":1,"title":"Quest","description":"Test.",
+            "prerequisites":[],"giver":"guide","turn_in":"guide","repeat_policy":"once",
+            "credit_scope":"character","experience":0,"start_stage":stage,
+            "stages":[{"id":stage,"completion":{"kind":"all"},"objectives":objectives}]
+        }));
     }
     let bytes = serde_json::to_vec(
         &json!({"schema":1,"id":"maximum-fixture","revision":1,"quests":quests}),
     )
     .unwrap();
     let xp = theia_network::progression_wire::Profile::from_json(XP).unwrap();
-    let p = Arc::new(Profile::from_json(&bytes, &xp).unwrap());
+    let p = Profile::from_json(&bytes, &xp).unwrap();
     let mut entries = Vec::new();
     for (n, definition) in p.catalog().quests().enumerate() {
-        let complete = n < 16;
-        let counts = definition
+        let complete = n < MAX_QUESTS - MAX_ACTIVE_QUESTS;
+        let counts: Vec<_> = definition
             .stages()
             .flat_map(|s| s.objectives())
             .map(|o| (o.id().clone(), u32::from(complete)))
             .collect();
-        let stage = definition
-            .stages()
-            .nth(usize::from(complete))
-            .unwrap()
-            .id()
-            .clone();
         let progress = Progress::from_parts(
             definition,
-            if complete { 18 } else { 1 },
+            if complete { 2 + counts.len() as u64 } else { 1 },
             if complete {
                 Status::Completed
             } else {
                 Status::Active
             },
-            stage,
+            definition.start_stage().clone(),
             counts,
         )
         .unwrap();
@@ -222,11 +228,41 @@ fn maximum_catalogue_objective_state_fits_one_small_reliable_frame() {
         100,
         Journal::from_progress(p.catalog(), entries).unwrap(),
     );
+    let snapshot = s.journal.snapshot(p.catalog()).unwrap();
+    assert!(snapshot.len() > 64 * 1024 && snapshot.len() <= MAX_JOURNAL_BYTES);
+    assert_eq!(Journal::restore(p.catalog(), &snapshot).unwrap(), s.journal);
+    let rows = s.journal.quest_snapshots(p.catalog()).unwrap();
+    assert_eq!(rows.len(), MAX_QUESTS);
+    assert!(rows.iter().all(|row| row.bytes.len() <= 64 * 1024));
+    assert_eq!(
+        Journal::restore_quests(p.catalog(), &rows).unwrap(),
+        s.journal
+    );
+
     let frame = s.encode(&p).unwrap();
     assert_eq!(frame.len(), MAX_STATE_BYTES);
-    assert_eq!(MAX_STATE_BYTES, 925);
-    assert!(frame.len() < theia_network::renet_transport::CHANNEL_MEMORY_BYTES);
-    assert_eq!(State::decode(&frame, &p).unwrap(), s);
+    assert_eq!(MAX_STATE_BYTES, 2941);
+    // A maximum journal exceeds the 2400-byte tick allowance. Reverse the
+    // fragments within each tick and verify that no partial state is delivered.
+    let mut server = renet::RenetServer::new(connection_config());
+    let mut client = server.new_local_client(1);
+    assert!(server.can_send_message(1, EVENT_CHANNEL, frame.len()));
+    server.send_message(1, EVENT_CHANNEL, frame.clone());
+    for tick in 0..2 {
+        if tick > 0 {
+            assert!(client.receive_message(EVENT_CHANNEL).is_none());
+            server.update(std::time::Duration::from_millis(33));
+        }
+        let packets = server.get_packets_to_send(1).unwrap();
+        assert!(!packets.is_empty());
+        for packet in packets.into_iter().rev() {
+            assert!(client.receive_message(EVENT_CHANNEL).is_none());
+            client.process_packet(&packet);
+        }
+    }
+    let received = client.receive_message(EVENT_CHANNEL).unwrap();
+    assert_eq!(&received[..], frame);
+    assert_eq!(State::decode(&received, &p).unwrap(), s);
 }
 
 #[test]

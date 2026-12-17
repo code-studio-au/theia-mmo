@@ -114,6 +114,24 @@ fn sky() -> Image {
     sky
 }
 
+use crate::fantasy_ui::graphics::ViewDistance;
+
+pub(super) fn continental_fog(world: &mut World, view: ViewDistance) {
+    // Keep the harbour skyline readable across the basin. Fade the horizon
+    // before the edge of the available ground at each streaming distance.
+    let density = match view {
+        ViewDistance::Nearby => 0.00315,
+        ViewDistance::Far => 0.00175,
+        ViewDistance::Maximum => 0.00125,
+    };
+    for mut fog in world
+        .query_filtered::<&mut DistanceFog, crate::frontend::WorldCamera>()
+        .iter_mut(world)
+    {
+        fog.falloff = FogFalloff::ExponentialSquared { density };
+    }
+}
+
 pub(super) fn install(world: &mut World) {
     let image = world.resource_mut::<Assets<Image>>().add(sky());
     let cameras: Vec<_> = world
@@ -182,7 +200,21 @@ fn sky_and_lighting_do_not_change_portrait_cameras_or_preview_lights() {
     let light = world.spawn(DirectionalLight::default()).id();
     install(&mut world);
     assert!(world.get::<Skybox>(camera).unwrap().image.is_some());
-    assert!(world.get::<DistanceFog>(camera).is_some());
+    assert!(matches!(
+        world.get::<DistanceFog>(camera).unwrap().falloff,
+        FogFalloff::ExponentialSquared { density: 0.0038 }
+    ));
+    let mut previous = 0.0038;
+    for view in ViewDistance::ALL {
+        continental_fog(&mut world, view);
+        let FogFalloff::ExponentialSquared { density } =
+            world.get::<DistanceFog>(camera).unwrap().falloff
+        else {
+            panic!("Expected exponential fog");
+        };
+        assert!(density > 0. && density < previous);
+        previous = density;
+    }
     assert!(world.get::<Skybox>(portrait).is_none());
     assert!(world.get::<DistanceFog>(portrait).is_none());
     assert_eq!(

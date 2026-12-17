@@ -159,14 +159,15 @@ fn invalid_planning_or_oversized_input_cannot_be_reviewed() {
 }
 #[test]
 fn maximum_union_report_is_bounded_and_deterministic() {
+    use theia_core::quests::catalog::MAX_QUESTS;
     fn catalogue(prefix: &str) -> Input {
-        let quests:Vec<_>=(0..32).map(|n|{let prefix_id=format!("theia.test.{prefix}.{n:02}.");let id=format!("{prefix_id}{}","a".repeat(96-prefix_id.len()));json!({"id":id,"version":1,"title":"Title","description":"Description","prerequisites":[],"giver":"theia.test.guide","turn_in":"theia.test.guide","repeat_policy":"once","credit_scope":"character","experience":0,"start_stage":format!("theia.test.{prefix}.stage.{n}"),"stages":[{"id":format!("theia.test.{prefix}.stage.{n}"),"next":null,"completion":{"kind":"all"},"objectives":[{"kind":"npc_interaction","id":format!("theia.test.{prefix}.objective.{n}"),"label":"Label","npc":"theia.test.guide","interaction":"theia.test.greeting"}]}]})}).collect();
+        let quests:Vec<_>=(0..MAX_QUESTS).map(|n|{let prefix_id=format!("theia.test.{prefix}.{n:02}.");let id=format!("{prefix_id}{}","a".repeat(96-prefix_id.len()));json!({"id":id,"version":1,"title":"Title","description":"Description","prerequisites":[],"giver":"theia.test.guide","turn_in":"theia.test.guide","repeat_policy":"once","credit_scope":"character","experience":0,"start_stage":format!("theia.test.{prefix}.stage.{n}"),"stages":[{"id":format!("theia.test.{prefix}.stage.{n}"),"next":null,"completion":{"kind":"all"},"objectives":[{"kind":"npc_interaction","id":format!("theia.test.{prefix}.objective.{n}"),"label":"Label","npc":"theia.test.guide","interaction":"theia.test.greeting"}]}]})}).collect();
         input(&json!({"schema":1,"id":"theia.test.catalogue","revision":1,"quests":quests}))
     }
     let a = catalogue("old");
     let b = catalogue("new");
     let bytes = report_bytes(&a, &b).unwrap();
-    assert_eq!(compare(&a, &b).quests.len(), 64);
+    assert_eq!(compare(&a, &b).quests.len(), 2 * MAX_QUESTS);
     assert!(bytes.len() <= MAX_REPORT_BYTES);
     assert_eq!(bytes, report_bytes(&a, &b).unwrap());
 }

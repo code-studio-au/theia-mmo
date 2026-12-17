@@ -405,6 +405,8 @@ fn check(
         }
         if let Some(contacts) = guide.catalog() {
             contacts.validate_quest_contacts(&catalog)?;
+        } else {
+            guide.profile().validate_choice_requirements(&catalog)?;
         }
         for quest in catalog.quests() {
             if guide.contact(quest.giver()).is_none() || guide.contact(quest.turn_in()).is_none() {
@@ -423,7 +425,12 @@ fn check(
                                 .into(),
                         );
                     }
-                    quests::catalog::EventKey::Kill(id) if !declared(id) => {
+                    // The saved group must resolve to an actual hostile at World admission.
+                    quests::catalog::EventKey::Kill(id)
+                        if !declared(id)
+                            && !(creature.aggro().is_some()
+                                && quests::catalog::foe::group(id).is_some()) =>
+                    {
                         return Err("Journal references an undeclared creature".into());
                     }
                     quests::catalog::EventKey::NpcInteraction { npc, interaction }

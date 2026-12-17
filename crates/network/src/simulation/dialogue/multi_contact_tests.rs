@@ -81,7 +81,12 @@ fn regional_contacts_keep_nearest_and_open_in_one_ordered_presence() {
         &residents[MAX_CONTACTS - MAX_VISIBLE_CONTACTS + 1..]
     );
     let bytes = wire::encode_presence(&presence, &profile).unwrap();
-    assert_eq!(bytes.len(), 709);
+    assert!(bytes.starts_with(wire::WIDE_CONTACTS_TAG));
+    assert_eq!(bytes.len(), wire::MAX_CONTACTS_BYTES);
+    let mut invalid = bytes.clone();
+    invalid[53..55].copy_from_slice(&u16::MAX.to_le_bytes());
+    assert!(wire::decode_presence(&invalid, &profile, presence.actor).is_err());
+    assert!(wire::decode_presence(&bytes[..bytes.len() - 1], &profile, presence.actor).is_err());
     assert_eq!(
         wire::decode_presence(&bytes, &profile, presence.actor).unwrap(),
         presence

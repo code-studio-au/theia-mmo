@@ -249,17 +249,17 @@ mod chunk_tests {
             span: 2.,
             ..Frame::default()
         };
-        frame.focus_bounded(point(-2500.), [point(-2560.), point(2560.), point(2600.)]);
+        frame.focus_bounded(point(-4500.), [point(-4608.), point(4608.), point(4700.)]);
         assert_eq!(frame.render.origin(), frame.content.origin());
         assert_eq!(frame.revision, 0);
-        assert_eq!(frame.project(point(2600.)).x, 2600.);
+        assert_eq!(frame.project(point(4700.)).x, 4700.);
         // The old local pose/remote endpoints still need projection during a
         // teleport/recovery frame, before presentation replaces/removes them.
-        frame.focus_bounded(point(-2500.), [point(-2500.)]);
+        frame.focus_bounded(point(-4500.), [point(-4500.)]);
         assert!(frame.revision > 0);
-        frame.focus_bounded(point(2600.), [point(-2500.), point(2600.)]);
+        frame.focus_bounded(point(4700.), [point(-4500.), point(4700.)]);
         assert_eq!(frame.render.origin(), frame.content.origin());
-        assert_eq!(frame.project(point(-2500.)).x, -2500.);
-        assert_eq!(frame.project(point(2600.)).x, 2600.);
+        assert_eq!(frame.project(point(-4500.)).x, -4500.);
+        assert_eq!(frame.project(point(4700.)).x, 4700.);
     }
 }

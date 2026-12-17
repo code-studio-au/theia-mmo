@@ -247,7 +247,7 @@ mod tests {
         assert_eq!(visible(&mut app), 4);
         assert_eq!(app.world().resource::<Scene>().locations[0].local.x, 2.);
         let mut outside = context();
-        outside.pickups[0].position = GlobalPosition::new([0.; 3]).unwrap();
+        outside.pickups[0].position = GlobalPosition::new([-1., 0., 0.]).unwrap();
         app.world_mut().resource_mut::<Session>().quest_context = Some(outside);
         app.update();
         assert_eq!(visible(&mut app), 0);

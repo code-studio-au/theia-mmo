@@ -251,6 +251,15 @@ impl World {
         actor: u64,
         request: &crate::dialogue::Request,
     ) -> Result<Option<Occurrence>, crate::dialogue::Rejection> {
+        self.interact_observed_journal(prepared, actor, request, None)
+    }
+    pub(crate) fn interact_observed_journal(
+        &mut self,
+        prepared: &Prepared,
+        actor: u64,
+        request: &crate::dialogue::Request,
+        journal: Option<&theia_core::quests::journal::Journal>,
+    ) -> Result<Option<Occurrence>, crate::dialogue::Rejection> {
         use crate::dialogue::{Action, Rejection};
         if prepared.epoch != self.epoch() || prepared.world != self.identity() {
             return Err(Rejection::Unavailable);
@@ -275,7 +284,11 @@ impl World {
         };
         // The existing authority checks actual actor life, guide incarnation,
         // offered current node, 3D range, revision, sequence and rate limit.
-        self.interact(actor, request)?;
+        self.interact_with_progress(
+            actor,
+            request,
+            journal.map(|j| (prepared.catalog.as_ref(), j)),
+        )?;
         let Some(event) = event else { return Ok(None) };
         let actor = self.entity_key(actor).ok_or(Rejection::Unavailable)?;
         let mut bytes = b"theia-journal-dialogue-occurrence-v1\0".to_vec();
@@ -379,6 +392,8 @@ impl World {
         let dialogue = guide.profile.as_ref();
         if let Some(contacts) = dialogue.catalog() {
             contacts.validate_quest_contacts(catalog)?;
+        } else {
+            dialogue.profile().validate_choice_requirements(catalog)?;
         }
         if let Some(documents) = documents {
             documents.validate_quests(catalog)?;
@@ -436,7 +451,7 @@ impl World {
                                 return Err("Reach-area objectives require an explicitly installed area profile".into());
                             }
                         }
-                        EventKey::Kill(creature) if !self.has_creature_definition(creature) => {
+                        EventKey::Kill(creature) if !self.has_quest_creature(creature) => {
                             return Err("Quest creature is not installed in this World".into());
                         }
                         EventKey::NpcInteraction { npc, interaction }
@@ -859,14 +874,15 @@ mod tests {
                     .is_err()
             );
         }
-        let mut data: Value = serde_json::from_slice(DATA).unwrap();
-        data["quests"][1]["stages"][0]["objectives"][0]["creature"] =
-            json!("theia.dev.absent-creature");
-        assert!(
-            world
-                .validate_quest_journal_references(&catalog(data))
-                .is_err()
-        );
+        for missing in ["theia.dev.absent-creature", "theia.foe.group.93030"] {
+            let mut data: Value = serde_json::from_slice(DATA).unwrap();
+            data["quests"][1]["stages"][0]["objectives"][0]["creature"] = json!(missing);
+            assert!(
+                world
+                    .validate_quest_journal_references(&catalog(data))
+                    .is_err()
+            );
+        }
         for field in ["npc", "interaction"] {
             let mut data: Value = serde_json::from_slice(DATA).unwrap();
             data["quests"][0]["stages"][0]["objectives"][0][field] =

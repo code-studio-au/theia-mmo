@@ -401,7 +401,10 @@ fn distant_loaded_actors_use_a_bounded_common_wire_frame_after_join_and_departur
     let left = world.join().unwrap();
     let right = world.join().unwrap();
     let snapshot = world.step();
-    assert_eq!(snapshot.origin, world.origin());
+    // Both chunks now fit the 8192 m frame following the first actor.
+    let common = [-2560., 0., 0.];
+    assert_eq!(snapshot.origin, common);
+    assert_eq!(snapshot.players.len(), 2);
     for player in &snapshot.players {
         assert_eq!(
             snapshot.global_position(player),
@@ -419,11 +422,14 @@ fn distant_loaded_actors_use_a_bounded_common_wire_frame_after_join_and_departur
     world.join().unwrap();
     world.join().unwrap();
     let snapshot = world.step();
-    assert_eq!(
-        snapshot.origin,
-        world.origin(),
-        "Fresh distant admission must restore a common bounded frame"
-    );
+    assert_eq!(snapshot.origin, common);
+    assert_eq!(snapshot.players.len(), 3);
+    for player in &snapshot.players {
+        assert_eq!(
+            snapshot.global_position(player),
+            world.global_position(player.id)
+        );
+    }
     assert_eq!(world.movement_recoveries(), 0);
 }
 

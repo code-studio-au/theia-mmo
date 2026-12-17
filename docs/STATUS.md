@@ -4,6 +4,209 @@ Dated implementation and verification evidence. Historical next steps and permis
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+17 December 2026 — P3-07, P5-23, P6-09 full realm release preparation
+
+The Linux 0.1.0.17 export has 42,781 files. Launcher 0.1.21 can verify the
+larger signed manifest and checks for its own update before offering the
+game. The server package includes a separately pinned cache for all 66,726
+field homes. Local server startup with this cache peaked at 4,223,408 KiB
+before account admission. The Sydney rehearsal uses compressed paging with
+4 GiB of backing on the existing encrypted volume and Standard CPU credits.
+The [gateway](../infrastructure/gateway/README.md) allows extra loading time
+while the host continues reporting. Readiness still requires the game.
+
+On an isolated database copy, translated Millhaven coordinates preserved
+three saved joins and appearances. The save checker loaded both inventories,
+both progression records and both journal heads with one active and one
+completed quest. The source database is retained for rollback. These checks
+exercise the server's save and movement code without a hosted player login.
+
+17 December 2026 — P1-10, P3-07/11/12/13/15, P4-02, P5-08/09/17/19 Covenant R16
+
+The [local full realm](../content/zones/covenant/CONTINENT.md) now uses
+the `frontier` draft. Seven Roads and R15 remain available. The
+[twenty-zone review](../content/zones/covenant/REVIEW.md) covers six
+public workplaces, nine roadside stops, 21 travellers and the ten new
+optional quests. The draft has 610,310 scenery placements, 508 lights,
+584 speaking posts, 192 landmarks and 67,944 population actors. The
+authority verified 66,726 independent field homes. The longest sampled
+distance from a road to a landmark or speaker fell from 1,481 to 486 m.
+The steep terrain pass left no dry 128 m square wholly inside a single
+region without a scenery origin.
+
+Four fresh characters each completed their opening itinerary, reached
+level 20 and retained 9,650 XP and their state on PostgreSQL restart.
+Two further runs each completed the full 192 quests and restored the
+journal and inventory. Together these covered 26 answers across 13
+branching stages. The Human handoff through Q036 also passed. The
+quest catalogue SHA-256 is
+`912300598db71de4b4e44d68c0315cd095a64aced024e9647fcab95db14fec62`.
+The driver skips travel between objectives. The separate movement tests
+passed 278 roads over 103,462.3 m each way, 110 other routes in both
+directions, 584 speaker approaches, ten quest markers and five escorts.
+The freight road passed 5,698 controller samples. All six new yard
+routes connect to the road centreline, including access to the two
+workplaces that the straight-line approach check missed.
+
+The editor reserves peaceful as well as combat escort routes. The
+server can reuse the navigation query from population admission for
+escort planning. Equality with a fresh query, identity mismatch,
+wrong-layer refusal and patch release passed on the actual package.
+The Linux release binaries built offline. The selected Rust run passed
+1,543 tests with 56 ignored. The controller, cache and capture tests
+above and below ran separately. The network library rerun passed 586.
+Formatting, denied-warning Clippy and all 135 Covenant Python tests
+passed. The five capitals and three alternate homeland starts each
+matched the base zone except for spawn. The compiled gameplay files
+and field enemy placements were byte-identical across those starts.
+
+The Bevy review used Linux Vulkan on the AMD Radeon RX 7900 XTX
+(RADV NAVI31, Mesa 26.3.2). All 208 offscreen views reported ready
+scenes and pipelines. The curated gallery at
+`build/covenant-realm/covenant-crowns/inspection/index.html` includes
+172 of these and one R15 comparison. The survey cameras omit the HUD
+and moving population. Three additional screenshots show the running
+client. The gallery and viewer passed local Chrome checks at 1300 and
+390 pixels wide.
+
+A separate 1280 × 800 Xvfb check used the Linux client on Mesa 26.3.2
+llvmpipe Vulkan, a local server, a temporary account and PostgreSQL.
+The fresh Human character loaded at a checkpoint at Elara, opened the
+realm map, accepted *Before the Next Caravan*, walked west with keyboard
+input and spoke to Darian. The server credited the first objective and
+the tracker prompted the player to speak to Anwen. The remaining risks
+include combat pacing, quiet late regions, dark halls and camera
+occlusion. These results cover the local build only.
+
+17 December 2026 — P1-10, P3-07/11/12/13/15, P4-02, P5-08/09/17/19 Covenant R15
+
+The [local realm and starting guide](../content/zones/covenant/CONTINENT.md)
+now includes five capitals and 184 landmarks. Kar Durn, Drom Kar and
+Sylvaren have new racial districts. The 20-region layer has 560,017
+placements and 481 lights. The 502 speaking posts use the animated
+Sidekick player rigs. Pirates, pirate captains, witches and dark elves
+use skinned Sidekick enemy exports. The authority admitted 67,944
+population actors, including 58,087 enemies and 9,825 animals.
+
+The four opening routes on fresh local characters reached level 20
+and retained 9,650 XP on restart. Human and Aelari each completed 34
+quests without death. Dwarf and Korrath each completed 40 with two
+deaths and normal respawns. Two additional characters each completed
+all 182 quests including local work and the Tidehold handoff. Together
+they covered all 18 answers at nine choice stages. Each restored its bag
+and journal after PostgreSQL restart. The quest catalogue SHA-256 is
+`79ab48460ef3392a7701834e2896c479d950bb73ce340f0a26c79b7923ec760f`.
+These are local simulation checks with travel shortcuts. The story
+registers guide the adaptations. Some events use checkpoint and
+dialogue steps in place of moving or persistent changes to the world.
+
+The independent controller checks covered 278 roads over 103,462.3 m
+each way, 104 additional routes, 502 NPC approaches, six quest markers
+and a grounded escort. The freight route passed 5,698 capsule samples.
+Both sides of Stoneford and the mine camera passed. The selected Rust
+test binaries passed 1,542 tests with 55 ignored in that run. The world
+checks above ran separately. The largest journal frame reassembled across two Renet
+send budgets. Another 21 authoring checks passed, including comparison of
+two disjoint 192-quest catalogues. Formatting, denied-warning Clippy and
+release builds passed.
+All 128 Covenant Python tests passed. Each of the five capital and three
+additional homeland start packages matched the base zone except for spawn.
+Byte-identical terrain meshes, tiles and creature models can share disk
+blocks across these immutable packages.
+
+A separate 1280 × 800 Xvfb test used the real client, local server,
+temporary account and Mesa software Vulkan. A fresh Human character loaded
+at a test checkpoint beside Elara, opened the map, accepted *Before the
+Next Caravan*, walked west to Darian using keyboard input and earned the
+first objective. The remaining 1–20 checks used the local simulation driver.
+
+The Linux Vulkan review used the AMD Radeon RX 7900 XTX (RADV NAVI31,
+Mesa 26.3.2). The local gallery in
+`build/covenant-realm/covenant-crowns/final/index.html` contains 106
+captures covering the twenty settlements, boundaries, royal and civic
+rooms, inhabitants and harbour visibility at three distances. Bare
+cliffs and quiet later campaign stops still warrant art review. These
+checks do not establish Windows execution, multiplayer capacity, a
+complete walking playthrough or release readiness.
+
+17 December 2026 — P1-10, P3-07/11/12/13/15, P4-02, P5-08/09/17/19 Covenant continent
+
+The [opt-in Covenant Realm](../content/zones/covenant/CONTINENT.md)
+restores the 16 km square survey at 2 m spacing. All 15,625 imported
+terrain tiles matched the source heights, including their shared edges.
+The map has 20 regions and 154 landmarks. The rebuilt royal court is in
+H3 and the much larger alliance harbour is on the S1 coast. The derived
+world uses 503,366 regional placements, 363 speaking contacts, 58 quest
+areas and nine ground items. Navigation accepted 67,043 of 67,811 field
+homes. The export excludes the other 768. The final population contains
+58,249 enemies, 9,876 wildlife and 32 other actors.
+
+The main 21 quests and both runs of the complete 75-quest journal each
+survived a fresh-process PostgreSQL reload with 9,650 XP. The two full
+runs took different dialogue choices at Q015 and Q034. The automated
+runner skips travel and uses a private database. The new locations retain
+current encounter tiers and the existing campaign. Higher-level progression,
+upper palace floors, sailing and a full subterranean city remain open.
+
+In separate controller tests, 246 roads covered 95,220.5 m each way
+over 2,285,504 walking ticks. All 53 additional routes, 363 contact
+approaches, six quest markers and the escort passed. The freight road
+passed 5,698 capsule samples. Stoneford passed from both banks and
+the mine passed the third-person camera check. The selected Rust suites
+passed 1,466 tests in addition to these five travel checks. All 84 Covenant
+Python tests passed, including contour, chart and capital start checks.
+
+Linux Vulkan offscreen review passed 25 camera views on the AMD Radeon
+RX 7900 XTX (RADV NAVI31, Mesa 26.3.2). This includes all three view
+distances at one harbour camera. These captures check the terrain,
+skyline and static scenery. They do not establish frame rate, player
+capacity, Windows support or a release decision.
+
+The private 1280 × 800 Xvfb login check used Mesa software Vulkan because
+the Radeon driver lacked a compatible presentation mode on that display.
+The client created a character, restored a test checkpoint beside Elara
+at 5767, 8521, opened the world map, accepted Q001, walked west and
+received the first objective credit through Darian’s dialogue.
+The final client also entered Tidehold directly at 12848, 8512 without a
+checkpoint. At 1280 × 800, all 20 major names fit the chart after allowing
+labels to change sides around other pins and the map edges. Smaller charts
+can omit a name if it cannot fit. All destinations remain in the sidebar.
+
+17 December 2026 — P3-07/11/12/15, P5-17 local Human campaign and Tidehold
+
+The [local campaign draft](../content/zones/covenant/campaign/README.md)
+adds 36 Human and transition quests and seven Dwarven and Aelari entries.
+The 32 prior jobs retain independent IDs. The editor exported 54,988 actors,
+including Captain Sorn and 33 more contacts. Both reassigned Stoneford patrols
+passed navigation. All 53,874 individual homes were admitted and all field
+enemies retained patrols. The regional layer adds a shared dispatch court,
+a 795 m harbour approach, Tidehold’s offices and three quays.
+
+Linux world revision 10, quest file SHA-256
+`0c86a6c5bcfe8a3dbcf052a15a60d0ea4c26a8a58121b4c242373ae24bb53474`.
+The server example completed 21/21 required quests with no other work,
+then 75/75 twice with opposite decisions for Q015 and Q034. All five
+incorrect replies left their objectives open on both complete runs. All
+three independent PostgreSQL restarts restored journal, inventory and XP
+at the level-20 cap of 9,650. The example uses development travel, equipment
+and local peer observations. It exercises combat and quest transactions
+without simulating a remote login or walking between every objective.
+
+The controller independently walked 124 roads, 32,419.1 m each way,
+and verified 245 contact approaches, six quest markers, one moving escort,
+Stoneford Bridge and the Old Mine camera. All nine starts matched on
+quest, dialogue and area content. Offscreen Linux Bevy previews on AMD
+Radeon RX 7900 XTX covered the two new districts. For the interactive
+client test, Xvfb lacked DRI3 presentation on that GPU. On Mesa llvmpipe
+26.3.2, a temporary account entered the game at Elara, accepted Q001, walked
+west with keyboard input and chose Darian’s reply. The journal advanced
+from revision 1 to 2 with only the first count set. The tracker then showed
+Anwen. This verifies the opening interaction, with no GPU performance claim.
+The scoped journal
+contracts include 80 completed quests on reconnect and exact-group boss
+credit with replay protection. Multiplayer campaign completion, native
+Windows, saved-character migration, balance and release remain unverified.
+
 17 December 2026 — P3-07, P5-23, P6-09 Seven Roads release checks
 
 The Linux 0.1.0.16 export from `6cd3b6f9` contains 16,301 files and a stripped
