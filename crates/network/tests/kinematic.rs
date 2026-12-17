@@ -23,7 +23,6 @@ fn walk(axes: [i16; 2]) -> Intent {
         jump: false,
         axes,
         sprint: false,
-        dodge: None,
     }
 }
 fn tick(
@@ -249,7 +248,6 @@ fn sprinting_uphill_jump_keeps_its_upward_launch() {
             axes: [1000, 0],
             sprint: true,
             jump: true,
-            dodge: None,
         };
         let feet = kinematic::advance(
             &scene,
@@ -428,7 +426,6 @@ fn exact_initial_wall_contact_blocks_input_and_permits_retreat() {
             axes: [-1000, 0],
             sprint: true,
             jump: false,
-            dodge: None,
         },
         false,
         TickRate::Hz60,

@@ -105,16 +105,18 @@ impl Context {
     fn cards(&self, npc: &str) -> Vec<Card> {
         self.catalog
             .quests()
-            .filter(|q| q.giver().as_str() == npc || q.turn_in().as_str() == npc)
+            .filter(|q| self.catalog.is_giver(q, npc) || q.turn_in().as_str() == npc)
             .map(|q| {
-                let role = match (q.giver().as_str() == npc, q.turn_in().as_str() == npc) {
+                let role = match (self.catalog.is_giver(q, npc), q.turn_in().as_str() == npc) {
                     (true, true) => "Offers and accepts turn-in",
                     (true, false) => "Offers quest",
                     _ => "Accepts turn-in",
                 }
                 .to_owned();
-                let requirements = if q.prerequisites().is_empty() {
+                let mut requirements = if q.prerequisites().is_empty() && !q.has_race_finales() {
                     "No prerequisite quests".into()
+                } else if q.prerequisites().is_empty() {
+                    String::new()
                 } else {
                     format!(
                         "Complete all: {}",
@@ -125,6 +127,19 @@ impl Context {
                             .join(", ")
                     )
                 };
+                if q.has_race_finales() {
+                    for race in theia_core::quests::catalog::Homeland::ALL {
+                        if let Some(finale) =
+                            q.race_finale(race).and_then(|id| self.catalog.quest(id))
+                        {
+                            requirements.push_str(&format!(
+                                "\n{race:?} — {} at {}",
+                                finale.title(),
+                                finale.turn_in().as_str()
+                            ));
+                        }
+                    }
+                }
                 let mut stages = Vec::new();
                 let mut next = Some(q.start_stage());
                 while let Some(id) = next {
@@ -188,7 +203,11 @@ impl Context {
                             format!(
                                 "{}\nGiver: {}\nTurn-in: {}",
                                 q.id().as_str(),
-                                q.giver().as_str(),
+                                if q.has_race_finales() {
+                                    "Homeland finale contact"
+                                } else {
+                                    q.giver().as_str()
+                                },
                                 q.turn_in().as_str()
                             ),
                         ),
@@ -216,7 +235,7 @@ impl Context {
         let ids: Vec<_> = self
             .catalog
             .quests()
-            .filter(|q| q.giver().as_str() == npc || q.turn_in().as_str() == npc)
+            .filter(|q| self.catalog.is_giver(q, npc) || q.turn_in().as_str() == npc)
             .flat_map(|q| q.stages().flat_map(|s| s.objectives()))
             .filter_map(|o| o.follow().map(|p| p.destination))
             .collect();

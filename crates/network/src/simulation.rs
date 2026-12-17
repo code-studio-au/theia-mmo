@@ -5,7 +5,6 @@ pub mod creatures;
 #[cfg(test)]
 mod development_tests;
 pub mod dialogue;
-mod dodging;
 mod follow;
 mod parties;
 pub mod population;
@@ -68,7 +67,6 @@ pub struct World {
     predicted: bool,
     classic: bool,
     development_speed_enabled: bool,
-    dodge: Option<std::sync::Arc<crate::dodging::Profile>>,
 }
 struct Actor {
     id: EntityId,
@@ -84,7 +82,6 @@ struct Actor {
     commands: Option<crate::commands::Timeline>,
     selected_target: Option<EntityKey>,
     facing: Option<theia_core::facing::Facing>,
-    dodge: Option<crate::dodging::Controller>,
 }
 impl Default for World {
     fn default() -> Self {
@@ -144,7 +141,6 @@ impl Default for World {
             predicted: false,
             classic: false,
             development_speed_enabled: false,
-            dodge: None,
         }
     }
 }
@@ -165,7 +161,6 @@ impl World {
     pub fn command(&mut self, id: u64, packet: &crate::prediction_wire::Commands) -> usize {
         if packet.epoch != self.epoch()
             || !self.player_alive(id)
-            || (self.dodge.is_none() && packet.commands.iter().any(|c| c.intent.dodge.is_some()))
             || packet
                 .commands
                 .iter()
@@ -208,7 +203,6 @@ impl World {
                     facing: actor.facing,
                     feet: GlobalPosition::new(feet)?,
                     motion: actor.body.snapshot(),
-                    dodge: actor.dodge.map(|d| d.snapshot()),
                 },
                 ready_sequence: actor.ready_sequence,
             },
@@ -478,9 +472,6 @@ impl World {
                         p[1] += f64::from(crate::world::PAWN_Y);
                         actor.position = GlobalPosition::new(p).unwrap();
                         actor.body.reset(actor.intent.jump);
-                        if let Some(dodge) = &mut actor.dodge {
-                            dodge.cancel();
-                        }
                         actor.ready = Some(Default::default());
                         if let Some(commands) = &actor.commands {
                             let stream = commands
@@ -557,7 +548,6 @@ impl World {
                 actor.body.reset(false);
                 continue;
             }
-            let request = actor.intent.dodge;
             let alive = self
                 .combat
                 .as_ref()
@@ -572,21 +562,6 @@ impl World {
                 actor.intent = Intent::default();
             }
             let Some(patch) = terrain.patch(actor.position) else {
-                if let Some(dodge) = &mut actor.dodge {
-                    dodge
-                        .advance(
-                            self.dodge.as_ref().unwrap(),
-                            self.rate,
-                            self.tick,
-                            request,
-                            theia_core::dodge::Gate {
-                                alive,
-                                grounded: actor.body.grounded(),
-                                terrain_ready: false,
-                            },
-                        )
-                        .expect("Bound fixed-step dodge authority");
-                }
                 continue;
             };
             let centre = patch.frame.to_local(actor.position).unwrap().metres();
@@ -604,63 +579,30 @@ impl World {
                     .filter(|id| actor.ready.as_ref().is_none_or(|ready| ready.contains(id))),
             )
             .expect("Bounded procedural patch coverage");
-            let movement =
-                actor
-                    .dodge
-                    .as_mut()
-                    .map_or(crate::dodging::Movement::Ordinary, |dodge| {
-                        dodge
-                            .advance(
-                                self.dodge.as_ref().unwrap(),
-                                self.rate,
-                                self.tick,
-                                request,
-                                theia_core::dodge::Gate {
-                                    alive,
-                                    grounded: actor.body.grounded(),
-                                    terrain_ready: coverage
-                                        .contains(patch.frame.to_global(start).unwrap()),
-                                },
-                            )
-                            .expect("Bound fixed-step dodge authority")
-                            .movement
-                    });
             let before = actor.body;
-            let mut intent = actor.intent;
-            intent.dodge = None;
-            intent.facing = None;
-            let result = match movement {
-                crate::dodging::Movement::None => continue,
-                crate::dodging::Movement::Ordinary if self.classic => {
-                    intent.facing = actor.facing;
-                    crate::kinematic::advance_classic_development(
-                        &patch.scene,
-                        &mut actor.body,
-                        start,
-                        intent,
-                        self.rate,
-                        Some(&coverage),
-                        terrain.speed,
-                    )
-                }
-                crate::dodging::Movement::Ordinary => crate::kinematic::advance_development(
+            let result = if self.classic {
+                crate::kinematic::advance_classic_development(
                     &patch.scene,
                     &mut actor.body,
                     start,
-                    intent,
+                    Intent {
+                        facing: actor.facing,
+                        ..actor.intent
+                    },
                     self.rate,
                     Some(&coverage),
                     terrain.speed,
-                ),
-                crate::dodging::Movement::Dodge(step) => crate::kinematic::advance_dodge(
+                )
+            } else {
+                crate::kinematic::advance_development(
                     &patch.scene,
                     &mut actor.body,
                     start,
-                    intent,
+                    actor.intent,
                     self.rate,
                     Some(&coverage),
-                    step,
-                ),
+                    terrain.speed,
+                )
             };
             match result {
                 Ok(feet) => {
@@ -676,16 +618,10 @@ impl World {
                             .unwrap();
                     } else {
                         actor.body = before;
-                        if let Some(dodge) = &mut actor.dodge {
-                            dodge.cancel();
-                        }
                     }
                 }
                 Err(_) => {
                     actor.body = before;
-                    if let Some(dodge) = &mut actor.dodge {
-                        dodge.cancel();
-                    }
                     self.movement_recoveries += 1;
                     if let Some(commands) = &actor.commands {
                         let stream = commands
@@ -964,10 +900,6 @@ impl World {
             let identity = self.vendor.as_ref().map_or(identity, |v| {
                 crate::vendor_wire::profile_identity(identity, v.hash())
             });
-            let identity = self
-                .dodge
-                .as_ref()
-                .map_or(identity, |d| crate::dodging::profile_identity(identity, d));
             return if self.classic {
                 crate::classic::profile_identity(identity)
             } else {
@@ -1079,10 +1011,6 @@ impl World {
                 applied_sequence: 0,
                 selected_target: None,
                 facing: self.classic.then(theia_core::facing::Facing::default),
-                dodge: self
-                    .dodge
-                    .as_ref()
-                    .map(|profile| crate::dodging::Controller::new(profile, self.rate, self.tick)),
                 commands: self
                     .predicted
                     .then(|| crate::commands::Timeline::new(1, self.rate, self.tick).unwrap()),
@@ -1364,7 +1292,6 @@ impl World {
         if input.version != VERSION
             || input.epoch != self.epoch.value()
             || !input.intent.valid()
-            || input.intent.dodge.is_some()
             || input.intent.facing.is_some()
             || input.sequence <= actor.applied_sequence
         {
@@ -1598,7 +1525,6 @@ mod tests {
                 jump: false,
                 axes,
                 sprint: false,
-                dodge: None,
             },
         }
     }

@@ -101,7 +101,7 @@ speed measurements pass without loosening the 0.07 m/s tolerance:
 The native controls fixture disables wolf perception to isolate input. It proves
 manual turning, independent LMB orbit, stationary RMB steering, both-button
 forward, selection retention, actual equipment-widget mouse ownership,
-panel-before-target Escape, disabled dodge/action camera, toggle and reverse Tab.
+panel-before-target Escape, disabled action camera, toggle and reverse Tab.
 The 720p capture also shows the updated key hint fitting beside vitals/minimap.
 Authority tick measurements wait for the full accepted direction, excluding
 both command-start latency and the transition between a diagonal's two keys.

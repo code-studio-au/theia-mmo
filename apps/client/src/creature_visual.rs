@@ -895,7 +895,6 @@ mod tests {
         let mut pending = Pending::default();
         for outcome in [
             Outcome::MeleeSpecial(S::Miss),
-            Outcome::MeleeSpecial(S::Dodge),
             Outcome::MeleeSpecial(S::Parry),
             Outcome::Arcane(M::Miss),
         ] {

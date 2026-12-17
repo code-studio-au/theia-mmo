@@ -227,7 +227,6 @@ fn check_player_cast(package: &Path) {
     ))
     .unwrap();
     policy["abilities"][0]["miss_bp"] = 0.into();
-    policy["abilities"][0]["dodge_bp"] = 0.into();
     world
         .enable_ability_damage(
             include_bytes!("../../../../../content/gameplay/development-ability-starting.json"),

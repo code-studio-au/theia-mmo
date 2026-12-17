@@ -13,7 +13,7 @@ def flow(desktop, state, folder, quest, journal, feet, face, close_panels, speak
     action(QUEST, 'Active')
     capture('area-accepted.png')
     close_panels()
-    start = dict(feet=feet(), authority_tick=state()['dodge']['tick'])
+    start = dict(feet=feet(), authority_tick=state()['correction']['tick'])
     deaths_before = state()['combat']['player_deaths']
     began = time.monotonic()
     reached_before_respawn = None

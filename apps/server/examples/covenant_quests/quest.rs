@@ -3,10 +3,19 @@ use super::*;
 impl Game {
     pub(super) async fn quest_command(&mut self, q: &V, action: Action) -> Result<()> {
         let accept = action == Action::Accept;
-        let npc = s(&q[if accept { "giver" } else { "turn_in" }]);
-        println!("{action:?} {} at {npc}", s(&q["title"]));
-        let key = self.open(npc).await?;
         let qid = id(s(&q["id"]));
+        let catalog = self.journal.catalog();
+        let definition = catalog.quest(&qid).ok_or("Unknown quest")?;
+        let npc = if accept {
+            self.j
+                .offer(catalog, definition)
+                .ok_or("Missing quest offer")?
+        } else {
+            definition.turn_in()
+        }
+        .clone();
+        println!("{action:?} {} at {}", s(&q["title"]), npc.as_str());
+        let key = self.open(npc.as_str()).await?;
         let expected_revision = self.j.progress(&qid).map_or(0, |p| p.revision());
         self.seq += 1;
         let request = net::quest_journal_wire::Request {
@@ -18,7 +27,7 @@ impl Game {
             command: Command {
                 request_id: NonZeroU128::new((1 << 96) + self.seq as u128).unwrap(),
                 quest: qid.clone(),
-                npc: id(npc),
+                npc,
                 expected_revision,
                 action,
             },

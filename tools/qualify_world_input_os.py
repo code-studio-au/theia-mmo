@@ -272,69 +272,7 @@ def camera_checks(desktop,window,state,scale,folder):
     return {'toggle_mouse_look':True,'locked_mouse_does_not_activate_ui':True,'temporary_cursor_inventory_suspend_restore':True,'reticle_friendly_and_f_dialogue':True,'reticle_enemy_select_basic_request':True,'escape_releases_mode_without_exiting':True,'escape_panel_priority':True,'world_drag_with_backpack_open':True}
 
 
-def dodge_checks(desktop,window,state,folder,animation=False):
-    def dodge():return state()['dodge']
-    def snapshot():return dodge()['snapshot']
-    def idle():return snapshot()['policy']['active'] is None
-    def ready():return idle() and dodge()['tick']>=snapshot()['policy']['ready_at']
-    def position():return dodge()['authority_feet']
-    def distance(a,b):return math.hypot(a[0]-b[0],a[2]-b[2])
-    proof={}
-    if animation:
-        wait(lambda:state()['dodge_animation']['available'])
-        if not state()['sword_equipped']:
-            desktop.key('i');wait(lambda:state()['inventory_open'])
-            point=wait(lambda:state()['sword_slot_screen'])
-            desktop.click(window,point,state()['window'][2],1)
-            point=wait(lambda:state()['equip_screen'])
-            desktop.click(window,point,state()['window'][2],1)
-            wait(lambda:state()['sword_equipped'])
-            desktop.key('Escape');wait(lambda:not state()['inventory_open'])
-    wait(ready)
-    initial=snapshot()['last_nonce']
-    desktop.key('i');wait(lambda:state()['inventory_open'])
-    desktop.key('v');time.sleep(.3)
-    assert snapshot()['last_nonce']==initial,'Panel key press escaped into gameplay'
-    desktop.key('Escape');wait(lambda:not state()['inventory_open'])
-    desktop.key('Home');time.sleep(.3)
-    before=position();desktop.key('v');wait(lambda:snapshot()['last_nonce']==initial+1);wait(idle)
-    time.sleep(.2);after=position()
-    assert abs(distance(before,after)-3)<.05,(before,after)
-    proof['classic_stationary']={'before':before,'after':after,'snapshot':snapshot()}
-    desktop.key_state('v',True);time.sleep(3.4);desktop.key_state('v',False)
-    assert snapshot()['last_nonce']==initial+1,'Held key repeated after cooldown'
-    assert distance(after,position())<.02,'Cooldown/held key added distance'
-    desktop.key('F8');wait(lambda:state()['camera_mode']['active']);desktop.key('Home');time.sleep(.4)
-    wait(ready);before=position();desktop.key('v');wait(lambda:snapshot()['last_nonce']==initial+2);wait(idle);time.sleep(.2);after=position()
-    assert abs(distance(before,after)-3)<.05,(before,after)
-    proof['action_stationary']={'before':before,'after':after,'snapshot':snapshot()}
-    wait(ready);desktop.key_state('w',True);before=position();desktop.key_state('v',True)
-    wait(lambda:snapshot()['last_nonce']==initial+3)
-    accepted=dodge();desktop.key_state('v',False);desktop.key_state('w',False);wait(idle);time.sleep(.3);after=position()
-    assert 2.8<distance(before,after)<4.5,(before,after)
-    proof['moving']={'before':before,'after':after,'accepted':accepted,'snapshot':snapshot()}
-    if animation:
-        for nonce,yaw,name in [(4,-math.pi/2,'left'),(5,math.pi/2,'right'),(6,0.,'back')]:
-            wait(ready)
-            for _ in range(10):
-                error=math.atan2(math.sin(yaw-state()['camera_angles'][0]),math.cos(yaw-state()['camera_angles'][0]))
-                if abs(error)<.01:break
-                desktop.look(max(-100,min(100,round(-error/.004))),0)
-            before=position();heading=state()['pawn_heading'];desktop.key('v')
-            wait(lambda:snapshot()['last_nonce']==initial+nonce);wait(idle);time.sleep(.3);after=position()
-            assert abs(distance(before,after)-3)<.05,(name,before,after)
-            assert abs(sum(a*b for a,b in zip(heading,state()['pawn_heading'])))>.9999,'Stationary dodge changed body facing'
-            proof[name]={'before':before,'after':after,'snapshot':snapshot()}
-        observed=state()['dodge_animation']
-        assert all(n>0 for n in observed['starts']),observed
-        assert all(n>0 for n in observed['maximum_pose_changes']),observed
-        proof['animation']=observed
-    proof.update(panel_blocks_dodge=True,held_key_never_repeats=True,classic_and_action_camera=True,no_invulnerability_claim=True)
-    (folder/'dodge.json').write_text(json.dumps(proof,indent=2)+'\n')
-    return proof
-
-
-def run(output,binaries,camera_modes=False,dodge=False,dodge_animation=False):
+def run(output,binaries,camera_modes=False):
     output=output.resolve();binaries=binaries.resolve();output.mkdir(mode=0o700,parents=True,exist_ok=False)
     bundle=output/'gameplay';shutil.copytree('content/gameplay',bundle)
     creature=bundle/'development-creature-deflect-pursuit.json';data=json.loads(creature.read_text());data.pop('aggro',None);creature.write_text(json.dumps(data)+'\n')
@@ -345,13 +283,12 @@ def run(output,binaries,camera_modes=False,dodge=False,dodge_animation=False):
                 folder=output/size;folder.mkdir()
                 env={k:v for k,v in os.environ.items() if not k.startswith('THEIA_') and k not in ['VK_INSTANCE_LAYERS','VK_LOADER_DEBUG','WGPU_VALIDATION','WGPU_DEBUG']}
                 env.update(DISPLAY=':0',XDG_RUNTIME_DIR='/run/user/1000',LD_LIBRARY_PATH=str(Path('build/native-sdk/usr/lib/x86_64-linux-gnu').resolve()),THEIA_DATABASE_URL=cluster.test_environment()['THEIA_TEST_DATABASE_URL'],THEIA_OIDC_ISSUER=identity.issuer,THEIA_OIDC_CLIENT_ID=identity.client_id,THEIA_ACCOUNT_BIND=urllib.parse.urlsplit(identity.redirect).netloc,THEIA_TEST_BROWSER_ISSUER=identity.issuer,THEIA_TEST_BROWSER_REDIRECT=identity.redirect,THEIA_TEST_BROWSER_USER=identity.users[0][0],THEIA_TEST_BROWSER_PASSWORD=identity.users[0][1],BROWSER=f'{sys.executable} {Path("tools/qualify_account_launcher.py").resolve()} --owned-browser %s',THEIA_WORLD_INPUT_OS_QUALIFY=str(folder))
-                if dodge_animation:env['THEIA_DODGE_ANIMATION_QUALIFY']='1'
                 with (folder/'launcher.log').open('w') as log:
-                    command=[sys.executable,'tools/play.py','--account-login','--binaries',str(binaries),'--gameplay-manifest',str(bundle/('development-gameplay-dodge.json' if dodge else 'development-gameplay-projectiles.json')),'--players',str(binaries/'art/player'),'--creature-asset',str(binaries/'art/wolf/wolf.glb'),'--dev-spawn','8002,8002','--window-size',size]
+                    command=[sys.executable,'tools/play.py','--account-login','--binaries',str(binaries),'--gameplay-manifest',str(bundle/'development-gameplay-projectiles.json'),'--players',str(binaries/'art/player'),'--creature-asset',str(binaries/'art/wolf/wolf.glb'),'--dev-spawn','8002,8002','--window-size',size]
                     if size=='3440x1440':command.append('--fullscreen')
                     launcher=subprocess.Popen(command,env=env,stdin=subprocess.PIPE,stdout=log,stderr=subprocess.STDOUT,text=True)
                     try:
-                        launcher.stdin.write((('' if index==0 else 'n\n')+('DodgeArden'+chr(65+index)+'\n')) if dodge else ('PointerArden\n' if index==0 else '1\n'));launcher.stdin.flush()
+                        launcher.stdin.write('PointerArden\n' if index==0 else '1\n');launcher.stdin.flush()
                         def state():
                             assert launcher.poll() is None,'Owned launcher exited early'
                             return json.loads((folder/'input-os.json').read_text())
@@ -384,11 +321,10 @@ def run(output,binaries,camera_modes=False,dodge=False,dodge_animation=False):
                         assert max(abs(a-b) for a,b in zip(before_ui,final['camera_angles']))<.0001,'UI drag moved the camera'
                         assert final['controls']['friendly_clicks']==2 and final['controls']['interaction_requests']==1,final['controls']
                         camera_result=camera_checks(desktop,window,state,scale,folder) if camera_modes else None
-                        dodge_result=dodge_checks(desktop,window,state,folder,dodge_animation) if dodge else None
                         (folder/'capture.request').write_text('capture owned game window\n');wait(lambda:capture_ready(folder/'input-os.png'))
                         launcher.send_signal(signal.SIGINT);assert launcher.wait(timeout=15)==0
                         gpu=check_gpu_diagnostics((folder/'launcher.log').read_text(),allow_surface_resize=size=='3440x1440')
-                        results[size]={'passed':True,'camera_modes':camera_result,'dodge':dodge_result,'window':final['window'],'controls':final['controls'],'camera_rotated_on_world_drag':True,'ui_drag_retained_camera':True,'left_select_right_open_and_f':True,'gpu_diagnostics':gpu,'adapter':final['adapter']}
+                        results[size]={'passed':True,'camera_modes':camera_result,'window':final['window'],'controls':final['controls'],'camera_rotated_on_world_drag':True,'ui_drag_retained_camera':True,'left_select_right_open_and_f':True,'gpu_diagnostics':gpu,'adapter':final['adapter']}
                     finally:
                         if launcher.poll() is None:
                             launcher.send_signal(signal.SIGINT)
@@ -405,6 +341,4 @@ def run(output,binaries,camera_modes=False,dodge=False,dodge_animation=False):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('output',type=Path);parser.add_argument('--binaries',type=Path,required=True)
     parser.add_argument('--camera-modes',action='store_true')
-    parser.add_argument('--dodge',action='store_true')
-    parser.add_argument('--dodge-animation',action='store_true')
-    args=parser.parse_args();result=run(args.output,args.binaries,args.camera_modes,args.dodge or args.dodge_animation,args.dodge_animation);print(json.dumps({'passed':result['passed'],'sizes':list(result['results'])}))
+    args=parser.parse_args();result=run(args.output,args.binaries,args.camera_modes);print(json.dumps({'passed':result['passed'],'sizes':list(result['results'])}))

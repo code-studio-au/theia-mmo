@@ -57,7 +57,6 @@ impl Reader<'_> {
             axes,
             sprint: flags & 1 != 0,
             jump: flags & 2 != 0,
-            dodge: None,
         };
         if flags > 3 || !value.valid() {
             return Err("Invalid prediction intent");
@@ -71,12 +70,10 @@ impl Commands {
             || self.stream_epoch == 0
             || self.commands.is_empty()
             || self.commands.len() > MAX_COMMANDS
-            || self.commands.iter().any(|c| {
-                c.sequence == 0
-                    || !c.intent.valid()
-                    || c.intent.dodge.is_some()
-                    || c.intent.facing.is_some()
-            })
+            || self
+                .commands
+                .iter()
+                .any(|c| c.sequence == 0 || !c.intent.valid() || c.intent.facing.is_some())
             || self
                 .commands
                 .windows(2)
@@ -135,8 +132,6 @@ impl Corrected {
         let c = self.state;
         if !c.valid()
             || !matches!(self.speed, 1 | 8 | 32)
-            || c.pose.dodge.is_some()
-            || c.input.intent.dodge.is_some()
             || c.pose.facing.is_some()
             || c.input.intent.facing.is_some()
         {
@@ -216,7 +211,6 @@ impl Corrected {
                     facing: None,
                     feet,
                     motion,
-                    dodge: None,
                 },
                 ready_sequence,
             },

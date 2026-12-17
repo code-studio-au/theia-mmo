@@ -1,36 +1,97 @@
-# Covenant shared summons admission — implementation handoff (18 December 2026)
+# The Covenant Calls — Q035 admission
 
-Status: **verified source mapping; runtime race-aware admission NOT implemented or certified**. This document is an engineering handoff, not an executable quest or a claim that a new realm was exported.
+The four-homeland export uses one summons (`theia.quest.human.launch.0035`)
+and one briefing (`theia.quest.human.launch.0036`). The namespace comes from the
+original story inventory. All four races use the same journal keys. Only
+completion of the character's own finale unlocks Q035.
 
-## Verified finale mappings
+| Character | Required finale | Runtime ID | Summons bearer |
+| --- | --- | --- | --- |
+| Human | Q031 | `theia.quest.human.launch.0031` | Elara (`theia.people.elara`) |
+| Dwarf | DW-M24 | `theia.quest.dwarven.launch.dw-m24` | Torven (`theia.covenant.torven`) |
+| Aelari | AE1-18 | `theia.quest.aelari.launch.ae1-18` | Talan (`theia.people.ae-meal`) |
+| Korrath | K3-08 | `theia.quest.korrath.launch.k3-08` | Dromak (`theia.people.k3-dromak`) |
 
-The homeland compiler in `tools/covenant_homelands.py` creates mandatory chains from the `QUESTS` records in each racial pack, with runtime ID `theia.quest.{nation}.launch.{ref.lower()}`. The final mandatory entries are:
+The [validated editorial check](https://github.com/code-studio-au/theia-story/blob/2be62cfcf45cac68de36979dd1bb7beef3c4e807/Theia/Campaigns/quest_pipeline/covenant_20_40_final_crossfile_editorial_check_2026_12_17.md)
+and [racial authoring pass](https://github.com/code-studio-au/theia-story/blob/2be62cfcf45cac68de36979dd1bb7beef3c4e807/Theia/Campaigns/Covenant_20_40_Authoring_Pass.md)
+govern the handoff. The [shared dialogue](https://github.com/code-studio-au/theia-story/blob/2be62cfcf45cac68de36979dd1bb7beef3c4e807/Theia/Campaigns/Human_20_30_NPC_Dialogue_Scripts.md)
+supplies Corven's identical letter. The Human IDs were checked against
+`Theia/Campaigns/Seven_Roads_Quest_Bindings.json` in the sibling checkout.
+[Story issue 1](https://github.com/code-studio-au/theia-story/issues/1) tracks
+the runtime references in the authoring manifest.
 
-| Race | Editorial finale | Runtime finale ID |
-| --- | --- | --- |
-| Dwarf | DW-M24 — The Mountain Endures | `theia.quest.dwarven.launch.dw-m24` |
-| Aelari | AE1-18 — The First Hunt Meal | `theia.quest.aelari.launch.ae1-18` |
-| Korrath | K3-08 — The Weight of the Ancestors | `theia.quest.korrath.launch.k3-08` |
+## Export and play
 
-Human: use the existing reviewed Q031 finale binding from the story binding registry; **do not invent or replace its stable runtime ID**. Human Q032–Q034 are optional.
+`tools/covenant_campaign.py` checks the original Human route bindings.
+The separate Seven Roads source draft lacks the three other finales.
+`tools/covenant_homelands.py` verifies the last mandatory quest of each
+route and its contact before upgrading the four-homeland catalogue. The
+exporter moves Q035's first source action into acceptance at that contact.
+The offer displays the [local acknowledgement](../../content/zones/covenant/campaign/summons.json)
+and the common letter. The character then travels to the quay, registers with
+Amabel Cross and confirms the briefing. Stages 2–4 retain their IDs.
+Q036 requires shared Q035 completion alone. Human Q032–034 remain optional.
+Other races have no dependency on Cassian, a warrant or Human completion.
 
-## Required behaviour
+## Authority and compatibility
 
-1. Q035 is available **only** when the current character has completed the approved mandatory finale for its own selected race. Completion of another race's finale must not qualify. This is a race-aware *alternative*, not a list of prerequisites that all four must complete.
-2. Q035 must use a single shared, stable quest identity and completion record for all four races. The summons offer contact and homeland acknowledgement may vary; registration occurs at Tidehold. Do not require Human Q031, Cassian evidence, a royal warrant, or Q032–Q034 for non-Humans.
-3. Q036 requires the shared Q035 completion and remains common to all races. Do not use `HUMAN_Q035_DONE` or `HUMAN_Q036_DONE` as live human-only gates; those are editorial/legacy aliases.
-4. Preserve current saved progress and immutable IDs. Any quest-catalogue or eligibility change must undergo version and migration review before deployment.
+- Quest schema 6 accepts an optional `race_finales` object keyed by
+  `human`, `dwarf`, `aelari` and `korrath`. Each value names a distinct
+  quest. The registry checks every edge for missing definitions and cycles,
+  and subset compilation includes all four closures. Ordinary `prerequisites`
+  still require every entry. A gated quest additionally requires the one
+  selected finale. Optional `race_acknowledgements` uses the same four keys.
+- Each finale's turn-in NPC offers the letter. The server resolves the race
+  from the saved Sidekick appearance on the owned character. A missing or
+  unsupported race leaves gated quests unavailable. Visiting another capital
+  or finishing another route cannot change the binding.
+- The private schema-6 journal observation uses QJ02 with a one-byte homeland
+  code. The client derives markers and offers from that committed observation.
+  QK01 requests cannot send a race or claim completion. The router checks the
+  open contact, actor, range and eligibility. The store locks the character and
+  journal, restores the saved progress and rechecks eligibility in the same
+  transaction as the receipt. Turn-in and XP remain atomic across retries.
+- Quest schemas 1–5 retain QJ01 and the original prerequisite semantics.
+  No race is written to journal snapshots. A new catalogue digest requires a
+  matching client, server and world package. A character with the old Human
+  catalogue stays on that version. Loading it with the new digest fails
+  closed and leaves the original save readable. **No automatic migration**.
+  Keep existing realms and saves pinned until a separate migration has
+  rehearsed active stage 1, later progress, completed records, reward receipts
+  and rollback against a backup. Do not reset journals to install this change.
 
-## Implementation caveat
+## Linux qualification on 18 December 2026
 
-`tools/covenant_campaign.py` currently validates a Human-specific Q035 `race_completion_gate` and `tools/test_covenant_campaign.py` assumes one linear Human chain. The four-homeland compiler creates the three additional finale IDs above, but this does not by itself prove that the runtime quest admission system can evaluate character race. Do not silently encode an OR as multiple ordinary all-completed prerequisites. First confirm race identity is available to the authoritative eligibility evaluator; add explicit race-aware eligibility if necessary, then wire the exporter and migration policy.
+Applied the export transformation to an isolated copy of the 192-quest
+Frontier revision 16 package. The Rust gameplay validator accepted manifest
+21. `review_quest_update` found one changed quest (Q035 v1 to v2), 191
+unchanged quests and zero version warnings. The quest catalogue advanced
+from revision 5 to 6.
 
-## Acceptance checks
+| Quest catalogue | SHA-256 of exact JSON bytes |
+| --- | --- |
+| Previous | `912300598db71de4b4e44d68c0315cd095a64aced024e9647fcab95db14fec62` |
+| Candidate | `5fc47ed10bf303e4b20fb7e85dbdfcc56957a1a6ca9ebdef8dc00488e8e2c7ba` |
 
-- For each race, Q035 is unavailable before its own finale and available afterward; completing another race's finale never unlocks it.
-- All four can register Q035 at Tidehold and proceed to the same Q036 and Q037; no Human-only flag is required.
-- Optional Human Q032–Q034 do not gate Q035; non-Humans never need Human evidence or warrants.
-- Character relog/restart retains Q035/Q036 progress without duplicate rewards; existing saved Human characters are migrated or explicitly protected by reviewed compatibility rules.
-- Exported quest definitions, contact bindings, registry hashes and full-realm tests agree. Record actual test results before claiming certification.
+`tools/qualify_covenant_quests.py --homelands` ran the release server
+example against separate disposable PostgreSQL clusters. Each character
+completed Q035 and Q036 at 9,650 XP and recovered the same journal, bag and
+XP after a database restart and fresh process.
 
-Source authority: `theia-story/DECISIONS.md` shared Covenant handoff (12 November 2026) and canonical Q035/Q036 campaign. Narrative documents stay in the story repository; executable implementation belongs in the MMO repository.
+| Route | Homeland quests | Shared | Completions after restart |
+| --- | ---: | ---: | ---: |
+| Human | 34 | 2 | 36 |
+| Dwarf | 40 | 2 | 42 |
+| Aelari | 34 | 2 | 36 |
+| Korrath | 40 | 2 | 42 |
+| Human mandatory only (`--route main`) | 19 | 2 | 21 |
+
+The core tests cover all four pre-finale denials, foreign finales, wrong
+contacts, missing race, restore and ordinary prerequisites. Wire tests cover
+malformed and spoofed requests. All 22 PostgreSQL journal contracts passed,
+including reconnect, duplicate requests with a nonzero test reward and
+catalogue mismatch. The real Q035 and Q036 grant zero XP.
+
+The driver shortcuts travel and exercises the server router directly. This
+run did not rebuild terrain, qualify native UI, test a deployed save migration
+or publish a realm. Q037 is outside this catalogue.

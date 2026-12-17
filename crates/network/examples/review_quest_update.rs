@@ -12,8 +12,9 @@ use theia_core::quests::catalog::{Catalog, MAX_CATALOG_BYTES};
 use theia_network::{Result, terrain::sha256};
 // Two disjoint full catalogues can contribute 384 maximum-length IDs.
 const MAX_REPORT_BYTES: usize = 256 * 1024;
-const GAMEPLAY_FIELDS: [&str; 8] = [
+const GAMEPLAY_FIELDS: [&str; 9] = [
     "prerequisites",
+    "race_finales",
     "giver",
     "turn_in",
     "repeat_policy",
@@ -129,7 +130,7 @@ fn canonical(value: Value) -> Value {
 fn gameplay(quest: &Value) -> Value {
     let mut quest = quest.clone();
     let object = quest.as_object_mut().unwrap();
-    for key in ["title", "description", "version"] {
+    for key in ["title", "description", "version", "race_acknowledgements"] {
         object.remove(key);
     }
     object
@@ -193,6 +194,7 @@ fn quest_review(id: &str, previous: Option<&Value>, candidate: Option<&Value>) -
                 .collect();
             review.presentation_changed = a["title"] != b["title"]
                 || a["description"] != b["description"]
+                || a["race_acknowledgements"] != b["race_acknowledgements"]
                 || labels(a) != labels(b);
             review.change = if !review.gameplay_fields.is_empty() {
                 "gameplay"

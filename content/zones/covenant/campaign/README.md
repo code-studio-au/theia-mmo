@@ -21,6 +21,10 @@ only the Human finale.
 
 ## How to update the draft
 
+This page covers the earlier Human source draft. The four-homeland export
+uses [shared Q035 admission](../../../../docs/gameplay/COVENANT_SHARED_SUMMONS_ADMISSION.md)
+at each race’s finale contact.
+
 The [story campaign](../../../../../theia-story/Theia/Campaigns/CURRENT_HUMAN_CAMPAIGN.md)
 defines the narrative. Its [reviewed reservations](../../../../../theia-story/Theia/Campaigns/Seven_Roads_Quest_Bindings.json)
 supply IDs, titles and prerequisites. Preserve the IDs if a title changes.

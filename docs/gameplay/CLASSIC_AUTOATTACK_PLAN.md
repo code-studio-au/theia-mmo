@@ -61,5 +61,5 @@ join a different combat profile. Keep legacy experiments available.
    Verify visible feedback and zero unexpected GPU diagnostics at supported sizes.
 
 [Persistent-targeting native qualification](CLASSIC_TARGETING.md) now passes;
-weapon timing and authoritative engagement are the next implementation slice. Dodge, action camera, ranged autoattack and full Classic
+weapon timing and authoritative engagement are the next implementation slice. Action camera, ranged autoattack and full Classic
 balance remain outside this slice. No P3-17/18 scope is assigned.

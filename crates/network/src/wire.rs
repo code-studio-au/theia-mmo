@@ -25,14 +25,10 @@ pub struct Intent {
     pub axes: [i16; 2],
     /// Legacy boost; bound Classic ground-v3 uses true=run / false=walk.
     pub sprint: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dodge: Option<crate::dodging::Request>,
 }
 impl Intent {
     pub fn valid(self) -> bool {
         self.axes.iter().all(|v| (-1000..=1000).contains(v))
-            && self.dodge.is_none_or(crate::dodging::Request::valid)
-            && !(self.dodge.is_some() && self.facing.is_some())
     }
 }
 

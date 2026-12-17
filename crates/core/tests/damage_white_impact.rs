@@ -12,7 +12,6 @@ fn fixed(n: u32) -> Amount {
 fn selected_outcomes_preserve_armour_stage_and_distinguish_avoidance_from_block() {
     for (impact, expected) in [
         (Impact::Miss, 0),
-        (Impact::Dodge, 0),
         (Impact::Parry, 0),
         (Impact::Hit, 12),
         (Impact::Critical, 24),
@@ -24,7 +23,7 @@ fn selected_outcomes_preserve_armour_stage_and_distinguish_avoidance_from_block(
         assert_eq!(r.outcome, impact.outcome());
         assert_eq!(r.resolved_damage, expected);
         assert_eq!(r.health_lost, expected);
-        if matches!(impact, Impact::Miss | Impact::Dodge | Impact::Parry) {
+        if matches!(impact, Impact::Miss | Impact::Parry) {
             assert!(r.armour.is_none());
         } else {
             let a = r.armour.unwrap();

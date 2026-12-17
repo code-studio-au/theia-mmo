@@ -49,7 +49,7 @@ control period, plus the overall control budget. Simulation does not await
 transport or inventory I/O. Gear comes from the existing committed inventory
 observation. Reliable send-capacity exhaustion retires a slow peer. A full or
 closed client presentation queue disconnects instead of silently dropping
-melee damage/death events. Dodge remains deferred and distances remain metric.
+melee damage/death events. Distances remain metric.
 
 ## Acceptance and limits
 

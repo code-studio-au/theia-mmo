@@ -64,7 +64,6 @@ pub fn move_local_pawn(
             (intent.direction.y.clamp(-1., 1.) * 1000.) as i16,
         ],
         sprint: intent.sprint,
-        dodge: None,
     };
     for (mut pawn, mut body, motion) in &mut pawns {
         let before = pawn.translation;

@@ -225,7 +225,7 @@ try:
                         (folder/'population-admission.json').write_text(json.dumps(dict(
                             targets=observed['combat_targets'], poses=observed['target_entities'],
                             animations=observed['creature_animations'], visuals=observed['creature_visuals'],
-                            adapter=observed['adapter'], feet=observed['dodge']['authority_feet']), indent=2)+'\n')
+                            adapter=observed['adapter'], feet=observed['correction']['authority_feet']), indent=2)+'\n')
                         declared = json.loads(args.gameplay_manifest.read_text())
                         records = json.loads((folder/'owned/launch.json').read_text())['profiles']
                         assert len(records) == (24 if args.contacts or args.economy or args.quest_travel else 22)

@@ -86,7 +86,6 @@ fn mobile_cast_damage_and_cooldowns_use_exact_simulation_ticks_at_every_rate() {
                         axes: [1000, 0],
                         sprint: false,
                         jump: false,
-                        dodge: None,
                     }
                 }
             ));

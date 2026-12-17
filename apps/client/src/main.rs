@@ -15,7 +15,6 @@ mod creature_asset;
 mod creature_visual;
 mod dialogue;
 mod documents;
-mod dodge;
 mod equipment;
 mod fantasy_ui;
 mod floating_origin;
@@ -231,22 +230,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if classic && !prediction {
         return Err("Classic controls require predicted terrain".into());
     }
-    let dodge_profile = if let Some(i) = args.iter().position(|a| a == "--dodge-profile") {
-        use std::io::Read;
-        args.remove(i);
-        if i >= args.len() || !prediction {
-            return Err("Dodge requires a profile and predicted terrain".into());
-        }
-        let mut bytes = Vec::new();
-        std::fs::File::open(args.remove(i))?
-            .take(theia_core::dodge::MAX_PROFILE_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)?;
-        Some(std::sync::Arc::new(
-            theia_network::dodging::Profile::from_json(&bytes).map_err(|e| e.to_string())?,
-        ))
-    } else {
-        None
-    };
     let combat_catalog = if let Some(i) = args.iter().position(|a| a == "--combat-catalog") {
         args.remove(i);
         if i >= args.len() {
@@ -1309,7 +1292,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             dialogue_profile
                 .as_ref()
                 .map(|(profile, _)| profile.clone()),
-            dodge_profile.clone(),
             classic,
             parties,
             chat_area,
@@ -1334,11 +1316,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if ability_profile.is_some() && net.is_none() {
         return Err("Ability damage requires network admission".into());
     }
-    if dodge_profile.is_some() && net.is_none() {
-        return Err("Dodge requires network admission".into());
-    }
-    if classic && (net.is_none() || dodge_profile.is_some()) {
-        return Err("Classic controls require network admission and exclude dodge".into());
+    if classic && net.is_none() {
+        return Err("Classic controls require network admission".into());
     }
     if journal_profile.is_some() && net.is_none() {
         return Err("Journal requires network admission".into());
@@ -1604,16 +1583,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         chat::install(&mut app);
         combat::log::install(&mut app);
     }
-    if let Some(profile) = dodge_profile {
-        app.insert_resource(dodge::animation::Policy(profile))
-            .init_resource::<dodge::animation::State>()
-            .add_systems(
-                Update,
-                dodge::animation::present
-                    .after(network::present)
-                    .before(reference_scene::tick),
-            );
-    }
     if targeted {
         targeting::install(
             &mut app,
@@ -1669,7 +1638,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Update,
                 (
                     floating_origin::select,
-                    dodge::input,
                     network::send_input,
                     network::present,
                 )

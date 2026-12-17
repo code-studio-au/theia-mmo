@@ -43,7 +43,7 @@ def flow(desktop, window, state, folder, offers, resumed=False, expected_bag=Non
         close()
         for _ in range(35):
             target = contact(npc)['global']
-            player = state()['dodge']['authority_feet']
+            player = state()['correction']['authority_feet']
             yaw = math.atan2(-(target[0]-player[0]), -(target[2]-player[2]))
             for _ in range(8):
                 heading = state()['classic_facing']*math.tau/65536

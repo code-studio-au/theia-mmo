@@ -9,6 +9,42 @@ pub const MAX_STAGES: usize = 8;
 pub const MAX_OBJECTIVES: usize = 8;
 pub const MAX_TOTAL_OBJECTIVES: usize = 768;
 pub mod foe;
+/// Stable order for the private journal observation, independent of appearance indices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Homeland {
+    Human,
+    Dwarf,
+    Aelari,
+    Korrath,
+}
+impl Homeland {
+    pub const ALL: [Self; 4] = [Self::Human, Self::Dwarf, Self::Aelari, Self::Korrath];
+
+    pub fn from_appearance(appearance: crate::appearance::Appearance) -> Option<Self> {
+        let race = crate::appearance::sidekick::races().get(appearance.sidekick()?.race())?;
+        match race.id.as_str() {
+            "human" => Some(Self::Human),
+            "dwarf" => Some(Self::Dwarf),
+            "aelari" => Some(Self::Aelari),
+            "korrath" => Some(Self::Korrath),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RawHomelands {
+    human: String,
+    dwarf: String,
+    aelari: String,
+    korrath: String,
+}
+fn present_homelands<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<RawHomelands>, D::Error> {
+    RawHomelands::deserialize(d).map(Some)
+}
 pub mod registry;
 type Result<T> = std::result::Result<T, &'static str>;
 #[derive(Deserialize, Serialize)]
@@ -29,6 +65,18 @@ struct RawQuest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ready_label: Option<String>,
     prerequisites: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "present_homelands",
+        skip_serializing_if = "Option::is_none"
+    )]
+    race_finales: Option<RawHomelands>,
+    #[serde(
+        default,
+        deserialize_with = "present_homelands",
+        skip_serializing_if = "Option::is_none"
+    )]
+    race_acknowledgements: Option<RawHomelands>,
     giver: String,
     turn_in: String,
     repeat_policy: String,
@@ -215,6 +263,8 @@ pub struct Definition {
     description: String,
     ready_label: Option<String>,
     prerequisites: Vec<ContentId>,
+    race_finales: Option<[ContentId; 4]>,
+    race_acknowledgements: Option<[String; 4]>,
     giver: ContentId,
     turn_in: ContentId,
     experience: u32,
@@ -239,6 +289,25 @@ impl Definition {
     }
     pub fn prerequisites(&self) -> &[ContentId] {
         &self.prerequisites
+    }
+    pub fn has_race_finales(&self) -> bool {
+        self.race_finales.is_some()
+    }
+    pub fn race_finale(&self, homeland: Homeland) -> Option<&ContentId> {
+        self.race_finales
+            .as_ref()
+            .map(|ids| &ids[homeland as usize])
+    }
+    pub fn acknowledgement(&self, homeland: Homeland) -> Option<&str> {
+        self.race_acknowledgements
+            .as_ref()
+            .map(|lines| lines[homeland as usize].as_str())
+    }
+    // Link and compile every possible edge. Admission selects just one finale.
+    fn dependencies(&self) -> impl DoubleEndedIterator<Item = &ContentId> {
+        self.prerequisites
+            .iter()
+            .chain(self.race_finales.iter().flatten())
     }
     pub fn giver(&self) -> &ContentId {
         &self.giver
@@ -337,7 +406,7 @@ impl Catalog {
         }
         let raw: RawCatalog =
             serde_json::from_slice(bytes).map_err(|_| "Invalid quest catalogue")?;
-        if !matches!(raw.schema, 1..=5)
+        if !matches!(raw.schema, 1..=6)
             || raw.revision == 0
             || raw.quests.is_empty()
             || raw.quests.len() > MAX_QUESTS
@@ -376,6 +445,32 @@ impl Catalog {
                 }
                 prerequisites.push(prerequisite);
             }
+            let race_finales = if let Some(f) = quest.race_finales {
+                let ids = [
+                    id(&f.human)?,
+                    id(&f.dwarf)?,
+                    id(&f.aelari)?,
+                    id(&f.korrath)?,
+                ];
+                if raw.schema < 6
+                    || ids.iter().collect::<BTreeSet<_>>().len() != ids.len()
+                    || ids.iter().any(|id| prerequisites.contains(id))
+                {
+                    return Err("Race finales require schema 6 and four distinct alternatives");
+                }
+                Some(ids)
+            } else {
+                None
+            };
+            let race_acknowledgements = if let Some(lines) = quest.race_acknowledgements {
+                let lines = [lines.human, lines.dwarf, lines.aelari, lines.korrath];
+                if race_finales.is_none() || lines.iter().any(|line| !text(line, 512)) {
+                    return Err("Invalid homeland acknowledgement");
+                }
+                Some(lines)
+            } else {
+                None
+            };
             let mut stages = BTreeMap::new();
             for stage in quest.stages {
                 let completion = stage.completion.checked()?;
@@ -403,6 +498,7 @@ impl Catalog {
                                 || objective_count != 1
                                 || completion != Completion::All
                                 || !stages.is_empty()
+                                || race_finales.is_some()
                                 || quest.giver != npc
                                 || quest.turn_in != npc
                                 || !followers.insert(npc.clone())
@@ -561,6 +657,8 @@ impl Catalog {
                 description: quest.description,
                 ready_label: quest.ready_label,
                 prerequisites,
+                race_finales,
+                race_acknowledgements,
                 giver: id(&quest.giver)?,
                 turn_in: id(&quest.turn_in)?,
                 experience: quest.experience,
@@ -646,6 +744,27 @@ impl Catalog {
         }
         Ok(())
     }
+    /// Each homeland delivers the shared offer at its own finale contact.
+    pub fn giver_for<'a>(
+        &'a self,
+        quest: &'a Definition,
+        homeland: Option<Homeland>,
+    ) -> Option<&'a ContentId> {
+        if quest.has_race_finales() {
+            Some(self.quest(quest.race_finale(homeland?)?)?.turn_in())
+        } else {
+            Some(quest.giver())
+        }
+    }
+    pub fn is_giver(&self, quest: &Definition, npc: &str) -> bool {
+        if !quest.has_race_finales() {
+            return quest.giver().as_str() == npc;
+        }
+        Homeland::ALL.into_iter().any(|race| {
+            self.giver_for(quest, Some(race))
+                .is_some_and(|id| id.as_str() == npc)
+        })
+    }
     pub fn schema(&self) -> u32 {
         self.schema
     }
@@ -674,10 +793,10 @@ fn dependencies(
     if !visiting.insert(current.clone()) {
         return Err("Quest prerequisite cycle");
     }
-    for prerequisite in &quests
+    for prerequisite in quests
         .get(current)
         .ok_or("Unknown prerequisite quest")?
-        .prerequisites
+        .dependencies()
     {
         dependencies(prerequisite, quests, visiting, done)?;
     }

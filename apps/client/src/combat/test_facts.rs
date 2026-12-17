@@ -37,7 +37,6 @@ pub(crate) fn fact(outcome: Outcome, incoming: bool, health: u32) -> Fact {
     };
     let impact = match outcome {
         Outcome::Miss => Impact::Miss,
-        Outcome::Dodge => Impact::Dodge,
         Outcome::Parry => Impact::Parry,
         Outcome::Hit => Impact::Hit,
         Outcome::Critical => Impact::Critical,

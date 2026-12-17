@@ -19,7 +19,6 @@ pub struct Pose {
     /// Capsule feet, not the presentation model's centre.
     pub feet: GlobalPosition,
     pub motion: MotionState,
-    pub dodge: Option<crate::dodging::Snapshot>,
 }
 /// Shared-controller adapter for an already-prepared graybox query patch.
 /// Permission limits XZ sweeps; unavailable permission still allows gravity.
@@ -53,12 +52,8 @@ fn terrain_step_kind(
     development_speed: Option<f32>,
     classic_multiplier: f32,
 ) -> Result<Option<Pose>, &'static str> {
-    if pose.dodge.is_some()
-        || intent.dodge.is_some()
-        || pose.facing.is_some()
-        || intent.facing.is_some() != development_speed.is_none()
-    {
-        return Err("Dodge requires its bound movement profile");
+    if pose.facing.is_some() || intent.facing.is_some() != development_speed.is_none() {
+        return Err("Facing does not match movement profile");
     }
     if !patch.covers(pose.feet, None) {
         return Ok(None);
@@ -104,7 +99,6 @@ fn terrain_step_kind(
         facing: None,
         feet,
         motion: motion.snapshot(),
-        dodge: None,
     }))
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,13 +115,8 @@ pub struct Correction {
 impl Correction {
     pub fn valid(self) -> bool {
         self.pose.motion.valid()
-            && !(self.pose.facing.is_some() && self.pose.dodge.is_some())
             && (self.input.intent.facing.is_none() || self.pose.facing.is_some())
             && Timeline::restore(self.rate, self.input).is_ok()
-            && self
-                .pose
-                .dodge
-                .is_none_or(|d| d.policy.tick == self.input.tick)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,7 +163,6 @@ pub struct PoseError {
     pub vertical_speed_mps: f64,
     pub grounded_mismatch: bool,
     pub jump_held_mismatch: bool,
-    pub dodge_mismatch: bool,
     pub facing_mismatch: bool,
     pub readiness_pending: bool,
     /// Completed-tick comparisons, not proof that preceding input histories match.
@@ -198,7 +186,6 @@ impl PoseError {
             .abs(),
             grounded_mismatch: predicted.motion.grounded != truth.motion.grounded,
             jump_held_mismatch: predicted.motion.jump_held != truth.motion.jump_held,
-            dodge_mismatch: predicted.dodge != truth.dodge,
             facing_mismatch: predicted.facing != truth.facing,
             readiness_pending,
             held_intent_mismatch: step.input.intent != correction.input.intent,
@@ -285,18 +272,6 @@ impl History {
         ready_sequence: u64,
         mut solve: impl FnMut(Pose, Intent, TickRate) -> Result<Option<Pose>, &'static str>,
     ) -> Result<Predicted, &'static str> {
-        self.predict_at(intent, ready_sequence, |pose, intent, rate, _tick| {
-            solve(pose, intent, rate)
-        })
-    }
-    /// Solver receives the completed tick even for held/expired input. Timed
-    /// movement policies must use this clock, never count received commands.
-    pub fn predict_at(
-        &mut self,
-        intent: Option<Intent>,
-        ready_sequence: u64,
-        mut solve: impl FnMut(Pose, Intent, TickRate, u64) -> Result<Option<Pose>, &'static str>,
-    ) -> Result<Predicted, &'static str> {
         if intent.is_some_and(|intent| !intent.valid()) {
             return Err("Invalid speculative input");
         }
@@ -339,13 +314,10 @@ impl History {
             self.pose,
             applied.effective_intent(self.pose.motion),
             self.anchor.rate,
-            applied.tick,
         ) {
             Ok(Some(pose))
                 if pose.motion.valid()
-                    && pose.dodge.is_some() == self.anchor.pose.dodge.is_some()
-                    && pose.facing.is_some() == self.anchor.pose.facing.is_some()
-                    && pose.dodge.is_none_or(|d| d.policy.tick == applied.tick) =>
+                    && pose.facing.is_some() == self.anchor.pose.facing.is_some() =>
             {
                 pose
             }
@@ -379,19 +351,7 @@ impl History {
         correction: Correction,
         mut solve: impl FnMut(Pose, Intent, TickRate) -> Result<Option<Pose>, &'static str>,
     ) -> Result<Reconciled, &'static str> {
-        self.reconcile_at(correction, |pose, intent, rate, _tick| {
-            solve(pose, intent, rate)
-        })
-    }
-    /// Replay uses each original completed tick, preserving timed state across
-    /// authority correction rather than restarting a local motion clock.
-    pub fn reconcile_at(
-        &mut self,
-        correction: Correction,
-        mut solve: impl FnMut(Pose, Intent, TickRate, u64) -> Result<Option<Pose>, &'static str>,
-    ) -> Result<Reconciled, &'static str> {
         if !correction.valid()
-            || correction.pose.dodge.is_some() != self.anchor.pose.dodge.is_some()
             || correction.pose.facing.is_some() != self.anchor.pose.facing.is_some()
             || correction.actor != self.anchor.actor
             || correction.world != self.anchor.world
@@ -475,13 +435,10 @@ impl History {
                 self.pose,
                 applied.effective_intent(self.pose.motion),
                 correction.rate,
-                applied.tick,
             ) {
                 Ok(Some(pose))
                     if pose.motion.valid()
-                        && pose.dodge.is_some() == correction.pose.dodge.is_some()
-                        && pose.facing.is_some() == correction.pose.facing.is_some()
-                        && pose.dodge.is_none_or(|d| d.policy.tick == applied.tick) =>
+                        && pose.facing.is_some() == correction.pose.facing.is_some() =>
                 {
                     pose
                 }

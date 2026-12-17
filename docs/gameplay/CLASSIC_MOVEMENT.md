@@ -22,9 +22,8 @@ A short selection click does not turn toward the selected actor. Keyboard turnin
 follows the camera unless LMB is held. World/UI click ownership remains separate.
 Panels close before Escape clears a target; Escape does not quit classic play.
 E no longer opens guide dialogue. F interaction and contextual RMB remain.
-F8 action camera, its reticle controls and dodge are disabled in this profile.
-Classic and dodge profiles cannot be combined; accelerated tours, unpredicted
-movement and Quinn cannot select classic controls.
+F8 action camera and its reticle controls are disabled in this profile.
+Accelerated tours, unpredicted movement and Quinn cannot select Classic controls.
 
 Movement bindings and keyboard turn rate load from a bounded, strict JSON via
 client/launcher `--controls-file`; defaults are `content/input/classic-controls.json`.
@@ -56,7 +55,7 @@ Three normal OIDC/PostgreSQL launcher starts receive X11/XTest synthetic OS inpu
 at 1920×1200, 3440×1440 fullscreen and 1280×720. They prove stationary keyboard
 turning, independent LMB orbit, stationary RMB steering, forward/back/strafe with
 preserved heading, both-button forward movement, guide selection/dialogue,
-UI mouse ownership, panel-before-target Escape and disabled action camera/dodge.
+UI mouse ownership, panel-before-target Escape and disabled action camera.
 The 720p run loads a real alternate settings file with A/D strafe and arrow turn.
 The copied fixture disables wolf perception to isolate controls; telemetry only
 observes state and does not submit gameplay commands. All captures verify as PNG.
@@ -93,7 +92,7 @@ then separate weapon-timed melee autoattack, data-driven combat arcs and the
 instant/cast-time ability pair. Full action-bar bindings, directional locomotion
 animation and movement tuning remain. The newly supplied
 [enemy AI reference](ENEMY_AI_REFERENCE.md) informs later threat/evade slices;
-its illustrative balance values are not locked. Dodge stays deferred.
+its illustrative balance values are not locked.
 Changes remain local, uncommitted and unpushed.
 
 ---
@@ -111,7 +110,7 @@ reads camera or target selection state. No numeric attack arc is enabled in
 combat by this prerequisite; the 180-degree math fixture is not a parity claim.
 
 Opt-in `World::enable_classic()` requires inactive normal-speed predicted terrain
-and excludes dodge/tour/teleport-tour mode. Facing travels in the existing
+and excludes tour/teleport-tour mode. Facing travels in the existing
 bounded command timeline, independently of movement. Input expiry stops travel
 and keeps the last accepted heading. Refused duplicate/conflicting/stale commands
 cannot turn later. Owner corrections and player snapshots carry independent yaw.
@@ -145,4 +144,4 @@ Next: classic key bindings and mouse controls, normal profile flags/admission,
 local/remote heading presentation, UI/focus ownership and native desktop checks.
 Then persistent selection, weapon-timed autoattack and ability-facing validation.
 The thirteen [strict specification](COMBAT_TARGETING_MOVEMENT_SPEC.md) milestone
-checks remain open. Dodge remains deferred. Changes are local and unpushed.
+checks remain open. Changes are local and unpushed.

@@ -47,10 +47,11 @@ def run(binary, package, out, temp, name):
         bindings = json.loads((package.parent/'campaign-bindings.json').read_text())
         route = bindings['homelands'][name]
         done = [row['id'] for row in rows if row['status']=='Completed']
-        if (done != route['order'] or not set(route['main'])<=set(done)
+        shared = route.get('shared', [])
+        if (done != route['order'] + shared or not set(route['main'])<=set(done)
                 or 'Verified level 20' not in actions):
             raise RuntimeError(f'Incomplete {name} route')
-        report.update(level=20, main=len(route['main']), optional=len(done)-len(route['main']))
+        report.update(level=20, main=len(route['main']), optional=len(route['order'])-len(route['main']), shared=len(shared))
     print(name, report, flush=True)
     return report
 

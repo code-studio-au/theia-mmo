@@ -218,7 +218,6 @@ fn qualify(ordinary: bool, ability: Option<&str>, competing: bool, retaliating: 
             if competing {
                 // A deterministic positive opening special establishes the tag.
                 policy["abilities"][0]["miss_bp"] = 0.into();
-                policy["abilities"][0]["dodge_bp"] = 0.into();
                 policy["abilities"][0]["critical_bp"] = 0.into();
             }
             let policy = serde_json::to_vec(&policy).unwrap();
@@ -1080,7 +1079,7 @@ fn qualify_shared_population_pursuit(reset: bool, threat: bool, public: bool) {
         if threat {
             // Guaranteed-hit fixture data keeps the transport-independent
             // damage-to-threat assertion separate from chance/balance tests.
-            for field in ["miss_bp", "dodge_bp", "parry_bp", "critical_bp"] {
+            for field in ["miss_bp", "parry_bp", "critical_bp"] {
                 ability_policy["abilities"][0][field] = 0.into();
             }
         }

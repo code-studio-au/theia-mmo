@@ -32,7 +32,9 @@ override the appearance. The four itineraries share a journal catalogue.
 Players can visit other homelands and help with their quests. Starting
 in a capital leaves earlier quest prerequisites intact.
 
-For Q035, follow the Crownway to Valecrown, leave by the east gate and take
+In a quest schema 6 export, receive Q035 from the contact who closes your
+own homeland's main story. Human characters can follow the Crownway to
+Valecrown, leave by the east gate and take
 the Embassy Highway towards Tidehold. Present the summons at the High Ruler’s
 office. The new coast supersedes the provisional Seven Roads directions.
 Choosing either city as a start gives you the same fresh journal.
@@ -112,7 +114,9 @@ playtest encounter levels.
 The story registers in the sibling theia-story repository supply titles,
 order and speakers. The level 1–20 itineraries cover 148 of 192 quests,
 including the seven regional prototypes updated in place. Q035 and Q036
-continue the Human story beyond the opening route. The remaining entries
+are [shared by all four races](../../../docs/gameplay/COVENANT_SHARED_SUMMONS_ADMISSION.md)
+in the updated export. The historical revision 16 package retains its original
+Human-only gate. The remaining entries
 include local jobs from Seven Roads and ten new optional jobs. Main quests alone award enough XP
 to reach the local level 20 cap of 9,650. Encounter and optional quest
 XP can bring a character to the cap earlier.

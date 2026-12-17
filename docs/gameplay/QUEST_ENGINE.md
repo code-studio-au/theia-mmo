@@ -1,3 +1,10 @@
+## Shared Covenant admission — 18 December 2026
+
+[The Covenant Calls](COVENANT_SHARED_SUMMONS_ADMISSION.md) uses quest
+schema 6. The server binds the character's homeland to committed progress.
+QJ02 carries that binding privately in one additional byte (2,942 maximum).
+The QK01 request format is unchanged. Older catalogues retain QJ01.
+
 ## Covenant campaign runtime limits and group credit
 
 The 17 December 2026 pass covers P3-11, P3-12 and P3-15. A single closed

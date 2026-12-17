@@ -551,7 +551,6 @@ async fn worker_fixture(classic: bool) {
                 avatar_life: None,
                 public_attacks: None,
                 classic_source: classic.then_some(classic_source),
-                dodge: None,
                 player_life: None,
                 journal: None,
                 lifecycle: None,

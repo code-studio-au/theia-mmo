@@ -122,7 +122,7 @@ def run(args):
                     if not resumed:
                         def nearby():
                             value = state_a()
-                            p = value['dodge']['authority_feet']
+                            p = value['correction']['authority_feet']
                             candidates = [t['entity'] for t in value['target_entities']
                                           if sum((t['position'][i]-p[i])**2 for i in (0,2)) < 2.95**2
                                           and t['position'][2] < p[2]]

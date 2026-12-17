@@ -197,7 +197,6 @@ fn critical_data() -> Vec<u8> {
     data(|r| {
         r["player"]["weapons"][0]["hit_bonus_bp"] = json!(10000);
         r["player"]["critical_bp"] = json!(10000);
-        r["creature"]["defences"]["dodge_bp"] = json!(0);
     })
 }
 #[test]
@@ -300,7 +299,7 @@ fn real_fixed_steps_resolve_both_directions_without_legacy_damage_events_at_all_
 fn a_valid_avoided_swing_provokes_outside_passive_perception_without_health_loss() {
     let profile = data(|r| {
         r["player"]["weapons"][0]["hit_bonus_bp"] = json!(10000);
-        r["creature"]["defences"]["dodge_bp"] = json!(10000);
+        r["creature"]["defences"]["parry_bp"] = json!(10000);
     });
     for rate in [TickRate::Hz20, TickRate::Hz30, TickRate::Hz60] {
         let (mut w, npc) = inactive(rate, Some(&profile));
@@ -309,10 +308,10 @@ fn a_valid_avoided_swing_provokes_outside_passive_perception_without_health_loss
         engage(&mut w, id, Some(npc), 1);
         w.step();
         let result = facts(&w).pop().unwrap();
-        assert_eq!(result.result.outcome, Outcome::Dodge);
+        assert_eq!(result.result.outcome, Outcome::Parry);
         assert_eq!(health(&w, npc), 1000);
         assert_eq!(result.result.health_lost, 0);
-        assert_eq!(w.white_melee_metrics().unwrap().outgoing.dodges, 1);
+        assert_eq!(w.white_melee_metrics().unwrap().outgoing.parries, 1);
         w.step();
         assert_eq!(w.creature_pursuit_metrics().unwrap().acquisitions, 1);
         assert_eq!(
@@ -608,7 +607,8 @@ fn defender_casting_state_comes_from_actual_cast_timing_and_committed_gear() {
         ("theia.dev.training-sword", "theia.dev.sword-slash", false),
         ("theia.dev.training-wand", "theia.dev.arcane-bolt", true),
     ] {
-        let (mut w, npc) = inactive(TickRate::Hz30, Some(DATA));
+        let profile = data(|r| r["player"]["defences"]["parry_bp"] = json!(500));
+        let (mut w, npc) = inactive(TickRate::Hz30, Some(&profile));
         let id = join(&mut w);
         gear(&mut w, id, 2, item);
         let reply = w.cast(

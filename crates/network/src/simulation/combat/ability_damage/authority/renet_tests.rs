@@ -192,7 +192,6 @@ fn fixture_population_behavior(
     if membership {
         let mut raw: serde_json::Value = serde_json::from_slice(&policy).unwrap();
         raw["abilities"][0]["miss_bp"] = 0.into();
-        raw["abilities"][0]["dodge_bp"] = 0.into();
         raw["abilities"][0]["critical_bp"] = 0.into();
         policy = serde_json::to_vec(&raw).unwrap();
     }
@@ -500,7 +499,7 @@ impl Peer {
                 avatar_life: avatar_mode,
                 public_attacks: public_mode,
     journal: journal_mode,
-    classic_source:Some(session.source),dodge:None,player_life:Some(net::player_life::Client{profile:session.life,membership:session.membership,events:life_events}),lifecycle:None,dialogue:dialogue_mode,ready:readiness,commands:Some(command_rx),choices:Some(choice_rx),
+    classic_source:Some(session.source),player_life:Some(net::player_life::Client{profile:session.life,membership:session.membership,events:life_events}),lifecycle:None,dialogue:dialogue_mode,ready:readiness,commands:Some(command_rx),choices:Some(choice_rx),
     combat:Some(net::CombatActions{melee:Some(net::MeleeActions{catalog:Arc::new(melee::Catalog::from_json(include_bytes!("../../../../../../../content/gameplay/development-melee-weapons.json")).unwrap()),physical:Some(session.physical),white:Some(session.white),ability:Some(session.ability),choices:melee_rx}),catalog:session.abilities,casts:cast_rx,events}),quest:None,progression:session.progression,inventory:Some(net::inventory::Client{pickups:Some(pickup_rx),profile:session.items,commands:item_rx}),statuses:Some(Arc::new(theia_core::statuses::Catalog::from_json(STATUSES).unwrap())),
    }).await;
             if let Err(error) = &result {
@@ -888,7 +887,7 @@ async fn unbound_ability_ordinary_or_changed_catalogue_is_refused_before_network
         } else {
             f.session.abilities.clone()
         };
-        let error=net::run_client_gameplay("127.0.0.1:1".parse().unwrap(),&[],input,state,shutdown,f.session.identity,net::GameplayClient{party:None,chat:None,avatar_life:None,public_attacks:None,journal:None,classic_source:Some(f.session.source),dodge:None,player_life:None,lifecycle:None,dialogue:None,ready,commands:Some(commands),choices:None,combat:Some(net::CombatActions{catalog:catalogue,casts,events,melee:Some(net::MeleeActions{catalog:Arc::new(melee::Catalog::from_json(include_bytes!("../../../../../../../content/gameplay/development-melee-weapons.json")).unwrap()),physical:Some(f.session.physical.clone()),white,ability:Some(f.session.ability.clone()),choices})}),quest:None,progression:None,inventory:None,statuses:None}).await.unwrap_err();
+        let error=net::run_client_gameplay("127.0.0.1:1".parse().unwrap(),&[],input,state,shutdown,f.session.identity,net::GameplayClient{party:None,chat:None,avatar_life:None,public_attacks:None,journal:None,classic_source:Some(f.session.source),player_life:None,lifecycle:None,dialogue:None,ready,commands:Some(commands),choices:None,combat:Some(net::CombatActions{catalog:catalogue,casts,events,melee:Some(net::MeleeActions{catalog:Arc::new(melee::Catalog::from_json(include_bytes!("../../../../../../../content/gameplay/development-melee-weapons.json")).unwrap()),physical:Some(f.session.physical.clone()),white,ability:Some(f.session.ability.clone()),choices})}),quest:None,progression:None,inventory:None,statuses:None}).await.unwrap_err();
         assert!(
             error.to_string().contains("Unbound ability-damage"),
             "{error}"

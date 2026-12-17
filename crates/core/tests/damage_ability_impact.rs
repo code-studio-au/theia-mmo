@@ -18,37 +18,33 @@ fn roll(n: u16) -> Roll {
 }
 fn eligible() -> Eligibility {
     Eligibility {
-        dodge: true,
         parry: true,
         critical: true,
     }
 }
 #[test]
 fn special_avoidance_uses_exact_eligible_order_and_conditional_crit_domain() {
-    let c = Chances::new(500, 1000, 1500, 2500).unwrap();
+    let c = Chances::new(500, 1500, 2500).unwrap();
     let e = eligible();
-    assert_eq!(c.weights(e), [500, 1000, 1500, 7000]);
-    let mut counts = [0; 4];
+    assert_eq!(c.weights(e), [500, 1500, 8000]);
+    let mut counts = [0; 3];
     for n in 0..10000 {
         let r = roll(n);
         let second = c.needs_critical_roll(r, e).then(|| roll(2500));
         let i = match c.resolve(r, second, e).unwrap() {
             Outcome::Miss => 0,
-            Outcome::Dodge => 1,
-            Outcome::Parry => 2,
-            Outcome::Hit => 3,
+            Outcome::Parry => 1,
+            Outcome::Hit => 2,
             Outcome::Critical => panic!("Boundary draw should be normal"),
         };
         counts[i] += 1;
     }
-    assert_eq!(counts, [500, 1000, 1500, 7000]);
+    assert_eq!(counts, [500, 1500, 8000]);
     for (n, outcome) in [
         (499, Outcome::Miss),
-        (500, Outcome::Dodge),
-        (1499, Outcome::Dodge),
-        (1500, Outcome::Parry),
-        (2999, Outcome::Parry),
-        (3000, Outcome::Hit),
+        (500, Outcome::Parry),
+        (1999, Outcome::Parry),
+        (2000, Outcome::Hit),
     ] {
         assert_eq!(
             c.resolve(
@@ -61,42 +57,40 @@ fn special_avoidance_uses_exact_eligible_order_and_conditional_crit_domain() {
         );
     }
     assert_eq!(
-        c.resolve(roll(3000), Some(roll(2499)), e).unwrap(),
+        c.resolve(roll(2000), Some(roll(2499)), e).unwrap(),
         Outcome::Critical
     );
-    assert!(c.resolve(roll(2999), Some(roll(0)), e).is_err());
-    assert!(c.resolve(roll(3000), None, e).is_err());
+    assert!(c.resolve(roll(1999), Some(roll(0)), e).is_err());
+    assert!(c.resolve(roll(2000), None, e).is_err());
     let no = Eligibility {
-        dodge: false,
         parry: false,
         critical: false,
     };
-    assert_eq!(c.weights(no), [500, 0, 0, 9500]);
+    assert_eq!(c.weights(no), [500, 0, 9500]);
     assert_eq!(c.resolve(roll(500), None, no).unwrap(), Outcome::Hit);
     assert!(c.resolve(roll(500), Some(roll(0)), no).is_err());
-    assert!(Chances::new(10001, 0, 0, 0).is_none());
-    assert!(Chances::new(0, 10001, 0, 0).is_none());
-    assert!(Chances::new(0, 0, 10001, 0).is_none());
-    assert!(Chances::new(0, 0, 0, 10001).is_none());
+    assert!(Chances::new(10001, 0, 0).is_none());
+    assert!(Chances::new(0, 10001, 0).is_none());
+    assert!(Chances::new(0, 0, 10001).is_none());
 }
 #[test]
 fn saturated_avoidance_and_zero_or_full_crit_have_no_extra_or_missing_rolls() {
     let e = eligible();
-    let c = Chances::new(6000, 6000, 6000, 10000).unwrap();
-    assert_eq!(c.weights(e), [6000, 4000, 0, 0]);
+    let c = Chances::new(6000, 6000, 10000).unwrap();
+    assert_eq!(c.weights(e), [6000, 4000, 0]);
     for n in 0..10000 {
         assert!(!c.needs_critical_roll(roll(n), e));
         assert!(matches!(
             c.resolve(roll(n), None, e).unwrap(),
-            Outcome::Miss | Outcome::Dodge
+            Outcome::Miss | Outcome::Parry
         ));
     }
-    let c = Chances::new(500, 0, 0, 10000).unwrap();
+    let c = Chances::new(500, 0, 10000).unwrap();
     assert_eq!(
         c.resolve(roll(500), Some(roll(9999)), e).unwrap(),
         Outcome::Critical
     );
-    let c = Chances::new(0, 0, 0, 0).unwrap();
+    let c = Chances::new(0, 0, 0).unwrap();
     assert_eq!(c.resolve(roll(0), None, e).unwrap(), Outcome::Hit);
     assert!(c.resolve(roll(0), Some(roll(0)), e).is_err());
 }
@@ -106,7 +100,6 @@ fn standing_creature_defences_are_directional_and_unsupported_block_is_explicit(
         standing: true,
         can_react: true,
         in_front: true,
-        can_dodge: true,
         can_parry: true,
         ..Default::default()
     };
@@ -122,7 +115,7 @@ fn standing_creature_defences_are_directional_and_unsupported_block_is_explicit(
         true,
     )
     .unwrap();
-    assert!(e.dodge && !e.parry);
+    assert!(!e.parry);
     for changed in [
         DefenderFacts {
             can_react: false,
@@ -134,7 +127,7 @@ fn standing_creature_defences_are_directional_and_unsupported_block_is_explicit(
         },
     ] {
         let e = melee_special::creature_eligibility_reference_v1(changed, true).unwrap();
-        assert!(!e.dodge && !e.parry && e.critical);
+        assert!(!e.parry && e.critical);
     }
     let e = melee_special::creature_eligibility_reference_v1(
         DefenderFacts {
@@ -144,7 +137,7 @@ fn standing_creature_defences_are_directional_and_unsupported_block_is_explicit(
         false,
     )
     .unwrap();
-    assert!(e.dodge && !e.parry && !e.critical);
+    assert!(!e.parry && !e.critical);
     assert!(
         melee_special::creature_eligibility_reference_v1(
             DefenderFacts {
@@ -234,7 +227,7 @@ fn magic_uses_its_own_multiplier_with_zero_resistance_and_explicit_health_clippi
 }
 #[test]
 fn avoidance_zero_minimum_overflow_and_invalid_mitigation_never_change_health() {
-    for outcome in [Outcome::Miss, Outcome::Dodge, Outcome::Parry] {
+    for outcome in [Outcome::Miss, Outcome::Parry] {
         let r = physical(Amount::fixed(20).unwrap(), outcome, 1, 100, 0, 100).unwrap();
         assert_eq!(
             (

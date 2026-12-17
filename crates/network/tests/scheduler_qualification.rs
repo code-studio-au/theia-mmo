@@ -145,7 +145,6 @@ impl Load {
                                 jump: false,
                                 axes,
                                 sprint: false,
-                                dodge: None,
                             },
                         };
                         peer.client

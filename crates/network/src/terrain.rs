@@ -658,7 +658,6 @@ mod tests {
             jump: false,
             axes: [1000, 0],
             sprint: true,
-            dodge: None,
         };
         let mut p = [0., 0.];
         for _ in 0..450 {
@@ -718,7 +717,6 @@ mod tests {
             jump: false,
             axes: [1000, 0],
             sprint: false,
-            dodge: None,
         };
         let mut p = [0., 0.];
         for _ in 0..30 {
@@ -764,7 +762,6 @@ mod tests {
                         jump: false,
                         axes: [1000, 0],
                         sprint: true,
-                        dodge: None,
                     },
                     1. / 30.,
                 );
@@ -778,7 +775,6 @@ mod tests {
                     jump: false,
                     axes: [1000, 1000],
                     sprint: false,
-                    dodge: None,
                 },
                 1. / 30.,
             );
@@ -791,7 +787,6 @@ mod tests {
                     jump: false,
                     axes: [-1000, 0],
                     sprint: false,
-                    dodge: None,
                 },
                 1. / 30.,
             );
@@ -812,7 +807,6 @@ mod tests {
                     jump: false,
                     axes: [0, -1000],
                     sprint: true,
-                    dodge: None,
                 },
                 1. / 30.,
             );
@@ -825,7 +819,6 @@ mod tests {
                 jump: false,
                 axes: [1000, -1000],
                 sprint: true,
-                dodge: None,
             },
             1. / 30.,
         );
@@ -840,7 +833,6 @@ mod tests {
                     jump: false,
                     axes: [0, 1000],
                     sprint: false,
-                    dodge: None,
                 },
                 1. / 30.
             )[1] > p[1]
@@ -890,7 +882,6 @@ mod tests {
                     jump: false,
                     axes: [0, -1000],
                     sprint: false,
-                    dodge: None,
                 },
                 1. / 30.,
             );
@@ -906,7 +897,6 @@ mod tests {
                     jump: false,
                     axes: [1000, 0],
                     sprint: true,
-                    dodge: None,
                 },
                 1. / 30.,
             );
@@ -920,7 +910,6 @@ mod tests {
                     jump: false,
                     axes: [-1000, 0],
                     sprint: false,
-                    dodge: None,
                 },
                 1. / 30.,
             );
@@ -934,7 +923,6 @@ mod tests {
                     jump: false,
                     axes: [0, 1000],
                     sprint: false,
-                    dodge: None,
                 },
                 1. / 30.,
             );

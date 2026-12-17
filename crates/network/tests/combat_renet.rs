@@ -138,7 +138,6 @@ impl Peer {
                     public_attacks: None,
                     journal: None,
                     classic_source,
-                    dodge: None,
                     player_life: None,
                     lifecycle: None,
                     dialogue: None,

@@ -103,7 +103,6 @@ pub(super) fn input(
         jump: allowed && (play.input.jump || sample.jump),
         sprint: sample.sprint,
         facing: Some(play.controls.facing()),
-        ..default()
     };
     session.heading = play.controls.yaw();
 }

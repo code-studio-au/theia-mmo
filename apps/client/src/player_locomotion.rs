@@ -5,7 +5,8 @@ use crate::movement::Gait;
 use bevy::prelude::*;
 use theia_core::coordinates::GlobalPosition;
 
-pub(crate) const FIRST: usize = 10; // Preserve the four deferred dodge slots.
+// Sidekick uses indices 0..10 for its base, combat and jump clips.
+pub(crate) const FIRST: usize = 10;
 pub(super) const COUNT: usize = 14;
 pub(crate) const POSES: usize = FIRST + COUNT;
 pub(super) const NAMES: [&str; COUNT] = [
@@ -225,11 +226,11 @@ pub(crate) fn qualification(world: &mut World) -> serde_json::Value {
                     .map(|a| a.seek_time())
             })
         });
-        let name = base_name(clip).unwrap_or(match clip {
+        let name = match clip {
             4 => "Death",
             5 => "SwordIdle",
-            _ => "DeferredDodge",
-        });
+            _ => base_name(clip).expect("Selected locomotion clip"),
+        };
         actors.push(
             serde_json::json!({"actor":actor,"local":local,"clip":name,"grip":grip,"attack":attack,
             "base_time":time,"speed":world.get::<crate::movement::Motion>(owner).map(|m|m.0),
@@ -278,7 +279,6 @@ mod tests {
                     assert_eq!(base_name(clip), Some(format!("{prefix}{suffix}").as_str()));
                     assert!(moving(clip));
                     assert_eq!(gait_index(clip), Some(gait.index()));
-                    assert!(!(6..10).contains(&clip));
                 }
             }
         }
@@ -306,7 +306,7 @@ mod tests {
         assert_eq!(base_name(at(-179., Some(FIRST))), Some("WalkBack"));
     }
     #[test]
-    fn complete_set_is_atomic_optional_and_slots_never_alias_deferred_dodge() {
+    fn directional_clips_are_optional_and_require_a_complete_set() {
         let mut names = vec!["Idle", "Walk", "Run", "Jump", "Death", "SwordIdle"];
         assert_eq!(append_slots(&mut names, |_| false).unwrap(), [None; COUNT]);
         assert_eq!(names.len(), 6);

@@ -167,21 +167,19 @@ fn observed_journal_contact(
                 .is_some_and(|p| p.status() == Status::Ready)
     });
     let available = profile.catalog().quests().any(|q| {
-        contact.is_none_or(|c| q.giver() == &c.npc)
-            && journal.journal.progress(q.id()).is_none()
-            && q.prerequisites().iter().all(|id| {
-                journal
-                    .journal
-                    .progress(id)
-                    .is_some_and(|p| p.status() == Status::Completed)
-            })
+        journal
+            .journal
+            .offer(profile.catalog(), q)
+            .is_some_and(|giver| contact.is_none_or(|c| giver == &c.npc))
     });
     let active = profile.catalog().quests().any(|q| {
-        contact.is_none_or(|c| q.turn_in() == &c.npc || q.giver() == &c.npc)
-            && journal
-                .journal
-                .progress(q.id())
-                .is_some_and(|p| p.status() == Status::Active)
+        contact.is_none_or(|c| {
+            q.turn_in() == &c.npc
+                || profile.catalog().giver_for(q, journal.journal.homeland()) == Some(&c.npc)
+        }) && journal
+            .journal
+            .progress(q.id())
+            .is_some_and(|p| p.status() == Status::Active)
     });
     let phase = if ready {
         Phase::Ready

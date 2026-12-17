@@ -49,7 +49,7 @@ def qualify(session, combo=False, three_rolls=False, auto_recovery=False):
 
     def delta():
         s = state()
-        feet = s['dodge']['authority_feet']
+        feet = s['correction']['authority_feet']
         return [a-b for a,b in zip(s['enemy_global'], feet)]
 
     def wrapped(a):

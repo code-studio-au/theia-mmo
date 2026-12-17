@@ -4,8 +4,8 @@
 [THEIA-COMBAT-001 v1.0](../gameplay/COMBAT_TARGETING_MOVEMENT_SPEC.md) supersedes the
 GW2/hybrid control and facing direction in this reconstructed baseline. Use
 strict WoW Classic-style movement/camera, persistent targets, manual facing and
-weapon-timed autoattack; movement restrictions are ability-specific. Dodge and
-action camera are deferred. Engine/network/world architecture remains adopted.
+weapon-timed autoattack; movement restrictions are ability-specific. The movement experiment is retired.
+Action camera remains deferred. Engine/network/world architecture remains adopted.
 
 Reconstructed from the October 19, 2026 planning session. **Approved in conversation does not mean implemented in GitHub.** The original handoff named `theia-engine`; this architecture is adopted for the independent `theia-mmo` repository. Rust + Bevy client, headless authoritative Rust server, modular monolith initially. WoW Classic-style MMO with manual facing and character-relative movement. Production assets must be original or appropriately licensed; converting WoW assets to glTF does not grant distribution rights.
 

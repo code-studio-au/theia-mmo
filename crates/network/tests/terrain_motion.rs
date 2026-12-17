@@ -32,7 +32,6 @@ fn tick(world: &mut World, id: u64, sequence: u64, axes: [i16; 2], jump: bool) -
                 axes,
                 sprint: false,
                 jump,
-                dodge: None,
             }
         }
     ));

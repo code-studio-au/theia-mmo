@@ -311,7 +311,6 @@ async fn exact_metadata_does_not_admit_legacy_owner_world_or_gameplay_client() {
             avatar_life: None,
             public_attacks: None,
             classic_source: None,
-            dodge: None,
             player_life: None,
             lifecycle: None,
             dialogue: None,

@@ -63,7 +63,6 @@ impl GlanceRange {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Impact {
     Miss,
-    Dodge,
     Parry,
     Hit,
     Critical,
@@ -75,7 +74,6 @@ impl Impact {
     pub const fn outcome(self) -> Outcome {
         match self {
             Self::Miss => Outcome::Miss,
-            Self::Dodge => Outcome::Dodge,
             Self::Parry => Outcome::Parry,
             Self::Hit => Outcome::Hit,
             Self::Critical => Outcome::Critical,
@@ -122,10 +120,10 @@ pub fn physical_reference_v1(
     if matches!(impact,Impact::Block{value} if value>MAX_VALUE) {
         return Err("Ordinary block amount exceeds reference bounds");
     }
-    let avoided = matches!(impact, Impact::Miss | Impact::Dodge | Impact::Parry);
+    let avoided = matches!(impact, Impact::Miss | Impact::Parry);
     let after_armour = u64::from(normal.resolved_damage);
     let outcome_damage = match impact {
-        Impact::Miss | Impact::Dodge | Impact::Parry => 0,
+        Impact::Miss | Impact::Parry => 0,
         Impact::Critical => after_armour * 2,
         Impact::Crushing => after_armour * 3 / 2,
         Impact::Glancing(percent) => after_armour * u64::from(percent.value()) / 100,

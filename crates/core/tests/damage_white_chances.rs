@@ -1,24 +1,15 @@
 use theia_core::damage::white_melee::chances::*;
 fn fives() -> BaseDefences {
-    BaseDefences::new([500; 3]).unwrap()
+    BaseDefences::new([500; 2]).unwrap()
 }
 #[test]
 fn creature_defensive_reference_matches_equal_and_plus_three_examples() {
     let equal = creature_defences_reference_v1(fives(), 300, 300).unwrap();
-    assert_eq!(
-        (equal.dodge_bp, equal.parry_bp, equal.block_bp),
-        (500, 500, 500)
-    );
+    assert_eq!((equal.parry_bp, equal.block_bp), (500, 500));
     let boss = creature_defences_reference_v1(fives(), 300, 315).unwrap();
-    assert_eq!(
-        (boss.dodge_bp, boss.parry_bp, boss.block_bp),
-        (650, 1400, 500)
-    );
+    assert_eq!((boss.parry_bp, boss.block_bp), (1400, 500));
     let lower = creature_defences_reference_v1(fives(), 305, 300).unwrap();
-    assert_eq!(
-        (lower.dodge_bp, lower.parry_bp, lower.block_bp),
-        (480, 480, 480)
-    );
+    assert_eq!((lower.parry_bp, lower.block_bp), (480, 480));
 }
 #[test]
 fn creature_parry_reference_breakpoint_is_explicit_and_block_does_not_grow() {
@@ -31,15 +22,12 @@ fn creature_parry_reference_breakpoint_is_explicit_and_block_does_not_grow() {
 #[test]
 fn player_defense_uses_its_own_skill_factor_and_preserves_absent_chances() {
     let player = player_defences_reference_v1(fives(), 315, 300).unwrap();
-    assert_eq!(
-        (player.dodge_bp, player.parry_bp, player.block_bp),
-        (440, 440, 440)
-    );
+    assert_eq!((player.parry_bp, player.block_bp), (440, 440));
     for rates in [
-        player_defences_reference_v1(BaseDefences::new([0; 3]).unwrap(), 0, 1000).unwrap(),
-        creature_defences_reference_v1(BaseDefences::new([0; 3]).unwrap(), 0, 1000).unwrap(),
+        player_defences_reference_v1(BaseDefences::new([0; 2]).unwrap(), 0, 1000).unwrap(),
+        creature_defences_reference_v1(BaseDefences::new([0; 2]).unwrap(), 0, 1000).unwrap(),
     ] {
-        assert_eq!((rates.dodge_bp, rates.parry_bp, rates.block_bp), (0, 0, 0));
+        assert_eq!((rates.parry_bp, rates.block_bp), (0, 0));
     }
 }
 #[test]
@@ -98,19 +86,19 @@ fn bounded_defensive_inputs_cannot_wrap_or_create_rates_outside_the_roll_domain(
             for base in [0, 1, 500, 10_000] {
                 for r in [
                     player_defences_reference_v1(
-                        BaseDefences::new([base; 3]).unwrap(),
+                        BaseDefences::new([base; 2]).unwrap(),
                         skill,
                         defense,
                     )
                     .unwrap(),
                     creature_defences_reference_v1(
-                        BaseDefences::new([base; 3]).unwrap(),
+                        BaseDefences::new([base; 2]).unwrap(),
                         skill,
                         defense,
                     )
                     .unwrap(),
                 ] {
-                    assert!(r.dodge_bp <= 10_000 && r.parry_bp <= 10_000 && r.block_bp <= 10_000);
+                    assert!(r.parry_bp <= 10_000 && r.block_bp <= 10_000);
                 }
             }
         }
@@ -118,7 +106,7 @@ fn bounded_defensive_inputs_cannot_wrap_or_create_rates_outside_the_roll_domain(
 }
 #[test]
 fn unsupported_levels_skills_and_base_probabilities_fail_before_adjustment() {
-    assert!(BaseDefences::new([10_001, 0, 0]).is_none());
+    assert!(BaseDefences::new([10_001, 0]).is_none());
     assert!(player_defences_reference_v1(fives(), 1001, 300).is_err());
     assert!(creature_defences_reference_v1(fives(), 300, 1001).is_err());
     for level in [0, 64, 80, u8::MAX] {

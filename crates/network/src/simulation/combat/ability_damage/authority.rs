@@ -24,7 +24,6 @@ pub struct Fact {
 pub struct Counts {
     pub attempts: u64,
     pub misses: u64,
-    pub dodges: u64,
     pub parries: u64,
     pub hits: u64,
     pub criticals: u64,
@@ -37,7 +36,6 @@ impl Counts {
         let count = match result.outcome {
             Outcome::MeleeSpecial(melee_special::Outcome::Miss)
             | Outcome::Arcane(spell::Outcome::Miss) => &mut self.misses,
-            Outcome::MeleeSpecial(melee_special::Outcome::Dodge) => &mut self.dodges,
             Outcome::MeleeSpecial(melee_special::Outcome::Parry) => &mut self.parries,
             Outcome::MeleeSpecial(melee_special::Outcome::Hit)
             | Outcome::Arcane(spell::Outcome::Hit) => &mut self.hits,

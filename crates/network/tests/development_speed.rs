@@ -48,7 +48,6 @@ fn owner_speed_switches_match_prediction_and_keep_normal_wire_strict() {
                         axes: facing.world_axes([0, -1000]).unwrap(),
                         sprint: running,
                         jump: n == 0,
-                        ..Intent::default()
                     };
                     let c = world.correction(id).unwrap().state;
                     assert_eq!(

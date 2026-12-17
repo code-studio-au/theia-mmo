@@ -129,7 +129,7 @@ def checks(desktop, window_a, window_b, state_a, state_b, output, face):
     for _ in range(50):
         target = state_a()['enemy_global']
         face(desktop, window_a, state_a, target)
-        feet = state_a()['dodge']['authority_feet']
+        feet = state_a()['correction']['authority_feet']
         distance = math.hypot(target[0]-feet[0], target[2]-feet[2])
         if distance < 2.4:
             break

@@ -447,3 +447,53 @@ fn overlapping_contacts_offer_only_their_own_acceptance_and_turn_in() {
     assert!(action(&profile, &state, quest, 2).is_none());
     assert_ne!(profile.hash(), old.hash());
 }
+
+#[test]
+fn summons_offer_needs_the_local_contact_and_uses_only_its_acknowledgement() {
+    use theia_core::quests::catalog::Homeland;
+    let (mut state, _) = fixture();
+    let xp = theia_network::progression_wire::Profile::from_json(include_bytes!(
+        "../../../../content/gameplay/development-progression.json"
+    ))
+    .unwrap();
+    let profile = Profile::from_json(
+        include_bytes!("../../../../crates/core/tests/fixtures/summons.json"),
+        &xp,
+    )
+    .unwrap();
+    state.quest_journal.as_mut().unwrap().profile_hash = profile.hash();
+    let c = profile.catalog();
+    let q = c.quest(&id("q035")).unwrap();
+    let mut j = Journal::from_progress_for(c, vec![], Some(Homeland::Aelari)).unwrap();
+    let presence = state.guide.as_mut().unwrap();
+    presence.contacts = vec![theia_network::dialogue::ContactPresence {
+        npc: id("talan"),
+        guide: presence.guide.take().unwrap(),
+        cue: None,
+    }];
+    set_journal(&mut state, j.clone());
+    assert!(action(&profile, &state, q, 1).is_none());
+    j = j
+        .propose_accept(c, &id("ae1-18"), &id("talan"))
+        .unwrap()
+        .journal;
+    j = j
+        .propose_trusted_event(c, &EventKey::Kill(id("wolf")))
+        .unwrap()
+        .journal;
+    j = j
+        .propose_turn_in(c, &id("ae1-18"), &id("talan"), 2)
+        .unwrap()
+        .journal;
+    set_journal(&mut state, j);
+    assert_eq!(
+        action(&profile, &state, q, 2).unwrap().command.npc,
+        id("talan")
+    );
+    let label = offer_text(&profile, &state, q);
+    assert!(
+        label.starts_with("Talan\n") && label.contains(q.description()) && !label.contains("Elara")
+    );
+    state.guide.as_mut().unwrap().contacts[0].npc = id("elara");
+    assert!(action(&profile, &state, q, 3).is_none());
+}

@@ -1,3 +1,13 @@
+## Homeland finales — quest schema 6
+
+Keep common requirements in the all-completed `prerequisites` array.
+Add `race_finales` with one distinct quest ID for each of `human`, `dwarf`,
+`aelari` and `korrath`. Each finale`s turn-in NPC delivers the offer.
+Use `race_acknowledgements` for optional local delivery text in the same
+four-key shape. The common description stays identical across routes.
+See [shared summons admission](COVENANT_SHARED_SUMMONS_ADMISSION.md) for
+the linked definitions, validation and save compatibility rules.
+
 Quest search-region authoring, 6 November 2026:
 Optional `map_objectives` on a bound area references executable objective IDs,
 including kill/collection goals. It is presentation guidance, not quest credit,

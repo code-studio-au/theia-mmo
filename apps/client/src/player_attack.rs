@@ -686,7 +686,7 @@ mod tests {
         ))
         .unwrap();
         let fact = crate::combat::test_facts::fact(
-            theia_core::damage::white_melee::Outcome::Dodge,
+            theia_core::damage::white_melee::Outcome::Miss,
             false,
             100,
         );

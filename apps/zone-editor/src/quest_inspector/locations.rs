@@ -75,7 +75,7 @@ fn locations(session: &Session) -> Vec<Location> {
             context
                 .catalog
                 .quest(&p.quest)
-                .is_some_and(|q| q.giver().as_str() == npc || q.turn_in().as_str() == npc)
+                .is_some_and(|q| context.catalog.is_giver(q, npc) || q.turn_in().as_str() == npc)
         })
         .filter_map(|p| {
             session

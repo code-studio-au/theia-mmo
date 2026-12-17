@@ -24,7 +24,7 @@ def turn(a,b):
 
 def checks(desktop,window,state,folder,remapped):
     def facing():return state()['classic_facing']
-    def feet():return state()['dodge']['authority_feet']
+    def feet():return state()['correction']['authority_feet']
     def stationary(a,b):assert math.hypot(b[0]-a[0],b[2]-a[2])<.025,(a,b)
     def settled():time.sleep(.35);return state()
     def hold(key,seconds=.3):
@@ -39,7 +39,7 @@ def checks(desktop,window,state,folder,remapped):
         finally:desktop.button(button,False)
         return settled()
     wait(lambda:state()['classic_enabled'] and facing() is not None)
-    wait(lambda:state()['dodge']['tick']>5)
+    wait(lambda:state()['correction']['tick']>5)
     proof={}
     scale=state()['window'][2]
     # Use real guide picking/dialogue and panel keys; telemetry writes no intent.
@@ -119,9 +119,8 @@ def checks(desktop,window,state,folder,remapped):
     assert state()['friendly_selected']
     desktop.key('Escape');wait(lambda:not state()['friendly_selected'])
     proof['ui_mouse_and_escape_priority']=True
-    before=feet();heading=facing();desktop.key('F8');desktop.key('v');settled()
+    before=feet();heading=facing();desktop.key('F8');settled()
     assert not state()['camera_mode']['requested'] and not state()['camera_mode']['active']
-    assert state()['dodge']['snapshot'] is None and state()['dodge_animation'] is None
     stationary(before,feet());assert abs(turn(heading,facing()))<.002
     # Explicit hostile selection is independent of steering/orbit. The fixture
     # has one hostile; multi-target ordering is covered by shared numerical tests.
@@ -146,7 +145,7 @@ def checks(desktop,window,state,folder,remapped):
     wait(lambda:state()['selected_hostile']==selected)
     desktop.key('BackSpace');wait(lambda:state()['selected_hostile'] is None)
     proof['hostile_retention_orbit_steer_reverse_tab_and_clear']=True
-    proof.update(action_camera_disabled=True,dodge_disabled=True,ad_strafe_remap=remapped)
+    proof.update(action_camera_disabled=True,ad_strafe_remap=remapped)
     (folder/'classic-controls.json').write_text(json.dumps(proof,indent=2)+'\n')
     return proof
 
@@ -173,16 +172,16 @@ def check_ground_speeds(desktop,window,state,folder,remapped):
         try:
             def moving():
                 desktop.owned_focus()
-                s=state();i=s['dodge']['input']
+                s=state();i=s['correction']['input']
                 return s if all(abs(a-b)<=1 for a,b in zip(i['axes'],expected_axes)) and i['sprint']==running else None
             start=wait(moving)
             # Exclude command-start delay; both endpoints are authority poses
             # whose commands already contain the requested gait.
-            start_tick=start['dodge']['tick']
-            end=wait(lambda:(s if s['dodge']['tick']-start_tick>=36 else None) if (s:=moving()) else None,6)
+            start_tick=start['correction']['tick']
+            end=wait(lambda:(s if s['correction']['tick']-start_tick>=36 else None) if (s:=moving()) else None,6)
         finally:
             for key in reversed(keys):desktop.key_state(key,False)
-        a,b=start['dodge'],end['dodge']
+        a,b=start['correction'],end['correction']
         elapsed=(b['tick']-a['tick'])/a['rate']
         distance=math.hypot(b['authority_feet'][0]-a['authority_feet'][0],b['authority_feet'][2]-a['authority_feet'][2])
         observed=distance/elapsed

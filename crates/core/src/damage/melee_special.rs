@@ -7,7 +7,6 @@ use crate::{
 };
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Eligibility {
-    pub dodge: bool,
     pub parry: bool,
     pub critical: bool,
 }
@@ -23,7 +22,6 @@ pub fn creature_eligibility_reference_v1(
     }
     let reactive = facts.can_react && !facts.casting_non_melee;
     Ok(Eligibility {
-        dodge: reactive && facts.can_dodge,
         parry: reactive && facts.can_parry && facts.in_front && !facts.disarmed,
         critical: can_crit,
     })
@@ -31,54 +29,39 @@ pub fn creature_eligibility_reference_v1(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Miss,
-    Dodge,
     Parry,
     Hit,
     Critical,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Chances {
-    avoidance: [u16; 3],
+    avoidance: [u16; 2],
     critical_bp: u16,
 }
 impl Chances {
     /// Supplied effective rates. Nominal avoidance may exceed 100% in total;
-    /// ordered eligible miss/dodge/parry buckets consume at most 10,000 values.
+    /// ordered eligible miss/parry buckets consume at most 10,000 values.
     /// Critical is a separate conditional probability, never a later bucket.
-    pub const fn new(miss: u16, dodge: u16, parry: u16, critical: u16) -> Option<Self> {
-        if miss <= BASIS_POINTS
-            && dodge <= BASIS_POINTS
-            && parry <= BASIS_POINTS
-            && critical <= BASIS_POINTS
-        {
+    pub const fn new(miss: u16, parry: u16, critical: u16) -> Option<Self> {
+        if miss <= BASIS_POINTS && parry <= BASIS_POINTS && critical <= BASIS_POINTS {
             Some(Self {
-                avoidance: [miss, dodge, parry],
+                avoidance: [miss, parry],
                 critical_bp: critical,
             })
         } else {
             None
         }
     }
-    pub fn weights(self, eligible: Eligibility) -> [u16; 4] {
-        let active = [true, eligible.dodge, eligible.parry];
-        let mut left = BASIS_POINTS;
-        let mut weights = [0; 4];
-        for i in 0..3 {
-            if active[i] {
-                weights[i] = self.avoidance[i].min(left);
-                left -= weights[i];
-            }
-        }
-        weights[3] = left;
-        weights
+    pub fn weights(self, eligible: Eligibility) -> [u16; 3] {
+        let [miss, parry] = self.avoidance;
+        let left = BASIS_POINTS - miss;
+        let parry = if eligible.parry { parry.min(left) } else { 0 };
+        [miss, parry, left - parry]
     }
     fn landing(self, roll: Roll, eligible: Eligibility) -> Outcome {
         let weights = self.weights(eligible);
         let mut end = 0;
-        for (i, outcome) in [Outcome::Miss, Outcome::Dodge, Outcome::Parry]
-            .into_iter()
-            .enumerate()
-        {
+        for (i, outcome) in [Outcome::Miss, Outcome::Parry].into_iter().enumerate() {
             end += weights[i];
             if roll.value() < end {
                 return outcome;

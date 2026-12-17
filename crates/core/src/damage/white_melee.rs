@@ -12,7 +12,6 @@ use crate::hit_outcomes::{BASIS_POINTS, Roll};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Miss,
-    Dodge,
     Parry,
     Block,
     Glancing,
@@ -20,9 +19,8 @@ pub enum Outcome {
     Crushing,
     Hit,
 }
-const ORDER: [Outcome; 8] = [
+const ORDER: [Outcome; 7] = [
     Outcome::Miss,
-    Outcome::Dodge,
     Outcome::Parry,
     Outcome::Block,
     Outcome::Glancing,
@@ -34,11 +32,11 @@ const ORDER: [Outcome; 8] = [
 /// outcomes consume the finite roll domain before later outcomes and normal hit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rates {
-    values: [u16; 7],
+    values: [u16; 6],
 }
 impl Rates {
-    /// Order: miss, dodge, parry, block, glancing, critical, crushing.
-    pub const fn new(values: [u16; 7]) -> Option<Self> {
+    /// Order: miss, parry, block, glancing, critical, crushing.
+    pub const fn new(values: [u16; 6]) -> Option<Self> {
         let mut i = 0;
         while i < values.len() {
             if values[i] > BASIS_POINTS {
@@ -48,13 +46,12 @@ impl Rates {
         }
         Some(Self { values })
     }
-    pub const fn nominal(self) -> [u16; 7] {
+    pub const fn nominal(self) -> [u16; 6] {
         self.values
     }
     pub fn distribution(self, eligibility: Eligibility) -> Distribution {
         let enabled = [
             true,
-            eligibility.dodge,
             eligibility.parry,
             eligibility.block,
             eligibility.glancing,
@@ -62,14 +59,14 @@ impl Rates {
             eligibility.crushing,
         ];
         let mut remaining = BASIS_POINTS;
-        let mut weights = [0; 8];
+        let mut weights = [0; 7];
         for (i, value) in self.values.into_iter().enumerate() {
             if enabled[i] {
                 weights[i] = value.min(remaining);
                 remaining -= weights[i];
             }
         }
-        weights[7] = remaining;
+        weights[6] = remaining;
         Distribution { weights }
     }
 }
@@ -78,7 +75,6 @@ impl Rates {
 /// An ineligible outcome consumes no interval; it is not rerolled.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Eligibility {
-    pub dodge: bool,
     pub parry: bool,
     pub block: bool,
     pub glancing: bool,
@@ -87,12 +83,12 @@ pub struct Eligibility {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Distribution {
-    weights: [u16; 8],
+    weights: [u16; 7],
 }
 impl Distribution {
     /// Effective basis-point weights in the documented outcome order, summing
     /// to exactly 10,000 even when nominal rates exceed the roll domain.
-    pub const fn weights(self) -> [u16; 8] {
+    pub const fn weights(self) -> [u16; 7] {
         self.weights
     }
     pub fn resolve(self, roll: Roll) -> Outcome {

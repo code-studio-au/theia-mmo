@@ -4,6 +4,14 @@ Milestones and dated planning history. Historical next steps and permissions app
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+18 December 2026 — Movement and Covenant progression
+
+The current controller preserves normal travel and jumping. The retired
+movement experiment has no further implementation task. Before moving an
+existing realm to the [shared summons catalogue](gameplay/COVENANT_SHARED_SUMMONS_ADMISSION.md),
+qualify its journal migration and rollback. The local four-route driver
+covers through Q036.
+
 28 November 2026 — modular NPC authoring and Ranger wolf encounter
 
 P2-09/P3-07/P3-11/P3-12/P5-17 extend the authored contact and population

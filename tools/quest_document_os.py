@@ -18,7 +18,7 @@ def flow(desktop, window, state, folder, resumed=False, item_rewards=False, rewa
         return sum(s['count'] for s in state()['inventory_bag']['slots'] if s and s['item'] == item)
     def ui(): return state()['loot']['ui']
     def corpses(): return state()['loot']['corpses']
-    def feet(): return state()['dodge']['authority_feet']
+    def feet(): return state()['correction']['authority_feet']
     def quest(): return next((q for q in state()['quest_journal']['quests'] if q['id'] == QUEST), None)
     def capture(name):
         (folder/'capture.request').write_text(name+'\n')

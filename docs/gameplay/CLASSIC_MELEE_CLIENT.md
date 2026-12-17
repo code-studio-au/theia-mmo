@@ -10,7 +10,7 @@ playable targeting checkpoint remains available as a historical checkpoint. The 
 
 The new `development-gameplay-classic-melee.json` bundle uses manifest schema 5
 and fourteen exact-byte roles, including `melee_weapons`. It requires life,
-equipment and combat roles, excludes dodge, and selects classic controls in the
+equipment and combat roles and selects classic controls in the
 launcher. Earlier schemas and explicit legacy launches remain available.
 The Rust validator cross-checks weapon/item definitions and strict role/version,
 path, alias and byte budgets. Python snapshots the validated role bytes for both

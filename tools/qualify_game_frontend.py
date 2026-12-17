@@ -47,7 +47,7 @@ def sidekick_combat_check(desktop, window, state, screenshot, folder):
     def face_enemy():
         for _ in range(10):
             s = wait(lambda: (v if (v := state()).get('enemy_global') else None), 10)
-            x, _, z = [b-a for a,b in zip(s['dodge']['authority_feet'], s['enemy_global'])]
+            x, _, z = [b-a for a,b in zip(s['correction']['authority_feet'], s['enemy_global'])]
             goal = math.atan2(-x,-z)
             if abs(angle(goal-s['classic_facing']*math.tau/65536)) < .075:
                 return math.hypot(x,z)

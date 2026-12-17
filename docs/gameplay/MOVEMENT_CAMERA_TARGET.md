@@ -22,9 +22,9 @@ Native evidence and frame-rate limits are recorded in STATUS.
 # Current target — strict WoW Classic controls, 1 November 2026
 
 The governing design is [THEIA-COMBAT-001 v1.0](COMBAT_TARGETING_MOVEMENT_SPEC.md).
-It supersedes the hybrid proposal retained below. Dodge, action camera, reticle
-selection and facing assistance are deferred. No further dodge implementation or
-qualification is scheduled for the initial playable milestone.
+It supersedes the hybrid proposal retained below. The 18 December update
+removed the experimental movement action. Action camera, reticle selection
+and facing assistance remain deferred.
 
 [The independent-facing headless prerequisite](CLASSIC_MOVEMENT.md) is now
 qualified through actual World/Avian and impaired secure UDP. Normal classic input/local presentation now pass native checks; persistent
@@ -47,15 +47,11 @@ items are not a current implementation checklist.
 | NPC/world interaction | Guide dialogue, quest/vendor UI and server range checks | Preserve contextual F/RMB with E released for strafe; general objects/loot need their own applicable interactions |
 | Input/UI | Embedded basic-attack selection, five initial hotkey slots, panel/click ownership | Complete binding settings and primary 1–= slots; contextual Escape is qualified |
 | Enemy/server | Authoritative wolf pursuit, attack/death, server damage and persistent equipment | Reuse these foundations; prove the new one-player/one-hostile loop with manual facing and weapon timing |
-| Deferred experiments | Opt-in dodge profile and local animation candidate; optional action-camera implementation | Preserve code/assets/evidence as experiments; do not present their controls as the new initial contract |
+| Deferred experiments | Optional action camera | Preserve earlier evidence separately from Classic controls |
 
-This is a documentation/design alignment, not a runtime migration. Current `--classic` source implements qualified manual controls; earlier
-profiles retain their controls for comparisons. Earlier native checks qualify their exact
-historical configurations, not the strict milestone. The retained
-`build/dodge-qualified-v1-20261101` build is an experimental checkpoint; the local
-authored animation candidate remains incomplete. The classic controls checkpoint is qualified for its stated slice; no build is
-yet declared compliant with the complete strict combat specification. Engine, transport, terrain, persistence and coordinate
-choices are unchanged.
+Current Classic controls implement manual facing. The archived movement
+checkpoint records the earlier experiment. Its manifest and protocol are
+retired. Engine, transport, terrain, persistence and coordinates are unchanged.
 
 ## Next slices and concrete acceptance
 

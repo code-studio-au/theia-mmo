@@ -1,3 +1,10 @@
+## Current ordinary melee policy — 18 December 2026
+
+Theia deliberately omits the reference dodge roll for players and creatures.
+The schema-2 white melee profile retains miss, parry, block, glancing,
+critical and crushing chances. Any remaining interval resolves as a normal
+hit. Earlier native measurements below describe the previous policy.
+
 # Ordinary melee outcomes — normal client and native adoption qualified
 
 P2-11 / P2-12 / P3-06 / P3-08 / P3-09. The ordinary-outcome World, CE07,
@@ -50,7 +57,7 @@ records follow and describe their acceptance at that time.
 
 ## Contract and evidence
 
-`damage::white_melee` distinguishes miss, dodge, parry, block, glancing,
+`damage::white_melee` distinguishes miss, parry, block, glancing,
 critical, crushing and normal hit. One supplied checked roll selects exactly one
 outcome in a finite 10,000-value domain. Individual nominal rates are bounded
 at 10,000 basis points. Eligible buckets consume the domain in that order;
@@ -71,8 +78,7 @@ The authority must establish eligibility from actual actor/defender categories,
 facing, capabilities, current state, usable equipment and level/skill rules.
 The primitive accepts explicit facts and does not invent those rules. In
 particular, block requires separately established eligibility; a wolf does not
-receive a shield merely because the numerical enum contains block. Passive dodge
-outcomes are separate from the deferred active dodge movement mechanic.
+receive a shield merely because the numerical enum contains block.
 
 Original Classic measurements distinguish ordinary white single/dual-weapon
 attacks, skill differences, measured values and estimated extensions. They do
@@ -108,8 +114,8 @@ from this white-melee table. Keep P3-17/18 unspecified and all spatial rules met
 
 `damage::white_melee::eligibility` independently expresses a bounded reference
 policy for players and uncontrolled creatures at levels 1–63. It checks actual
-capability facts separately from supplied nominal chances: player rear attacks
-exclude dodge; parry/block need the defender's front; player parry needs a usable
+capability facts separately from supplied nominal chances. Parry and block
+require the defender's front. Player parry needs a usable
 melee weapon and block a usable shield. Disarmed defenders cannot parry. Lost
 reaction or a nonmelee cast suppress defensive avoidance. Critical capability
 remains separate. Glancing is restricted to player-to-creature with defender
@@ -214,8 +220,8 @@ wolf parry/block or derive equipment and class stats. The critical level helper
 covers same/higher creature targets only and excludes the separate aura modifier;
 lower targets fail rather than receiving guessed bonuses.
 
-Original QA's equal-level dodge and +3 dodge/parry/critical examples are checked
-separately from the emulator reference's other skill factors and crushing gates.
+The skill examples cover parry and critical adjustments separately
+from the emulator reference's other skill factors and crushing gates.
 Research-based glancing chance caps attacker skill by level, while damage
 reduction must later use its own uncapped skill input. These are candidate
 policies with the evidence limits above, not a universal complete attack table.
@@ -234,7 +240,7 @@ checkpoint remains `build/classic-damage-client-qualified-v1-20261101`.
 ## Candidate selected-outcome physical amounts
 
 `white_melee::impact` applies the existing normal physical armour reference,
-then the selected ordinary outcome and health clipping. Miss/dodge/parry produce
+then the selected ordinary outcome and health clipping. Miss and parry produce
 zero damage with no applied armour stage. Contact retains the explicit armour
 breakdown; ordinary critical doubles post-armour damage, crushing uses a floored
 3/2, glancing uses a supplied checked whole-percent draw, and block removes a
@@ -261,7 +267,7 @@ remains `build/classic-damage-client-qualified-v1-20261101`.
 
 ## Candidate profile binding qualified
 
-`simulation::combat::white_melee::Profile` schema 1 now binds an explicit ordinary
+`simulation::combat::white_melee::Profile` schema 2 binds an explicit ordinary
 outcome profile to the complete physical context. It requires matching definition,
 stat and creature IDs, a named reference ruleset, complete unique weapon-skill/hit
 bindings and a named melee glancing policy. Current scope is single main-hand,

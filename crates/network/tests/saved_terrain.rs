@@ -160,7 +160,6 @@ fn saved_authority_crosses_chunk_and_reloads_distant_collision_with_bounded_resi
                             axes: [1000, 0],
                             sprint: true,
                             jump: tick <= 4,
-                            dodge: None,
                         }
                     }]
                 }

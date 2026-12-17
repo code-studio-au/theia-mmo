@@ -297,8 +297,8 @@ pub fn advance_development(
     boundary: Option<&dyn Boundary>,
     speed: f32,
 ) -> Result<LocalPosition, &'static str> {
-    if intent.dodge.is_some() || intent.facing.is_some() {
-        return Err("Dodge requires its bound movement profile");
+    if intent.facing.is_some() {
+        return Err("Independent facing requires Classic movement");
     }
     advance_kind(
         scene,
@@ -348,35 +348,10 @@ pub fn advance_classic_development(
     )
 }
 
-/// Apply one accepted dodge proposal through the ordinary static-world capsule
-/// solver. This replaces walking/sprint, preserves one gravity step and latches
-/// held jump without allowing a new jump. None is the accepted start tick hold.
-/// Current life, grounded start, cooldown and readiness authorization belong to
-/// the caller; this function is not a new client-authority movement protocol.
-pub fn advance_dodge(
-    scene: &StaticScene,
-    state: &mut Motion,
-    start: LocalPosition,
-    intent: Intent,
-    rate: TickRate,
-    boundary: Option<&dyn Boundary>,
-    step: Option<theia_core::dodge::Step>,
-) -> Result<LocalPosition, &'static str> {
-    advance_kind(
-        scene,
-        state,
-        start,
-        intent,
-        rate,
-        boundary,
-        Horizontal::Dodge(step),
-    )
-}
 #[derive(Clone, Copy)]
 enum Horizontal {
     Walk(f32),
     Classic(f32),
-    Dodge(Option<theia_core::dodge::Step>),
 }
 fn advance_kind(
     scene: &StaticScene,
@@ -391,12 +366,6 @@ fn advance_kind(
         && !matches!(speed, 1. | 8. | 32.)
     {
         return Err("Invalid developer travel speed");
-    }
-    if let Horizontal::Dodge(Some(step)) = horizontal {
-        let [x, z] = step.horizontal_metres;
-        if !x.is_finite() || !z.is_finite() || x.hypot(z) > 20. / f64::from(rate.hz()) + 1e-9 {
-            return Err("Dodge step exceeds checked controller budget");
-        }
     }
     if !intent.valid() {
         return Err("Invalid movement axes");
@@ -418,7 +387,7 @@ fn advance_kind(
             next.grounded = false;
         }
     }
-    if jump && !next.jump_held && next.grounded && !matches!(horizontal, Horizontal::Dodge(_)) {
+    if jump && !next.jump_held && next.grounded {
         next.vertical_speed = JUMP_SPEED;
         next.grounded = false;
     }
@@ -433,12 +402,6 @@ fn advance_kind(
             axes.clamp_length_max(1.) * if intent.sprint { 8. } else { 5. } * rate.seconds() * speed
         }
         Horizontal::Classic(speed) => axes.clamp_length_max(1.) * speed * rate.seconds(),
-        Horizontal::Dodge(Some(step)) => Vec3::new(
-            step.horizontal_metres[0] as f32,
-            0.,
-            step.horizontal_metres[1] as f32,
-        ),
-        Horizontal::Dodge(None) => Vec3::ZERO,
     };
     let moved = slide(scene, feet, delta, true, boundary);
     let progress = (moved - feet).xz().length();
@@ -523,7 +486,6 @@ mod tests {
                             axes: [0, -1000],
                             sprint: running,
                             jump: n == 1,
-                            ..Intent::default()
                         };
                         feet = advance_classic_development(
                             &scene, &mut state, feet, intent, rate, None, multiplier,
@@ -641,7 +603,3 @@ mod tests {
         validate_pose(&scene, feet, false).unwrap();
     }
 }
-
-#[cfg(test)]
-#[path = "kinematic/dodge_tests.rs"]
-mod dodge_tests;

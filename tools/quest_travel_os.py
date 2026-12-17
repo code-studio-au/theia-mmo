@@ -18,7 +18,7 @@ def controls(desktop, window, state, folder, check_banner=False):
     banner_layouts = []
     def journal(): return state()['quest_journal']
     def quest(q): return next((p for p in journal()['quests'] if p['id'] == q), None)
-    def feet(): return state()['dodge']['authority_feet']
+    def feet(): return state()['correction']['authority_feet']
     def contact(npc):
         # Render entities can briefly refresh independently of the retained
         # authority state. Wait for the requested contact, never substitute one.

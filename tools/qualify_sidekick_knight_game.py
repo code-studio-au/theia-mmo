@@ -30,7 +30,7 @@ def qualify(session, *, resume=False):
 
     ready = observe(lambda s: s['connected'] and s.get('loading', {}).get('phase') == 'Playing'
                     and knight(s).get('base_clip') in (('Idle', 'SwordIdle') if resume else ('Idle',))
-                    and s.get('autoattack') is not None and s.get('dodge') is not None, 100)
+                    and s.get('autoattack') is not None and s.get('correction') is not None, 100)
     launcher = json.loads(status_path.read_text())['launcher_pid']
     client = Path(f'/proc/{ready["pid"]}')
     assert client.joinpath('exe').resolve() == session / 'binaries/theia-client'
@@ -58,7 +58,7 @@ def qualify(session, *, resume=False):
         screenshot.rename(folder / (name + '.png'))
 
     def feet(s):
-        return s['dodge']['authority_feet']
+        return s['correction']['authority_feet']
 
     def distance(s):
         return math.hypot(*(s['enemy_global'][i] - feet(s)[i] for i in (0, 2)))

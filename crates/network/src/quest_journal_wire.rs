@@ -4,15 +4,26 @@ use crate::{Result, quest_journal::Profile};
 use theia_core::{
     identity::{EntityId, EntityKey, WorldEpoch},
     quests::{
-        catalog::{MAX_QUESTS, MAX_TOTAL_OBJECTIVES},
+        catalog::{Homeland, MAX_QUESTS, MAX_TOTAL_OBJECTIVES},
         journal::{Journal, Progress, Status},
     },
 };
 pub const STATE_TAG: &[u8; 4] = b"QJ01";
+const HOMELAND_STATE_TAG: &[u8; 4] = b"QJ02";
+pub fn is_state(bytes: &[u8]) -> bool {
+    bytes.starts_with(STATE_TAG) || bytes.starts_with(HOMELAND_STATE_TAG)
+}
+fn state_tag(profile: &Profile) -> &'static [u8; 4] {
+    if profile.catalog().schema() >= 6 {
+        HOMELAND_STATE_TAG
+    } else {
+        STATE_TAG
+    }
+}
 pub const HEADER_BYTES: usize = 61;
 /// One metadata record per quest and one byte per objective. Ordered reliable
 /// Renet events can span multiple datagrams.
-pub const MAX_STATE_BYTES: usize = HEADER_BYTES + MAX_QUESTS * 11 + MAX_TOTAL_OBJECTIVES;
+pub const MAX_STATE_BYTES: usize = HEADER_BYTES + 1 + MAX_QUESTS * 11 + MAX_TOTAL_OBJECTIVES;
 const _: () = assert!(MAX_QUESTS <= u8::MAX as usize);
 const _: () = assert!(MAX_STATE_BYTES <= crate::renet_transport::CHANNEL_MEMORY_BYTES);
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,11 +59,14 @@ impl State {
     }
     pub fn encode(&self, profile: &Profile) -> Result<Vec<u8>> {
         self.validate(profile)?;
-        let mut bytes = STATE_TAG.to_vec();
+        let mut bytes = state_tag(profile).to_vec();
         bytes.extend(self.actor.epoch.value().to_le_bytes());
         bytes.extend(self.actor.entity.value().to_le_bytes());
         bytes.extend(self.profile_hash);
         bytes.extend(self.revision.to_le_bytes());
+        if profile.catalog().schema() >= 6 {
+            bytes.push(self.journal.homeland().map_or(0, |h| h as u8 + 1));
+        }
         bytes.push(u8::try_from(self.journal.quests().count())?);
         for (quest, progress) in self.journal.quests() {
             let index = profile
@@ -83,7 +97,8 @@ impl State {
         Ok(bytes)
     }
     pub fn decode(bytes: &[u8], profile: &Profile) -> Result<Self> {
-        if !(HEADER_BYTES..=MAX_STATE_BYTES).contains(&bytes.len()) || !bytes.starts_with(STATE_TAG)
+        if !(HEADER_BYTES..=MAX_STATE_BYTES).contains(&bytes.len())
+            || !bytes.starts_with(state_tag(profile))
         {
             return Err("Invalid journal observation frame".into());
         }
@@ -97,6 +112,18 @@ impl State {
             return Err("Journal observation profile differs".into());
         }
         let revision = reader.word()?;
+        let homeland = if profile.catalog().schema() >= 6 {
+            match reader.byte()? {
+                0 => None,
+                code => Some(
+                    *Homeland::ALL
+                        .get(usize::from(code - 1))
+                        .ok_or("Invalid journal homeland")?,
+                ),
+            }
+        } else {
+            None
+        };
         let count = usize::from(reader.byte()?);
         if count > MAX_QUESTS {
             return Err("Journal quest count exceeds budget".into());
@@ -141,7 +168,7 @@ impl State {
             actor,
             profile_hash,
             revision,
-            journal: Journal::from_progress(profile.catalog(), entries)
+            journal: Journal::from_progress_for(profile.catalog(), entries, homeland)
                 .map_err(|_| "Invalid journal observation entries")?,
         };
         state.validate(profile)?;
@@ -161,6 +188,7 @@ impl State {
             old.validate(profile)?;
             if old.actor != actor
                 || self.profile_hash != old.profile_hash
+                || self.journal.homeland() != old.journal.homeland()
                 || self.revision < old.revision
                 || (self.revision == old.revision && self != old)
             {
@@ -273,14 +301,16 @@ impl Request {
             .catalog()
             .quest(&self.command.quest)
             .ok_or("Unknown quest action definition")?;
-        let npc = match self.command.action {
-            Action::Accept => definition.giver(),
-            Action::TurnIn => definition.turn_in(),
+        let valid_contact = match self.command.action {
+            Action::Accept => profile
+                .catalog()
+                .is_giver(definition, self.command.npc.as_str()),
+            Action::TurnIn => definition.turn_in() == &self.command.npc,
         };
         if self.profile_hash != profile.hash()
             || self.sequence == 0
             || self.npc.epoch != self.actor.epoch
-            || &self.command.npc != npc
+            || !valid_contact
             || self.command.expected_revision > i64::MAX as u64
         {
             return Err("Invalid quest action binding".into());
@@ -298,6 +328,10 @@ impl Request {
         Ok(bytes)
     }
     pub fn decode(bytes: &[u8], profile: &Profile) -> Result<Self> {
+        Self::decode_for(bytes, profile, None)
+    }
+    /// The peer supplies the committed character binding. QK01 carries no race.
+    pub fn decode_for(bytes: &[u8], profile: &Profile, homeland: Option<Homeland>) -> Result<Self> {
         use theia_core::quests::journal::{Action, Command};
         if bytes.len() != REQUEST_BYTES || !bytes.starts_with(REQUEST_TAG) {
             return Err("Invalid quest action frame".into());
@@ -326,7 +360,10 @@ impl Request {
             request_id,
             quest: definition.id().clone(),
             npc: match action {
-                Action::Accept => definition.giver(),
+                Action::Accept => profile
+                    .catalog()
+                    .giver_for(definition, homeland)
+                    .ok_or("No valid homeland contact")?,
                 Action::TurnIn => definition.turn_in(),
             }
             .clone(),

@@ -210,7 +210,7 @@ def run(args):
                             nonlocal isolation_samples
                             peer = state_b()
                             assert peer['connected'], 'Background player disconnected'
-                            peer_ticks[0].add(peer['dodge']['tick'])
+                            peer_ticks[0].add(peer['correction']['tick'])
                             assert retained(peer) == untouched, 'Player one changed player two progress'
                             if not resumed:
                                 assert math.dist(peer_ranger(), home_b) < .02, 'Player one moved player two ranger'
@@ -225,7 +225,7 @@ def run(args):
                             nonlocal isolation_samples
                             peer = state_a()
                             assert peer['connected'], 'Background player disconnected'
-                            peer_ticks[1].add(peer['dodge']['tick'])
+                            peer_ticks[1].add(peer['correction']['tick'])
                             assert retained(peer) == complete_a, 'Player two changed player one progress'
                             isolation_samples += 1
                             return state_b()

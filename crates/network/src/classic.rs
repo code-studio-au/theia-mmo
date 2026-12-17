@@ -59,7 +59,7 @@ pub fn ground_speeds() -> &'static GroundSpeeds {
 /// facing selects backward travel; one axis unit tolerates strafe quantization.
 pub fn ground_speed(intent: Intent) -> Result<f32, &'static str> {
     let facing = intent.facing.ok_or("Missing classic movement facing")?;
-    if !intent.valid() || intent.dodge.is_some() {
+    if !intent.valid() {
         return Err("Invalid classic ground movement");
     }
     let speeds = ground_speeds();
@@ -92,9 +92,6 @@ pub fn terrain_step_development(
     multiplier: f32,
 ) -> Result<Option<Pose>, &'static str> {
     let facing = pose.facing.ok_or("Missing classic character facing")?;
-    if pose.dodge.is_some() || intent.dodge.is_some() {
-        return Err("Dodge is excluded from classic movement");
-    }
     let mut base = pose;
     base.facing = None;
     let mut movement = intent;

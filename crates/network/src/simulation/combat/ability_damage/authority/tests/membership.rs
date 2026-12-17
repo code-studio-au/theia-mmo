@@ -12,7 +12,6 @@ fn fixed_special(miss: bool) -> (World, EntityKey) {
     let (mut w, npc) = inactive(TickRate::Hz30, Some(DATA));
     let mut policy: Value = serde_json::from_slice(POLICY).unwrap();
     policy["abilities"][0]["miss_bp"] = json!(if miss { 10000 } else { 0 });
-    policy["abilities"][0]["dodge_bp"] = json!(0);
     policy["abilities"][0]["critical_bp"] = json!(0);
     w.enable_ability_damage(STARTING, &serde_json::to_vec(&policy).unwrap(), ABILITIES)
         .unwrap();

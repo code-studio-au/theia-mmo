@@ -36,7 +36,6 @@ async fn main() -> Result<()> {
     let mut classic = false;
     let mut parties = false;
     let mut chat_area = None;
-    let mut dodge_profile = None;
     let mut melee_weapons = None;
     let mut physical_definitions = None;
     let mut physical_stats = None;
@@ -152,13 +151,6 @@ async fn main() -> Result<()> {
             "--melee-weapons" => {
                 if melee_weapons.is_some() {return Err("Choose one melee weapon profile".into());}
                 melee_weapons=Some(PathBuf::from(args.next().ok_or("Missing melee weapon profile")?));
-            }
-            "--dodge-profile" => {
-                use std::io::Read;
-                if dodge_profile.is_some() { return Err("Choose one dodge profile".into()); }
-                let mut bytes=Vec::new();
-                std::fs::File::open(args.next().ok_or("Missing dodge profile")?)?.take(theia_core::dodge::MAX_PROFILE_BYTES as u64+1).read_to_end(&mut bytes)?;
-                dodge_profile=Some(std::sync::Arc::new(theia_network::dodging::Profile::from_json(&bytes)?));
             }
             "--creature-retaliation" => {
                 if creature_retaliation.is_some() { return Err("Choose one retaliation profile".into()); }
@@ -372,9 +364,6 @@ async fn main() -> Result<()> {
     if predicted {
         world.enable_prediction()?;
     }
-    if let Some(profile) = dodge_profile {
-        world.enable_dodge(profile)?;
-    }
     if classic {
         if tickets.is_none() && !account_login {
             return Err("Classic controls require secure Renet admission".into());
@@ -583,7 +572,7 @@ async fn main() -> Result<()> {
             .take(theia_network::simulation::combat::white_melee::MAX_PROFILE_BYTES as u64 + 1)
             .read_to_end(&mut bytes)?;
         world.enable_white_melee(&bytes)?;
-        println!("development_white_melee enabled=true policy=white_physical_reference_v1");
+        println!("development_white_melee enabled=true policy=white_physical_reference_v2");
     }
     if ability_starting.is_some() != ability_damage.is_some() {
         return Err("Ability starting and damage policy must be selected together".into());
@@ -606,7 +595,7 @@ async fn main() -> Result<()> {
                 .ok_or("Ability damage requires active abilities")?,
         )?;
         println!(
-            "development_ability_damage enabled=true policy=ability_damage_reference_fixture_v1"
+            "development_ability_damage enabled=true policy=ability_damage_reference_fixture_v2"
         );
     }
     if let Some(path) = combat_membership {

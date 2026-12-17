@@ -281,8 +281,7 @@ Keep the original images and captured chat outside Git.
 
 These captures include addon features and later-client conventions. They do not
 override THEIA-COMBAT-001 or establish exact Classic rules. Retain metric units.
-Passive attack-table dodge shown in the spellbook does not reintroduce the
-postponed active dodge movement. Verify gameplay rules separately when each
+Verify gameplay rules separately when each
 slice is implemented. Prioritize current player identity, then a learned-ability
 book/action-bar arrangement before adding merchant, consumable, pet or social UI.
 

@@ -1373,7 +1373,7 @@ async fn run_server_inner(
                     publish_combat_events(&mut server, &mut peers, &mut world, &mut stats, &events)?;
                 }
                 if world.procedural().is_some() {
-                    for (&id,peer) in &peers {server.send_message(id,MOVEMENT_CHANNEL,encode(&world.snapshot_for(peer.actor))?); if let Some(correction)=world.correction(peer.actor) {let bytes=if world.development_speed_enabled() {crate::development::encode(correction)?} else if world.classic_enabled() {crate::classic_wire::encode_correction(correction)?} else {match world.dodge_profile() {Some(profile)=>crate::dodge_prediction_wire::encode_correction(correction,profile)?,None=>correction.encode()?}};server.send_message(id,MOVEMENT_CHANNEL,bytes);}}
+                    for (&id,peer) in &peers {server.send_message(id,MOVEMENT_CHANNEL,encode(&world.snapshot_for(peer.actor))?); if let Some(correction)=world.correction(peer.actor) {let bytes=if world.development_speed_enabled() {crate::development::encode(correction)?} else if world.classic_enabled() {crate::classic_wire::encode_correction(correction)?} else {correction.encode()?};server.send_message(id,MOVEMENT_CHANNEL,bytes);}}
                 } else {
                     let bytes = encode(&snapshot)?;
                     for &id in peers.keys() {server.send_message(id, MOVEMENT_CHANNEL, bytes.clone());}
@@ -1668,7 +1668,7 @@ async fn run_server_inner(
                         batch += 1; stats.received_inputs += 1;
                         if peer.received > 180 { stats.rejected_inputs += 1; peer.latest = None; server.disconnect(id); break; }
                         if world.prediction_enabled() {
-                            match if world.classic_enabled() {crate::classic_wire::decode_commands(&bytes)} else {match world.dodge_profile() {Some(_)=>crate::dodge_prediction_wire::decode_commands(&bytes),None=>crate::prediction_wire::Commands::decode(&bytes)}} {
+                            match if world.classic_enabled() {crate::classic_wire::decode_commands(&bytes)} else {crate::prediction_wire::Commands::decode(&bytes)} {
                                 Ok(packet) => {stats.queued_commands += world.command(peer.actor,&packet) as u64;}
                                 Err(_) => {stats.rejected_inputs += 1; server.disconnect(id); break;}
                             }
@@ -1822,7 +1822,6 @@ pub async fn run_client_with_chunks(
             avatar_life: None,
             public_attacks: None,
             classic_source: None,
-            dodge: None,
             player_life: None,
             ready: Some(ready),
             ..ClientMode::default()
@@ -1857,7 +1856,6 @@ pub async fn run_client_predicted(
             avatar_life: None,
             public_attacks: None,
             classic_source: None,
-            dodge: None,
             player_life: None,
             ready: Some(ready),
             commands: Some(commands),
@@ -1889,7 +1887,6 @@ struct ClientMode {
     avatar_life: Option<avatar_life::Client>,
     public_attacks: Option<creature_attacks::Mode>,
     classic_source: Option<[u8; 32]>,
-    dodge: Option<DodgeClient>,
     player_life: Option<player_life::Client>,
     journal: Option<quest_journal::Client>,
     lifecycle: Option<quest_lifecycle::Client>,
@@ -1926,7 +1923,6 @@ pub async fn run_client_targeted(
             avatar_life: None,
             public_attacks: None,
             classic_source: None,
-            dodge: None,
             player_life: None,
             ready: Some(mode.ready),
             commands: mode.commands,
@@ -2000,7 +1996,6 @@ pub async fn run_client_combat(
             avatar_life: None,
             public_attacks: None,
             classic_source: None,
-            dodge: None,
             player_life: None,
             ready: Some(mode.targeting.ready),
             commands: mode.targeting.commands,
@@ -2022,19 +2017,12 @@ pub async fn run_client_combat(
     )
     .await
 }
-/// Immutable movement-profile-2 binding. The source identity includes every
-/// other enabled gameplay profile, before applying the dodge policy identity.
-pub struct DodgeClient {
-    pub source_world: [u8; 32],
-    pub profile: std::sync::Arc<crate::dodging::Profile>,
-}
 pub struct GameplayClient {
     pub party: Option<crate::party_client::Client>,
     pub chat: Option<crate::chat_client::Client>,
     pub avatar_life: Option<avatar_life::Client>,
     pub public_attacks: Option<creature_attacks::Mode>,
     pub classic_source: Option<[u8; 32]>,
-    pub dodge: Option<DodgeClient>,
     pub player_life: Option<player_life::Client>,
     pub journal: Option<quest_journal::Client>,
     pub lifecycle: Option<quest_lifecycle::Client>,
@@ -2071,7 +2059,6 @@ pub async fn run_client_gameplay(
             avatar_life: mode.avatar_life,
             public_attacks: mode.public_attacks,
             classic_source: mode.classic_source,
-            dodge: mode.dodge,
             player_life: mode.player_life,
             ready: Some(mode.ready),
             commands: mode.commands,
@@ -2103,7 +2090,6 @@ async fn run_client_inner(
         avatar_life,
         public_attacks,
         classic_source,
-        dodge,
         player_life,
         ready,
         mut commands,
@@ -2136,19 +2122,11 @@ async fn run_client_inner(
         return Err("Item-bound journal requires client inventory".into());
     }
     if let Some(source) = classic_source
-        && (dodge.is_some()
-            || commands.is_none()
+        && (commands.is_none()
             || ready.is_none()
             || gameplay_world != crate::classic::profile_identity(source))
     {
         return Err("Unbound classic transport profile".into());
-    }
-    if let Some(mode) = &dodge
-        && (commands.is_none()
-            || ready.is_none()
-            || gameplay_world != crate::dodging::profile_identity(mode.source_world, &mode.profile))
-    {
-        return Err("Unbound dodge transport profile".into());
     }
     if let Some(melee) = combat.as_ref().and_then(|c| c.melee.as_ref())
         && let Some(white) = &melee.white
@@ -2595,17 +2573,14 @@ async fn run_client_inner(
                 // Snapshots may arrive before reliable welcome; discard those
                 // rather than publishing an identity-less presentation state.
                 while let Some(bytes) = client.receive_message(MOVEMENT_CHANNEL) {
-                    if bytes.starts_with(crate::development::CORRECTION_TAG) || bytes.starts_with(crate::classic_wire::CORRECTION_TAG) || bytes.starts_with(crate::prediction_wire::CORRECTION_TAG) || bytes.starts_with(crate::dodge_prediction_wire::CORRECTION_TAG) {
+                    if bytes.starts_with(crate::development::CORRECTION_TAG) || bytes.starts_with(crate::classic_wire::CORRECTION_TAG) || bytes.starts_with(crate::prediction_wire::CORRECTION_TAG) {
                         if commands.is_none() {return Err("Server requires the opt-in prediction profile".into());}
                         let packet=if classic_source.is_some() {
                             if bytes.starts_with(crate::development::CORRECTION_TAG) {
                                 if std::env::var_os(crate::development::ENV).is_none() {return Err("Developer correction requires explicit local opt-in".into());}
                                 crate::development::decode(&bytes)?
                             } else {crate::classic_wire::decode_correction(&bytes)?}
-                        } else {match &dodge {
-                            Some(mode)=>crate::dodge_prediction_wire::decode_correction(&bytes,&mode.profile)?,
-                            None=>crate::prediction_wire::Corrected::decode(&bytes)?,
-                        }};
+                        } else {crate::prediction_wire::Corrected::decode(&bytes)?};
                         if avatar_life_state.as_ref().is_some_and(|s|s.rate()!=packet.state.rate) {return Err("Correction disagrees with public avatar rate".into());}
                         if public_attack_state.as_ref().is_some_and(|s|s.rate()!=packet.state.rate) || public_population_attack_state.as_ref().is_some_and(|s|s.rate()!=packet.state.rate) {return Err("Correction disagrees with public attack rate".into());}
                         if player_life_state.as_ref().is_some_and(|s|s.rate()!=packet.state.rate) {return Err("Correction disagrees with player-life rate".into());}
@@ -2665,7 +2640,7 @@ async fn run_client_inner(
                     for _ in 0..8 {match queue.try_recv() {Ok(packet)=>latest=Some(packet),Err(_)=>break,}}
                     if let (Some(welcome),Some(packet))=(&admission,latest) {
                         if packet.epoch!=welcome.epoch {return Err("Foreign local prediction commands".into());}
-                        let bytes=if classic_source.is_some() {crate::classic_wire::encode_commands(&packet)?} else if dodge.is_some() {crate::dodge_prediction_wire::encode_commands(&packet)?} else {packet.encode()?};
+                        let bytes=if classic_source.is_some() {crate::classic_wire::encode_commands(&packet)?} else {packet.encode()?};
                         if client.can_send_message(MOVEMENT_CHANNEL,bytes.len()) {client.send_message(MOVEMENT_CHANNEL,bytes);}
                     }
                 }

@@ -3,7 +3,7 @@
 **Current acceptance amendment, 1 November 2026:** follow
 [THEIA-COMBAT-001](../gameplay/COMBAT_TARGETING_MOVEMENT_SPEC.md) and its
 [repository migration slices](../gameplay/MOVEMENT_CAMERA_TARGET.md) for initial controls
-and combat. Earlier hybrid/dodge requirements are deferred. Prior experiment
+and combat. Earlier hybrid requirements are superseded. Prior experiment
 results do not complete the new strict-WoW milestone. P3-17/18 remain unspecified.
 
 This is the engineering task and acceptance catalogue, not a live completion

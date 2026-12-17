@@ -215,8 +215,20 @@ async fn run() -> Result<()> {
             theia_core::appearance::sidekick::races()[preset.race()].id,
             *race
         );
+        let shared = route["shared"].as_array().map_or(&[][..], Vec::as_slice);
+        if journal.catalog().schema() >= 6 {
+            assert_eq!(
+                shared,
+                &[
+                    plan["campaign"]["Q035"]["id"].clone(),
+                    plan["campaign"]["Q036"]["id"].clone()
+                ]
+            );
+        }
+        let expected = expected + shared.len();
         let jobs: Vec<_> = ordered
             .iter()
+            .chain(shared)
             .map(|key| {
                 arr(&data["quests"])
                     .iter()
@@ -238,6 +250,9 @@ async fn run() -> Result<()> {
         let plan: V = serde_json::from_slice(&std::fs::read(
             package.parent().unwrap().join("campaign-bindings.json"),
         )?)?;
+        if journal.catalog().schema() >= 6 {
+            appearance = serde_json::from_value(plan["homelands"]["human"]["appearance"].clone())?;
+        }
         data["quests"] = V::Array(
             arr(&plan["main"])
                 .iter()

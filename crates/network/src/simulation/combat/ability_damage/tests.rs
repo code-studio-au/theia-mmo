@@ -92,7 +92,7 @@ fn candidate_keeps_physical_specials_and_arcane_outcomes_and_mitigation_distinct
     let p = profile();
     assert_eq!(
         p.id().as_str(),
-        "theia.dev.ability-damage-reference-fixture-v1"
+        "theia.dev.ability-damage-reference-fixture-v2"
     );
     assert_eq!(p.recipes().recipes().len(), 2);
     let normal = p
@@ -126,10 +126,10 @@ fn candidate_keeps_physical_specials_and_arcane_outcomes_and_mitigation_distinct
         Outcome::MeleeSpecial(melee_special::Outcome::Miss)
     );
     assert_eq!(
-        p.evaluate(&sword(), state(), draws(11, 500, None), 100)
+        p.evaluate(&sword(), state(), draws(11, 500, Some(500)), 100)
             .unwrap()
             .outcome,
-        Outcome::MeleeSpecial(melee_special::Outcome::Dodge)
+        Outcome::MeleeSpecial(melee_special::Outcome::Hit)
     );
     let normal = p
         .evaluate(&bolt(), state(), draws(20, 400, Some(500)), 100)
@@ -222,7 +222,7 @@ fn required_fields_schemas_rulesets_and_nested_policies_reject_silent_fallbacks(
     }
     for (k, value) in [
         ("schema", json!(0)),
-        ("schema", json!(2)),
+        ("schema", json!(1)),
         ("ruleset", json!("classic_exact")),
         ("starting", json!("theia.test.other")),
         ("ordinary", json!("theia.test.other")),
@@ -286,7 +286,7 @@ fn current_defender_state_and_conditional_draws_are_checked_without_mutating_hea
         Outcome::MeleeSpecial(melee_special::Outcome::Hit)
     );
     assert!(
-        p.evaluate(&sword(), state(), draws(11, 500, Some(0)), 100)
+        p.evaluate(&sword(), state(), draws(11, 499, Some(0)), 100)
             .is_err()
     );
     assert!(
@@ -368,7 +368,6 @@ fn byte_numeric_combined_damage_and_ability_scope_bounds_fail_before_activation(
     );
     for (i, k, n) in [
         (0, "miss_bp", 10001),
-        (0, "dodge_bp", 10001),
         (0, "parry_bp", 10001),
         (0, "critical_bp", 10001),
         (1, "hit_bonus_bp", 10001),

@@ -1,3 +1,17 @@
+18 December 2026 — P2-04/05/07/09/12, P3-06/11/12/15
+
+The normal and Classic codecs, fixed-step collision solver and existing
+locomotion clips support movement without a separate burst action. Keep
+strafe, jump, held-key latching and facing in agreement across authority
+and prediction. Recheck melee roll boundaries, conditional critical draws,
+profile hashes and combat feedback with the schema-2 profiles.
+
+The [shared summons](../gameplay/COVENANT_SHARED_SUMMONS_ADMISSION.md) uses
+the saved character appearance, four validated finale contacts and the
+existing atomic journal and reward receipts. Acceptance checks include
+wrong-route refusal, Q036 unlock, PostgreSQL restart and replay. Preserve
+prior catalogue bindings for existing saves.
+
 17 December 2026 — P1-10, P3-07/11/12/13/15, P4-02, P5-08/09/17/19 Covenant public routes
 
 Revision 16 of the [local continent](../../content/zones/covenant/CONTINENT.md)
