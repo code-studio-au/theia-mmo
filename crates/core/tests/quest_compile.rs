@@ -132,7 +132,7 @@ fn invalid_selection_and_metadata_refuse_without_renaming_or_weakening_the_close
     }
 }
 #[test]
-fn transitive_closure_refuses_thirty_three_quests_instead_of_omitting_an_ancestor() {
+fn oversized_transitive_closure_refuses_instead_of_omitting_an_ancestor() {
     let quests: Vec<_> = (0..=MAX_QUESTS)
         .map(|n| {
             let mut q = simple(n);
@@ -159,16 +159,17 @@ fn transitive_closure_refuses_thirty_three_quests_instead_of_omitting_an_ancesto
 }
 #[test]
 fn complete_objective_budget_is_preserved_and_excess_refuses_before_an_output() {
-    let packs:Vec<_>=(0..9).map(|n|{
+    let limit = theia_core::quests::catalog::MAX_TOTAL_OBJECTIVES / 64;
+    let packs:Vec<_>=(0..=limit).map(|n|{
         let mut q=simple(n);
         q["stages"]=json!((0..8).map(|stage|json!({"id":format!("s{n}-{stage}"),"completion":{"kind":"all"},"next":if stage<7 {Some(format!("s{n}-{}",stage+1))} else {None},
             "objectives":(0..8).map(|o|json!({"kind":"kill","id":format!("o{n}-{stage}-{o}"),"label":"x","creature":format!("wolf{o}"),"required":1})).collect::<Vec<_>>()})).collect::<Vec<_>>());
         pack(n,vec![q])
     }).collect();
     let r = registry(&packs);
-    let roots: Vec<_> = (0..9).map(|n| id(&format!("q{n}"))).collect();
+    let roots: Vec<_> = (0..=limit).map(|n| id(&format!("q{n}"))).collect();
     let compiled = r
-        .compile_catalogue(&id("compiled"), 1, &roots[..8])
+        .compile_catalogue(&id("compiled"), 1, &roots[..limit])
         .unwrap();
     assert_eq!(
         compiled
@@ -177,7 +178,7 @@ fn complete_objective_budget_is_preserved_and_excess_refuses_before_an_output() 
             .flat_map(|q| q.stages())
             .map(|s| s.objectives().len())
             .sum::<usize>(),
-        512
+        limit * 64
     );
     assert_eq!(
         r.compile_catalogue(&id("compiled"), 1, &roots).unwrap_err(),
@@ -186,12 +187,18 @@ fn complete_objective_budget_is_preserved_and_excess_refuses_before_an_output() 
 }
 #[test]
 fn a_valid_large_source_selection_still_refuses_the_runtime_byte_limit() {
-    let packs: Vec<_> = (0..MAX_QUESTS)
+    let quests: Vec<_> = (0..MAX_QUESTS)
         .map(|n| {
             let mut q = simple(n);
-            q["description"] = json!("x".repeat(2048));
-            pack(n, vec![q])
+            // Escaped quotes fit each description but double its JSON cost.
+            q["description"] = json!("\"".repeat(2048));
+            q
         })
+        .collect();
+    let packs: Vec<_> = quests
+        .chunks(MAX_QUESTS / 2)
+        .enumerate()
+        .map(|(n, quests)| pack(n, quests.to_vec()))
         .collect();
     let r = registry(&packs);
     let roots: Vec<_> = (0..MAX_QUESTS).map(|n| id(&format!("q{n}"))).collect();

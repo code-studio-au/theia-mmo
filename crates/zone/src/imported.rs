@@ -182,9 +182,9 @@ impl Imported {
                     && self.bounds[1][i].is_finite()
                     && self.bounds[0][i] >= 0.
                     && self.bounds[1][i] <= 16000.
-                    && (128. ..=8192.).contains(&(self.bounds[1][i] - self.bounds[0][i]))
+                    && (128. ..=16000.).contains(&(self.bounds[1][i] - self.bounds[0][i]))
             }),
-            "Imported authoring supports up to 8192 m per axis",
+            "Imported authoring supports up to 16000 m per axis",
         )
     }
     fn load_from(&mut self, store: &Store) -> Result<()> {
@@ -207,9 +207,9 @@ impl Imported {
         )?;
         let (origin, counts) = store.chunk_layout();
         require(
-            counts[0] * counts[1] <= 4096
-                && counts[0] * counts[1] * (self.cells + 1).pow(2) * 4 <= 128 * 1024 * 1024,
-            "Imported tile or 128 MiB source sample budget exceeded",
+            counts[0] * counts[1] <= 125 * 125
+                && counts[0] * counts[1] * (self.cells + 1).pow(2) * 4 <= 256 * 1024 * 1024,
+            "Imported tile or 256 MiB source sample budget exceeded",
         )?;
         let mut heights: Vec<Arc<[f32]>> = Vec::with_capacity(counts[0] * counts[1]);
         let samples = self.cells + 1;
@@ -523,15 +523,18 @@ mod tests {
         .unwrap();
         assert_eq!(*e.zone(), z);
         let mut oversized = z.imported_terrain.unwrap();
-        oversized.bounds[1][1] = 8320.;
+        oversized.bounds[1][1] = 16000.;
+        oversized.validate_descriptor().unwrap();
+        oversized.bounds[1][1] = 16128.;
         assert!(oversized.validate_descriptor().is_err());
         // Reject excessive source storage before reading any tile payloads.
+        let f = fixture([64, 64], 32);
         let manifest_path = f.0.join("terrain.manifest.json");
         let mut manifest: serde_json::Value =
             serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
         manifest["samples_per_axis"] = 129.into();
         fs::write(manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-        assert!(Imported::open(&f.0).unwrap_err().contains("128 MiB"));
+        assert!(Imported::open(&f.0).unwrap_err().contains("256 MiB"));
     }
     #[test]
     fn changed_or_missing_package_and_unhydrated_or_mutated_descriptors_are_rejected() {

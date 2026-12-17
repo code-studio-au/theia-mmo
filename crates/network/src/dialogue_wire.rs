@@ -16,7 +16,11 @@ pub const GUIDE_TAG: &[u8; 4] = b"DG01";
 pub const CONTACTS_TAG: &[u8; 4] = b"DG02";
 pub const CONTACT_CUES_TAG: &[u8; 4] = b"DG03";
 pub const MAX_VISIBLE_CONTACTS: usize = 16;
-pub const MAX_CONTACTS_BYTES: usize = 53 + 52 * MAX_VISIBLE_CONTACTS;
+/// DG04 uses little-endian u16 catalogue indices and fixed action slots.
+/// DG02 and DG03 stay byte-identical for existing small catalogues.
+pub const WIDE_CONTACTS_TAG: &[u8; 4] = b"DG04";
+const _: () = assert!(theia_core::dialogue::catalog::MAX_CONTACTS <= u16::MAX as usize + 1);
+pub const MAX_CONTACTS_BYTES: usize = 53 + 53 * MAX_VISIBLE_CONTACTS;
 const _: () = assert!(MAX_CONTACTS_BYTES <= crate::wire::MAX_BYTES);
 pub const REPLY_TAG: &[u8; 4] = b"DR01";
 pub const REPLY_BYTES: usize = 69;
@@ -241,7 +245,10 @@ fn encode_contacts(presence: &Presence, profile: &Profile) -> Result<Vec<u8>> {
         .contacts
         .iter()
         .any(|contact| contact.cue.is_some());
-    let mut bytes = if with_cues {
+    let wide = profile.contacts().nth(256).is_some();
+    let mut bytes = if wide {
+        WIDE_CONTACTS_TAG
+    } else if with_cues {
         CONTACT_CUES_TAG
     } else {
         CONTACTS_TAG
@@ -264,12 +271,16 @@ fn encode_contacts(presence: &Presence, profile: &Profile) -> Result<Vec<u8>> {
             return Err("Unsorted, duplicate or foreign contact presence".into());
         }
         previous = Some(index);
-        bytes.push(index as u8);
+        if wide {
+            bytes.extend(u16::try_from(index)?.to_le_bytes());
+        } else {
+            bytes.push(u8::try_from(index)?);
+        }
         push_key(&mut bytes, contact.guide.key);
         for value in contact.guide.position.metres() {
             bytes.extend(value.to_le_bytes());
         }
-        if with_cues {
+        if wide || with_cues {
             if let Some(cue) = contact.cue {
                 if cue.starts == 0 {
                     return Err("Invalid contact action tick".into());
@@ -289,7 +300,10 @@ fn encode_contacts(presence: &Presence, profile: &Profile) -> Result<Vec<u8>> {
 }
 fn decode_contacts(bytes: &[u8], profile: &Profile, actor: EntityKey) -> Result<Presence> {
     use crate::dialogue::{ContactAction, ContactCue};
-    let stride = if bytes.starts_with(CONTACT_CUES_TAG) {
+    let wide = bytes.starts_with(WIDE_CONTACTS_TAG);
+    let stride = if wide {
+        53
+    } else if bytes.starts_with(CONTACT_CUES_TAG) {
         52
     } else {
         41
@@ -303,9 +317,15 @@ fn decode_contacts(bytes: &[u8], profile: &Profile, actor: EntityKey) -> Result<
     }
     let mut contacts = Vec::new();
     for offset in (53..bytes.len()).step_by(stride) {
+        let index = if wide {
+            usize::from(u16::from_le_bytes([bytes[offset], bytes[offset + 1]]))
+        } else {
+            usize::from(bytes[offset])
+        };
+        let offset = offset + usize::from(wide);
         let npc = profile
             .contacts()
-            .nth(usize::from(bytes[offset]))
+            .nth(index)
             .ok_or("Unknown contact index")?
             .npc()
             .clone();
@@ -316,7 +336,7 @@ fn decode_contacts(bytes: &[u8], profile: &Profile, actor: EntityKey) -> Result<
             }))
             .ok_or("Invalid contact position")?,
         };
-        let cue = if stride == 52 {
+        let cue = if stride >= 52 {
             let starts = word(bytes, offset + 42);
             let facing = u16::from_le_bytes(bytes[offset + 50..offset + 52].try_into().unwrap());
             match bytes[offset + 41] {

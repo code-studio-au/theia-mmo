@@ -335,6 +335,33 @@ impl World {
             eprintln!("development_fall_recovery queued=true");
         }
     }
+    /// Offline quest rehearsal only. Use the NPC's supported floor in a
+    /// multi-storey building. A top-down terrain cast can land on its roof.
+    #[cfg(feature = "quest-playthrough")]
+    pub fn enter_playthrough_floor(&mut self, id: u64, guide: GlobalPosition) -> crate::Result<()> {
+        if !self.player_alive(id) || self.terrain_teleport.is_some() {
+            return Err("Quest checkpoint requires a live player outside transit".into());
+        }
+        // Guide::position is the supported body centre, as for the player.
+        let mut feet = guide.metres();
+        feet[1] -= f64::from(crate::world::PAWN_Y);
+        let feet = GlobalPosition::new(feet).ok_or("Invalid contact feet")?;
+        let mut point = self
+            .procedural()
+            .and_then(|runtime| runtime.patch(feet))
+            .and_then(|patch| patch.try_spawn_near(feet))
+            .ok_or("No supported player position at the authored checkpoint")?
+            .metres();
+        point[1] += f64::from(crate::world::PAWN_Y);
+        let position = GlobalPosition::new(point).ok_or("Invalid checkpoint")?;
+        self.validate_restored_player(position)?;
+        self.reset_life_controls(id, Some(position))?;
+        if let Some(combat) = &mut self.combat {
+            combat.interrupt(id);
+        }
+        Ok(())
+    }
+
     /// Trusted owner-side developer operation. No wire message can set coordinates.
     pub fn teleport_development(&mut self, id: u64, xz: [f64; 2]) -> bool {
         if self.procedural.is_none()
@@ -706,7 +733,8 @@ impl World {
             return false;
         }
         let frame = LocalFrame::new(origin);
-        if [-4096., 4096.].into_iter().any(|v| {
+        let limit = theia_core::coordinates::MAX_LOCAL_METRES as f32;
+        if [-limit, limit].into_iter().any(|v| {
             frame
                 .to_global(LocalPosition::new([v; 3]).unwrap())
                 .is_none()

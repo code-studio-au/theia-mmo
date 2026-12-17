@@ -196,6 +196,28 @@ def accept_quest(desktop, state, args, capture):
         press_widget(desktop, state, choice)
         wait(lambda: progress()['counts'][objective['id']] > 0)
     capture('quest')
+    if args.opening:
+        if state()['dialogue_open']:
+            desktop.hold_key('Escape', .35)
+            wait(lambda: not state()['dialogue_open'])
+        # The new character faces north. The clear west lane runs directly
+        # from Elara to Darian. Use the same strafe and interact keys as a player.
+        objective, = quest['stages'][0]['objectives']
+        patrol, = [c for c in state()['contacts'] if c['npc'] == objective['npc']]
+        desktop.key_state('q', True)
+        try:
+            wait(lambda: state()['rendered_body'][0] < patrol['global'][0]+1.9, 60)
+        finally:
+            desktop.key_state('q', False)
+        time.sleep(1)
+        if math.dist(state()['rendered_body'], patrol['global']) > 3:
+            raise RuntimeError('Stopped outside the patrol conversation range')
+        desktop.hold_key('f', .35)
+        choice = wait(lambda: widget('choices', 'choice', objective['interaction']), 35)
+        capture('patrol')
+        press_widget(desktop, state, choice)
+        wait(lambda: progress()['counts'][objective['id']] == 1, 35)
+        capture('patrol-reply')
     return progress()
 
 
@@ -218,9 +240,10 @@ def inspect_camp(desktop, state, capture):
         wait(lambda: state()['main_hand_item'] == 'theia.dev.training-wand', 25)
         desktop.hold_key('Escape', .32)
         wait(lambda: not state()['inventory_open'], 20)
+    picket_line = state()['rendered_body'][2] - 14
     desktop.key_state('w', True)
     try:
-        wait(lambda: state()['rendered_body'][2] < 3409, 35)
+        wait(lambda: state()['rendered_body'][2] < picket_line, 35)
     finally:
         desktop.key_state('w', False)
     desktop.hold_key('Tab', .35)
@@ -325,6 +348,7 @@ def main():
     parser.add_argument('map', type=Path)
     parser.add_argument('--checkpoint', type=float, nargs=2, metavar=('X', 'Z'))
     parser.add_argument('--camp', action='store_true', help='Walk through Crowsack Yard and target a guard')
+    parser.add_argument('--opening', action='store_true', help='Accept Q001 and walk to Darian for the first objective')
     parser.add_argument('--accept', help='Quest ID offered by a visible giver within 3 m')
     parser.add_argument('--ask', help='First-stage interaction ID on the same contact')
     parser.add_argument('--binaries', type=Path, default=ROOT / 'target/release')
@@ -332,6 +356,11 @@ def main():
                         BUILD / 'sprinkles-review/xvfb-root/usr/bin/Xvfb')
     parser.add_argument('--vulkan-icd', type=Path, default=Path('/usr/share/vulkan/icd.d/lvp_icd.json'))
     args = parser.parse_args()
+    if args.opening:
+        if args.checkpoint or args.accept or args.ask or args.camp:
+            parser.error('--opening supplies the checkpoint and quest')
+        args.checkpoint = [1325, 3635]
+        args.accept = 'theia.quest.human.launch.0001'
     if args.ask and not args.accept:
         parser.error('--ask requires --accept')
     if args.camp:
@@ -342,6 +371,10 @@ def main():
     for path in (args.package / 'population.json', args.map / 'overview.json', args.xvfb, args.vulkan_icd):
         if not path.is_file():
             parser.error(f'Missing {path}')
+    if (args.opening or args.camp) and any((p/'districts.json').is_file()
+                                          for p in args.package.parents[:3]):
+        from covenant_continent import translated
+        args.checkpoint = list(translated(args.checkpoint))
     qualify(args)
 
 

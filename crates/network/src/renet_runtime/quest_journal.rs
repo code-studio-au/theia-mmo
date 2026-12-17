@@ -167,7 +167,11 @@ mod tests {
     };
     use tokio::sync::{mpsc, watch};
 
-    fn fixture() -> (
+    const DIALOGUE: &[u8] =
+        include_bytes!("../../../../content/quests/development-journal-dialogue.json");
+    fn fixture(
+        dialogue: &[u8],
+    ) -> (
         World,
         EntityKey,
         Peer,
@@ -192,12 +196,7 @@ mod tests {
         world.enable_progression(xp.clone()).unwrap();
         world
             .spawn_development_guide(
-                Arc::new(
-                    crate::dialogue::Profile::from_json(include_bytes!(
-                        "../../../../content/quests/development-journal-dialogue.json"
-                    ))
-                    .unwrap(),
-                ),
+                Arc::new(crate::dialogue::Profile::from_json(dialogue).unwrap()),
                 [8002., 8000.],
             )
             .unwrap();
@@ -252,8 +251,90 @@ mod tests {
         }
     }
     #[test]
+    fn gated_selection_requires_owner_commit_and_wrong_answers_never_grant_credit() {
+        use crate::dialogue::Rejection;
+        use serde_json::{Value, json};
+        let mut raw: Value = serde_json::from_slice(DIALOGUE).unwrap();
+        let choices = raw["nodes"][0]["choices"].as_array_mut().unwrap();
+        choices[0]["requires_objective"] = json!("theia.dev.quest-introduction.objective.road");
+        let mut wrong = choices[0].clone();
+        wrong["id"] = json!("wrong");
+        choices.push(wrong);
+        let (mut world, actor, mut peer, port, mut inputs, publish) =
+            fixture(&serde_json::to_vec(&raw).unwrap());
+        let accept = command(&world, actor, &peer.profile);
+        let req = |sequence, expected_revision, action| TalkRequest {
+            sequence,
+            expected_revision,
+            action,
+        };
+        let open = || Talk::Open(accept.npc);
+        let road = || Talk::Choose(ContentId::new("theia.dev.interaction.road").unwrap());
+        assert_eq!(
+            peer.router.interact(&mut world, &req(1, 0, open()), &port),
+            Ok(false)
+        );
+        assert_eq!(
+            peer.router.interact(&mut world, &req(2, 1, road()), &port),
+            Err(Rejection::InvalidAction)
+        );
+        let accepted = Journal::default()
+            .propose_accept(
+                peer.profile.catalog(),
+                &accept.command.quest,
+                &accept.command.npc,
+            )
+            .unwrap()
+            .journal;
+        publish.send_modify(|state| {
+            let owner = state.journal.as_mut().unwrap();
+            owner.revision = 1;
+            owner.journal = accepted;
+        });
+        // A call outside the owner path supplies no journal and fails closed.
+        assert_eq!(
+            world.interact(actor.entity.value(), &req(3, 1, road())),
+            Err(Rejection::InvalidAction)
+        );
+        let wrong = Talk::Choose(ContentId::new("wrong").unwrap());
+        assert_eq!(
+            peer.router.interact(&mut world, &req(4, 1, wrong), &port),
+            Ok(false)
+        );
+        assert!(inputs.try_recv().is_err());
+        assert_eq!(
+            peer.router
+                .interact(&mut world, &req(5, 2, Talk::Close), &port),
+            Ok(false)
+        );
+        assert_eq!(
+            peer.router.interact(&mut world, &req(6, 3, open()), &port),
+            Ok(false)
+        );
+        assert_eq!(
+            peer.router.interact(&mut world, &req(7, 4, road()), &port),
+            Ok(true)
+        );
+        let Input::Journal(job) = inputs.try_recv().unwrap() else {
+            panic!("Missing choice")
+        };
+        assert_eq!(job.actor, actor);
+        assert_eq!(job.sequence, 1);
+        let JournalOperation::Event { event, .. } = job.operation else {
+            panic!("Missing semantic event")
+        };
+        assert_eq!(
+            event,
+            theia_core::quests::catalog::EventKey::NpcInteraction {
+                npc: accept.command.npc,
+                interaction: ContentId::new("theia.dev.interaction.road").unwrap()
+            }
+        );
+        assert!(inputs.try_recv().is_err());
+    }
+    #[test]
     fn publication_waits_for_commit_and_retains_reply_when_reliable_budget_is_full() {
-        let (mut world, actor, mut peer, port, mut inputs, publish) = fixture();
+        let (mut world, actor, mut peer, port, mut inputs, publish) = fixture(DIALOGUE);
         let request = command(&world, actor, &peer.profile);
         peer.interact(
             &mut world,
@@ -342,7 +423,7 @@ mod tests {
     }
     #[test]
     fn foreign_actor_sequence_gap_and_mismatched_owner_cannot_publish_or_queue() {
-        let (world, actor, mut peer, mut port, mut inputs, publish) = fixture();
+        let (world, actor, mut peer, mut port, mut inputs, publish) = fixture(DIALOGUE);
         let mut request = command(&world, actor, &peer.profile);
         request.actor.entity =
             theia_core::identity::EntityId::new(actor.entity.value() + 1).unwrap();

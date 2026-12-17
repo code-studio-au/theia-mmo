@@ -2,11 +2,13 @@
 use crate::content::ContentId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-pub const MAX_CATALOG_BYTES: usize = 65536;
-pub const MAX_QUESTS: usize = 32;
+pub const MAX_CATALOG_BYTES: usize = 512 * 1024;
+/// Includes retained completions. Active progress has a separate journal limit.
+pub const MAX_QUESTS: usize = 192;
 pub const MAX_STAGES: usize = 8;
 pub const MAX_OBJECTIVES: usize = 8;
-pub const MAX_TOTAL_OBJECTIVES: usize = 512;
+pub const MAX_TOTAL_OBJECTIVES: usize = 768;
+pub mod foe;
 pub mod registry;
 type Result<T> = std::result::Result<T, &'static str>;
 #[derive(Deserialize, Serialize)]
@@ -421,7 +423,7 @@ impl Catalog {
                         } => (
                             raw_id,
                             label,
-                            EventKey::Kill(id(&creature)?),
+                            EventKey::Kill(foe::checked(id(&creature)?)?),
                             required,
                             false,
                         ),

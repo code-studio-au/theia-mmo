@@ -179,7 +179,7 @@ async fn exercise_credit(per_life: bool, conditional: bool, population: bool) {
             });
             let (publish, state) = watch::channel(observation);
             inventory_publishers.push(publish);
-            let (opportunities, reward_rx) = mpsc::channel(16);
+            let (opportunities, reward_rx) = mpsc::channel(theia_core::rewards::MAX_DEFINITIONS);
             reward_receivers.push(reward_rx);
             inventory.state = state;
             inventory.rewards = Some(rewards.clone());

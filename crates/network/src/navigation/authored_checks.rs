@@ -140,6 +140,11 @@ pub fn grounded_route(
     if !(2..=super::MAX_ROUTE_POINTS).contains(&waypoints.len()) {
         return Err("Travel requires 2..256 waypoints".into());
     }
+    if let Some(query) = &navigation.prepared {
+        // The population verified every tile once. Each guide still gets a
+        // fresh grounding context and continuous capsule clearance checks.
+        return GroundedRoutes::new(query.clone(), Grounding::new(world)).route(waypoints);
+    }
     // Reading each tile below verifies its digest, source and agent.
     let tiles = navigation
         .manifest()

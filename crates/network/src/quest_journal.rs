@@ -415,8 +415,20 @@ impl Router {
             .input
             .try_reserve()
             .map_err(|_| Rejection::Unavailable)?;
-        let Some(fact) =
-            world.interact_quest_journal(&self.world, self.actor.entity.value(), request)?
+        // Only the bound owner can supply committed progress. A client sends
+        // a choice ID, never the prerequisite or a claim that it was met.
+        let state = port.state.borrow();
+        let observation = state
+            .journal
+            .as_ref()
+            .filter(|j| j.catalog == self.profile.hash && !state.closed && !state.failed)
+            .ok_or(Rejection::Unavailable)?;
+        let Some(fact) = world.interact_observed_journal(
+            &self.world,
+            self.actor.entity.value(),
+            request,
+            Some(&observation.journal),
+        )?
         else {
             return Ok(false);
         };
@@ -564,11 +576,30 @@ impl Router {
             .try_reserve_many(count)
             .map_err(|_| "Quest router owner queue unavailable")?;
         for (offset, (permit, fact)) in permits.zip(facts).enumerate() {
+            use theia_core::quests::catalog::{EventKey, foe};
+            // Resolve while the original victim incarnation is still bound.
+            // Existing catalogues keep their unscoped receipt identity.
+            let group = world
+                .quest_kill_group(fact.event.id.victim())
+                .filter(|group| {
+                    !self
+                        .profile
+                        .catalog()
+                        .matching(&EventKey::Kill(foe::selector(*group)))
+                        .is_empty()
+                });
+            let operation = match group {
+                Some(group) => JournalOperation::GroupKill {
+                    event: fact.event,
+                    group,
+                },
+                None => JournalOperation::Kill(fact.event),
+            };
             permit.send(Input::Journal(JournalInput {
                 actor: fact.actor,
                 catalog: self.profile.hash,
                 sequence: self.sequence + offset as u64 + 1,
-                operation: JournalOperation::Kill(fact.event),
+                operation,
             }));
         }
         self.sequence = end;

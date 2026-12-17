@@ -445,7 +445,7 @@ impl Loaded {
                 prepared,
                 binding,
                 creature_bytes,
-                navigation: nav,
+                navigation: checks.prepared_store(nav)?,
                 query: checks.query(),
                 destinations,
                 directory: root.to_path_buf(),

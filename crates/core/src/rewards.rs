@@ -8,7 +8,7 @@ use crate::{
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_CATALOG_BYTES: usize = 32 * 1024;
-pub const MAX_DEFINITIONS: usize = 16;
+pub const MAX_DEFINITIONS: usize = 32;
 /// Bounded visible page; uncollected loot outside it remains durable.
 pub const MAX_VISIBLE_LIFE_CLAIMS: usize = 16;
 /// Initial personal-corpse presentation radius; pickup has its own authority check.

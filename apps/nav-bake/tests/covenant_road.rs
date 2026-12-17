@@ -1,4 +1,5 @@
 //! Check the published freight road against the same collision patches as players.
+mod support;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use theia_core::coordinates::{GlobalPosition, LocalPosition};
@@ -44,6 +45,7 @@ fn check<'a>(
     world: &Store,
     routes: impl IntoIterator<Item = &'a theia_zone::paths::GuidePath>,
 ) -> (f64, usize, bool) {
+    let [dx, dz] = support::offset(world);
     let mut patches = BTreeMap::new();
     let mut measured = 0.;
     let mut previous: Option<[f64; 3]> = None;
@@ -69,7 +71,7 @@ fn check<'a>(
                 // At the bridge, the heightfield guide passes through the bed.
                 // Search up to the deck. Elsewhere admit only the terrain layer.
                 let [gx, _, gz] = point.metres();
-                let limit = if (gx - 3440.).abs() <= 14. && (gz - 4668.).abs() <= 0.1 {
+                let limit = if (gx - dx - 3440.).abs() <= 14. && (gz - dz - 4668.).abs() <= 0.1 {
                     6.5
                 } else {
                     0.8
@@ -92,7 +94,7 @@ fn check<'a>(
                         "Road height discontinuity {last:?} to {next:?}"
                     );
                 }
-                if (gx - 3440.).abs() < 0.5 && (gz - 4668.).abs() < 0.1 {
+                if (gx - dx - 3440.).abs() < 0.5 && (gz - dz - 4668.).abs() < 0.1 {
                     assert!(next[1] > 47.5, "Crossing used the river bed");
                     bridge = true;
                 }

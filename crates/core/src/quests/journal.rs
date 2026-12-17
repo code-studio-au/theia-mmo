@@ -1,6 +1,6 @@
 //! Pure multi-quest proposals. The durable owner authorizes characters/world
 //! facts, deduplicates original event receipts and commits rewards before ack.
-use super::catalog::{Catalog, Completion, Definition, EventKey, MAX_QUESTS, Stage};
+use super::catalog::{Catalog, Completion, Definition, EventKey, MAX_QUESTS, Stage, foe};
 use crate::content::ContentId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -14,7 +14,9 @@ pub const ITEM_PROFILE_DOMAIN: &[u8] = b"theia-quest-journal-inventory-v1\0";
 pub const PROFILE_DOMAIN: &[u8] = b"theia-quest-journal-catalog-v1\0";
 pub const KILL_OCCURRENCE_DOMAIN: &[u8] = b"theia-journal-kill-occurrence-v1\0";
 pub const MAX_ACTIVE_QUESTS: usize = 16;
-pub const MAX_JOURNAL_BYTES: usize = 65536;
+/// Combined snapshot, including the retained objective IDs of completed quests.
+/// Individual SQL rows still contain at most one quest with 64 objectives.
+pub const MAX_JOURNAL_BYTES: usize = 256 * 1024;
 /// An authoritative action proposal; construction grants no NPC entitlement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -512,18 +514,56 @@ impl Journal {
         catalog: &Catalog,
         event: &EventKey,
     ) -> Result<Proposal, Error> {
-        self.validate(catalog)?;
         // Occupancy needs eligibility sealed at observation. A raw selector
         // cannot be replayed against a newly accepted quest or later stage.
         if matches!(
             event,
             EventKey::ReachArea(_) | EventKey::PossessItem(_) | EventKey::ReadDocument(_)
-        ) {
+        ) || matches!(event, EventKey::Kill(id) if foe::group(id).is_some())
+        {
             return Err(Error::InvalidProgress);
         }
+        self.propose_occurrence(catalog, event, None)
+    }
+    /// One authority-observed victim life. Group and type may advance separate
+    /// quests, but never two stages of a quest or two counters in a single quest.
+    pub fn propose_group_kill(
+        &self,
+        catalog: &Catalog,
+        event: &crate::progression::KillEvent,
+        group: std::num::NonZeroU64,
+    ) -> Result<Proposal, Error> {
+        let scoped = EventKey::Kill(foe::selector(group));
+        if !matches!(event.creature.as_str(), foe::ORDINARY_ID | foe::BOSS_ID)
+            || catalog.matching(&scoped).is_empty()
+        {
+            return Err(Error::InvalidProgress);
+        }
+        self.propose_occurrence(
+            catalog,
+            &scoped,
+            Some(&EventKey::Kill(event.creature.clone())),
+        )
+    }
+    fn propose_occurrence(
+        &self,
+        catalog: &Catalog,
+        event: &EventKey,
+        fallback: Option<&EventKey>,
+    ) -> Result<Proposal, Error> {
+        self.validate(catalog)?;
         let mut journal = self.clone();
         let mut changed = Vec::new();
-        for reference in catalog.matching(event) {
+        for reference in catalog
+            .matching(event)
+            .iter()
+            .chain(fallback.into_iter().flat_map(|key| catalog.matching(key)))
+        {
+            // A specific incomplete objective takes precedence over a broad
+            // objective for the same victim in this original active stage.
+            if fallback.is_some() && changed.contains(&reference.quest) {
+                continue;
+            }
             let Some(before) = self
                 .quests
                 .get(&reference.quest)
@@ -563,6 +603,9 @@ impl Journal {
                 }
             }
             changed.push(reference.quest.clone());
+        }
+        if fallback.is_some() {
+            changed.sort_unstable();
         }
         journal.validate(catalog)?;
         Ok(Proposal {

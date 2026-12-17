@@ -375,6 +375,7 @@ fn publish_mode(
             settings.gameplay,
             scenery,
         )?;
+        let mut centres = std::collections::BTreeSet::new();
         let gameplay_manifest = if settings.gameplay.is_some() {
             // Inspect the exact snapshot actually written, not a second read of
             // mutable template inputs. Reject mismatched kill/reward definitions
@@ -390,6 +391,9 @@ fn publish_mode(
             .map_err(|e| e.to_string())?;
             if declared.id() != profile.id() {
                 return Err("Population creature ID differs from the gameplay template".into());
+            }
+            if let Some(quests) = snapshot.profile("quest") {
+                centres = crate::quest_travel_export::navigation_centres(zone, quests)?;
             }
             Some("world/gameplay/gameplay.manifest.json")
         } else {
@@ -426,17 +430,10 @@ fn publish_mode(
             .count()
             > 1;
         let mut access = spawn.metres();
-        let mut centres = std::collections::BTreeSet::new();
         // Regional NPC navigation belongs at encounters and escorts. A remote
         // player start is checked against world collision, but needs no NPC
         // tiles of its own unless it anchors an explicit route.
         if regional && settings.access_path.is_none() && settings.test_path.is_none() {
-            for contact in store.contacts().filter(|c| c.escort_destination.is_some()) {
-                let owner = theia_core::coordinates::GlobalPosition::new(contact.feet)
-                    .and_then(procedural::owner)
-                    .ok_or("Escort start outside navigation domain")?;
-                centres.insert(owner);
-            }
             let primary = zone
                 .spawn_groups
                 .iter()

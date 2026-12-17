@@ -112,11 +112,11 @@ jobs:
           client = payload / 'theia-client'
           client.chmod(0o700)
           output = subprocess.check_output([client, *profile['game_arguments'], '--configuration-report'],
-                                           cwd=payload, text=True, timeout=120)
+                                           cwd=payload, text=True, timeout=480)
           report = json.loads(output[output.rfind('\n{') + 1:])
           verify_report(report)
-          if report['population']['count'] != 54987 or report['contacts'] != 212:
-              raise SystemExit('The candidate does not contain the reviewed R9 population')
+          if report['population']['count'] != 67944 or report['contacts'] != 584:
+              raise SystemExit('The candidate does not contain the reviewed Covenant R16 population')
           if bytes(report['world']).hex() != profile['gateway']['content']:
               raise SystemExit('The exported client and signed realm profile disagree on gameplay identity')
           print('Verified the full Theia playtest with the public realm’s runtime configuration')

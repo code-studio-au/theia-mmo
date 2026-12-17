@@ -13,7 +13,7 @@ const MAX_POOL_VERTICES: usize = 262_144;
 const MAX_INSTANCE_TRIANGLES: usize = 262_144;
 const MAX_INSTANCE_VERTICES: usize = 1_048_576;
 const MAX_HEIGHT_SAMPLES: usize = 263_169;
-const MAX_BODIES: usize = 4096;
+const MAX_BODIES: usize = 8192;
 fn queries() -> u32 {
     physics::GROUND | physics::SOLID | physics::CAMERA
 }
@@ -94,7 +94,9 @@ pub(crate) struct Compiled {
 }
 
 fn affine(values: &[f32; 16]) -> Result<Mat4> {
-    if !bounded(values, 4096.) || values[12..] != [0., 0., 0., 1.] {
+    if !bounded(values, theia_core::coordinates::MAX_LOCAL_METRES as f32)
+        || values[12..] != [0., 0., 0., 1.]
+    {
         return Err("Invalid bounded static affine transform".into());
     }
     let matrix = Mat4::from_cols_array_2d(&std::array::from_fn(|c| {

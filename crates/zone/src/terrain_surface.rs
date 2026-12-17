@@ -9,7 +9,7 @@ pub mod dressing;
 pub mod regions;
 
 const MANIFEST: &str = "surface.manifest.json";
-const MAX_MANIFEST: u64 = 1024 * 1024;
+const MAX_MANIFEST: u64 = 2 * 1024 * 1024;
 pub const GRASS_ASSET: &str = "synty.kingdom.grass-tuft-02";
 const GRASS_FILE: &str = "grass.glb";
 const MAX_GRASS_BYTES: u64 = 8 * 1024 * 1024;
@@ -183,7 +183,7 @@ impl Store {
         require(
             manifest.schema == schema(manifest.regional, manifest.style.grass_cover)
                 && manifest.height_identity == heights.identity()
-                && counts[0] * counts[1] <= 4096
+                && counts[0] * counts[1] <= 125 * 125
                 && manifest.grass_digest.is_some() == manifest.style.grass_cover
                 && manifest.hashes.len() == counts[0] * counts[1],
             "Surface manifest differs from its heightfield",

@@ -168,6 +168,7 @@ pub(super) fn is_frame(bytes: &[u8]) -> bool {
         wire::GUIDE_TAG,
         wire::CONTACTS_TAG,
         wire::CONTACT_CUES_TAG,
+        wire::WIDE_CONTACTS_TAG,
         wire::REPLY_TAG,
     ]
     .into_iter()
@@ -232,6 +233,7 @@ impl ClientState {
         } else if bytes.starts_with(wire::GUIDE_TAG)
             || bytes.starts_with(wire::CONTACTS_TAG)
             || bytes.starts_with(wire::CONTACT_CUES_TAG)
+            || bytes.starts_with(wire::WIDE_CONTACTS_TAG)
         {
             let presence = wire::decode_presence(bytes, &self.mode.profile, actor)?;
             if let Some(guide) = presence.guide {

@@ -15,8 +15,18 @@ use theia_core::coordinates::LocalPosition;
 
 const CELL: f32 = 64.;
 const RANGES: [f32; 4] = [192., 320., 512., 768.];
-const MAX_INSTANCES: usize = 375_000;
+const MAX_INSTANCES: usize = 640_000;
 const MAX_RESIDENT_MESHES: usize = 65_536;
+
+// Retain modular walls alongside their towers across the harbour. Small street
+// props keep the short range so distant detail cannot consume the mesh budget.
+fn ranges(view: ViewDistance, continental: bool) -> [f32; 4] {
+    match (view, continental) {
+        (ViewDistance::Far, true) => [192., 576., 768., 960.],
+        (ViewDistance::Maximum, true) => [192., 704., 1024., 1280.],
+        _ => RANGES,
+    }
+}
 
 // [glTF mesh index, local x, y, z, yaw around +Y in degrees, uniform scale].
 #[derive(Clone, Copy, Deserialize)]
@@ -56,10 +66,10 @@ impl Cell {
         Self((x / CELL).floor() as i32, (z / CELL).floor() as i32, tier)
     }
 
-    fn in_range(self, focus: Vec2, horizon: f32, resident: bool) -> bool {
+    fn in_range(self, focus: Vec2, horizon: f32, ranges: [f32; 4], resident: bool) -> bool {
         let centre = (Vec2::new(self.0 as f32, self.1 as f32) + 0.5) * CELL;
         // Keep the outer cells another half-cell to avoid churn along seams.
-        let radius = RANGES[self.2].min(horizon - CELL) + if resident { CELL } else { CELL * 0.5 };
+        let radius = ranges[self.2].min(horizon - CELL) + if resident { CELL } else { CELL * 0.5 };
         centre.distance_squared(focus) <= radius * radius
     }
 }
@@ -133,6 +143,7 @@ pub(super) struct Statistics {
 
 #[derive(Default)]
 pub(super) struct Layer {
+    pub(super) continental: bool,
     pending: Option<Manifest>,
     prototypes: BTreeMap<usize, Prototype>,
     batches: BTreeMap<Cell, Batch>,
@@ -182,7 +193,7 @@ impl Layer {
         if manifest.schema != 1 || !(1..=MAX_INSTANCES).contains(&total) {
             return Err("Unsupported dressing schema or instance count".into());
         }
-        if manifest.lights.len() > 128
+        if manifest.lights.len() > 512
             || manifest.lights.iter().any(|&[x, y, z, power, range]| {
                 LocalPosition::new([x, y, z]).is_none()
                     || !(1.0..=500_000.).contains(&power)
@@ -275,6 +286,7 @@ impl Layer {
                 .lights
                 .push(row);
         }
+        self.continental &= manifest.daylight;
         if manifest.daylight {
             super::daylight::install(world);
         }
@@ -323,6 +335,9 @@ impl Layer {
             .get_resource::<ViewDistance>()
             .copied()
             .unwrap_or_default();
+        if self.continental && self.last.is_none_or(|(_, old)| old != view) {
+            super::daylight::continental_fog(world, view);
+        }
         if self
             .last
             .is_some_and(|(point, old)| old == view && point.distance_squared(focus) < 64.)
@@ -331,8 +346,9 @@ impl Layer {
         }
         self.last = Some((focus, view));
         let horizon = (view.radius() * 128) as f32;
+        let ranges = ranges(view, self.continental);
         self.resident.retain(|cell, root| {
-            if cell.in_range(focus, horizon, true) {
+            if cell.in_range(focus, horizon, ranges, true) {
                 return true;
             }
             world.despawn(*root);
@@ -343,12 +359,14 @@ impl Layer {
             false
         });
         let [cx, cz] = (focus / CELL).floor().as_ivec2().to_array();
-        for (tier, range) in RANGES.into_iter().enumerate() {
+        for (tier, range) in ranges.into_iter().enumerate() {
             let extent = (range.min(horizon) / CELL).ceil() as i32 + 1;
             for x in cx - extent..=cx + extent {
                 for z in cz - extent..=cz + extent {
                     let cell = Cell(x, z, tier);
-                    if !cell.in_range(focus, horizon, false) || self.resident.contains_key(&cell) {
+                    if !cell.in_range(focus, horizon, ranges, false)
+                        || self.resident.contains_key(&cell)
+                    {
                         continue;
                     }
                     let Some(batch) = self.batches.get(&cell) else {
@@ -408,7 +426,7 @@ mod tests {
         assert!(Layer::read(&valid).is_err());
         assert!(Layer::read(&document(2, row)).is_err());
         for bad in [
-            json!([0, 4097, 0, 0, 90, 1]),
+            json!([0, 8193, 0, 0, 90, 1]),
             json!([0, 1, 0, 0, 90, 0]),
             json!([-1, 0, 0, 0, 90, 1]),
             json!([0, 1, 2, 3]),
@@ -421,10 +439,10 @@ mod tests {
             }}}))
         };
         let lamp = [1., 2., 3., 24_000., 5.];
-        assert!(Layer::read(&lights(vec![lamp; 128])).is_ok());
-        assert!(Layer::read(&lights(vec![lamp; 129])).is_err());
+        assert!(Layer::read(&lights(vec![lamp; 512])).is_ok());
+        assert!(Layer::read(&lights(vec![lamp; 513])).is_err());
         for row in [
-            [4100., 0., 0., 1., 2.],
+            [8200., 0., 0., 1., 2.],
             [1., 2., 3., 0., 1.],
             [1., 2., 3., 120., 33.],
         ] {
@@ -437,12 +455,16 @@ mod tests {
         assert_eq!(Cell::new(-0.1, 0., 2.).0, -1);
         let small = Cell::new(230., 5., 0.5);
         let eye = Vec2::new(-15., 32.);
-        assert!(!small.in_range(eye, 512., false));
-        assert!(small.in_range(eye, 512., true));
-        assert!(Cell::new(230., 5., 10.).in_range(eye, 512., false));
+        assert!(!small.in_range(eye, 512., RANGES, false));
+        assert!(small.in_range(eye, 512., RANGES, true));
+        assert!(Cell::new(230., 5., 10.).in_range(eye, 512., RANGES, false));
         let tower = Cell::new(700., 5., 35.);
-        assert!(!tower.in_range(eye, 512., false));
-        assert!(tower.in_range(eye, 1024., false));
+        assert!(!tower.in_range(eye, 512., RANGES, false));
+        assert!(tower.in_range(eye, 1024., RANGES, false));
+        let wall = Cell::new(660., 5., 6.);
+        assert!(!wall.in_range(eye, 1920., ranges(ViewDistance::Maximum, false), false));
+        assert!(!wall.in_range(eye, 1024., ranges(ViewDistance::Far, true), false));
+        assert!(wall.in_range(eye, 1920., ranges(ViewDistance::Maximum, true), false));
     }
 
     #[test]

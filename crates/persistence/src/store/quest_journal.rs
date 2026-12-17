@@ -44,7 +44,14 @@ async fn load(
     if revision < 0 {
         return Err(Error::QuestJournalData);
     }
-    let rows=bounded(tx.query("SELECT quest_id,definition_version,revision,status,state FROM theia.quest_journal_entries WHERE realm_id=$1 AND character_id=$2 ORDER BY quest_id LIMIT 33",&[&realm.value(),&binding.character.value()])).await?;
+    // Read one extra row to detect excess history. Never restore a truncated journal.
+    const ROW_LIMIT: i64 = MAX_QUESTS as i64 + 1;
+    let rows = bounded(tx.query(
+        "SELECT quest_id,definition_version,revision,status,state FROM theia.quest_journal_entries \
+         WHERE realm_id=$1 AND character_id=$2 ORDER BY quest_id LIMIT $3",
+        &[&realm.value(), &binding.character.value(), &ROW_LIMIT],
+    ))
+    .await?;
     if rows.len() > MAX_QUESTS {
         return Err(Error::QuestJournalData);
     }
@@ -274,6 +281,20 @@ impl Store {
         catalog: &QuestJournalCatalog,
         event: &theia_core::progression::KillEvent,
     ) -> Result<QuestJournalApplied> {
+        self.award_group_progression_and_quest_journal(binding, world, xp, catalog, event, None)
+            .await
+    }
+    /// One receipt covers the real creature type and any authoritative
+    /// authored spawn group. Bonus selectors never replace the XP recipe.
+    pub async fn award_group_progression_and_quest_journal(
+        &mut self,
+        binding: Binding,
+        world: [u8; 32],
+        xp: &ProgressionCatalog,
+        catalog: &QuestJournalCatalog,
+        event: &theia_core::progression::KillEvent,
+        group: Option<std::num::NonZeroU64>,
+    ) -> Result<QuestJournalApplied> {
         catalog.check_runtime_admission()?;
         catalog.check_progression(xp)?;
         let tx = bounded(self.client.as_mut().unwrap().transaction()).await?;
@@ -290,13 +311,14 @@ impl Store {
             world,
             catalog,
             QuestJournalCatalog::kill_event_id(event),
-            |journal| {
-                journal.propose_trusted_event(
+            |journal| match group {
+                Some(group) => journal.propose_group_kill(catalog.catalog(), event, group),
+                None => journal.propose_trusted_event(
                     catalog.catalog(),
                     &EventKey::Kill(event.creature.clone()),
-                )
+                ),
             },
-            catalog.kill_hash(event),
+            catalog.kill_hash(event, group),
         )
         .await?;
         if configured {

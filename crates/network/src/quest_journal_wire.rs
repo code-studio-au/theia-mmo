@@ -10,8 +10,11 @@ use theia_core::{
 };
 pub const STATE_TAG: &[u8; 4] = b"QJ01";
 pub const HEADER_BYTES: usize = 61;
-/// Header + at most 32 metadata records + at most 512 one-byte counts.
+/// One metadata record per quest and one byte per objective. Ordered reliable
+/// Renet events can span multiple datagrams.
 pub const MAX_STATE_BYTES: usize = HEADER_BYTES + MAX_QUESTS * 11 + MAX_TOTAL_OBJECTIVES;
+const _: () = assert!(MAX_QUESTS <= u8::MAX as usize);
+const _: () = assert!(MAX_STATE_BYTES <= crate::renet_transport::CHANNEL_MEMORY_BYTES);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
     pub actor: EntityKey,

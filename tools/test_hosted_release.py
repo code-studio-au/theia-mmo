@@ -13,10 +13,13 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from client_install import InstallError, active, export, installed, rollback
-from stage_hosted_release import stage
+from client_install import MAX_FILES, InstallError, active, export, installed, rollback, validate_metadata
+from stage_hosted_release import sign, stage
 from retain_pages_release import retain_previous
-from hosted_release import REALM_FEED, HostedLibrary, NoRedirect, ZSTD, verified_payload
+from hosted_release import (
+    BUNDLE_FORMAT, CHANNEL, GITHUB_BUNDLES, REALM_FEED, HostedLibrary, NoRedirect, ZSTD,
+    release_packages, verified_payload,
+)
 from hosted_realm import HostedRealm
 from launcher_update import install_launcher_update, newest_hosted_launcher_release
 from urllib.error import HTTPError, URLError
@@ -115,6 +118,31 @@ class HostedDelivery(unittest.TestCase):
     def install(self, library, current=None):
         offer, version, _ = library.newest(current, '0.1.5', install_root=self.game)
         return offer.install(self.game, None, None, offered_version=version)
+
+    def test_full_realm_signed_index_and_file_limit(self):
+        # Exercise the actual metadata encoding without creating a multi-GB test install.
+        files = [{'path': 'theia-client', 'bytes': 210_000_000, 'sha256': 'a' * 64}]
+        files.extend({'path': f'world/terrain/regions/0001/navigation/tile-{n}.bin',
+                      'bytes': 73_000, 'sha256': f'{n:064x}'} for n in range(42_780))
+        client = dict(schema=1, version='0.1.0.17', target='linux-x86_64', files=files)
+        channel = dict(channel=CHANNEL, minimum_launcher='0.1.21', client=client,
+                       packages=release_packages(files), delivery=GITHUB_BUNDLES)
+        bundles = dict(format=BUNDLE_FORMAT, version=client['version'], entries=[
+            dict(id='client', bytes=80_000_000, sha256='b' * 64),
+            dict(id='assets', bytes=1_100_000_000, sha256='c' * 64),
+        ])
+        tree = self.root / 'pages'
+        folder = tree / 'downloads'
+        (folder / 'bundles').mkdir(parents=True)
+        for path, data in [('development.json', channel), ('bundles/0.1.0.17.json', bundles)]:
+            (folder / path).write_text(json.dumps(sign(data, self.root, self.key)))
+        with self.serve(tree) as (library, _):
+            with self.assertRaisesRegex(InstallError, 'latest launcher'):
+                library.newest('0.1.0.16', '0.1.20')
+            _, version, size = library.newest('0.1.0.16', '0.1.21')
+            self.assertEqual((version, size), ('0.1.0.17', 1_180_000_000))
+        with self.assertRaisesRegex(InstallError, 'file count'):
+            validate_metadata(dict(client, files=[files[0]] * (MAX_FILES + 1)))
 
     def test_large_signed_upgrade_uses_only_bundles_and_can_roll_back(self):
         with self.serve(self.publish('0.1.0.11')) as (library, _):

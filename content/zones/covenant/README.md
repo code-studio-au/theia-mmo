@@ -1,5 +1,11 @@
 # Covenant • The Seven Roads
 
+For all four level 1–20 routes and the five capitals, see
+[The Covenant Realm](CONTINENT.md) and its [20-zone review](REVIEW.md).
+Run `python3 tools/play_covenant.py --full`
+for Millhaven or add `--start tidehold` for the eastern harbour.
+The commands below still use the seven-region map.
+
 ## Play the seven regions
 
 Run from the MMO checkout on the prepared Linux machine. Each command below
@@ -14,8 +20,14 @@ python3 tools/play_covenant.py --start old-mine
 python3 tools/play_covenant.py --editor --start boughstead
 ```
 
-Use **M** for the 85 landmarks, **F** beside a resident to speak and **J**
-for the journal. In Millhaven, speak to Alden about the missing courier.
+The local shortcut selects the [campaign draft](campaign/README.md) when its
+playable export exists. Speak to **Elara** by the Millhaven market at
+**1325, 3635** to begin *Before the Next Caravan*. Alden still offers the
+missing courier job. Use `--realm build/covenant-realm/seven-roads-r9` for
+the previous realm. The R9 surveys below describe that earlier population.
+
+Use **M** for the landmarks (86 with Tidehold, 85 in R9), **F** beside a
+resident to speak and **J** for the journal.
 Your coordinates appear below the chart. Select a destination for
 its coordinates and distance. On a short display the wheel scrolls the list.
 The main roads run continuously between all seven regions. No menu change is
@@ -213,7 +225,8 @@ PYTHONPATH=tools python3 -m unittest tools.test_covenant_realm tools.test_covena
 PYTHONPATH=tools build/blender-tools/bin/python -m unittest tools.test_covenant_foes
 THEIA_COVENANT_OBSERVERS=8 cargo test --locked --offline --release -p theia-network --lib -- \
   covenant_population_observers covenant_r9_field_enemies_patrol covenant_group_diagnostics covenant_rank_controls --ignored --nocapture --test-threads=1
-cargo test --locked --offline --release -p theia-nav-bake --test covenant_road --test covenant_travel -- --ignored --nocapture
+# The six shared yards belong to the full realm only.
+cargo test --locked --offline --release -p theia-nav-bake --test covenant_road --test covenant_travel -- --ignored --nocapture --skip shared_yards_connect_to_the_carriageway
 python3 tools/review_covenant.py --realm "$realm"
 python3 tools/play_covenant.py --realm "$realm"
 ```

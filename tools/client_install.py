@@ -19,8 +19,9 @@ import tempfile
 
 MANIFEST = 'client-release.json'
 ACTIVE = 'active.json'
-MAX_MANIFEST_BYTES = 4 * 1024 * 1024
-MAX_FILES = 20_000
+# The twenty-zone client has over 42,000 individually verified files.
+MAX_MANIFEST_BYTES = 12 * 1024 * 1024
+MAX_FILES = 50_000
 MAX_TOTAL_BYTES = 50 * 1024**3
 CHUNK_BYTES = 1024 * 1024
 WINDOWS_RESERVED = frozenset(

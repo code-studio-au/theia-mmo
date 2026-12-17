@@ -293,3 +293,78 @@ fn per_quest_snapshots_bind_row_metadata_and_restore_the_entire_journal() {
     bad.push(rows[0].clone());
     assert!(Journal::restore_quests(&c, &bad).is_err());
 }
+
+#[test]
+fn group_selector_is_canonical_and_requires_a_real_typed_kill() {
+    use std::num::NonZeroU64;
+    use theia_core::{
+        identity::{EntityId, EntityKey, WorldEpoch},
+        progression::{KillEvent, KillId},
+        quests::catalog::foe,
+    };
+    let mut raw: Value = serde_json::from_slice(DATA).unwrap();
+    for suffix in ["0", "001", "x", "18446744073709551616"] {
+        raw["quests"][1]["stages"][0]["objectives"][0]["creature"] =
+            json!(format!("theia.foe.group.{suffix}"));
+        assert!(Catalog::from_json(&serde_json::to_vec(&raw).unwrap()).is_err());
+    }
+    raw["quests"].as_array_mut().unwrap().truncate(1);
+    let group = NonZeroU64::new(93030).unwrap();
+    let scoped = foe::selector(group);
+    assert_eq!(foe::group(&scoped), Some(group));
+    let kill = |name: &str, creature: &str| json!({"kind":"kill","id":name,"label":"Hunt","creature":creature,"required":1});
+    // The same kill can match either objective here and the next stage.
+    // Specific credit wins for one occurrence, with no stage cascade.
+    raw["quests"][0]["stages"][0]["objectives"] = json!([
+        kill("generic", foe::ORDINARY_ID),
+        kill("specific", scoped.as_str())
+    ]);
+    raw["quests"][0]["stages"][1]["objectives"] = json!([kill("later", foe::ORDINARY_ID)]);
+    let c = catalog(&raw);
+    let original = Journal::default()
+        .propose_accept(&c, &first(), &npc())
+        .unwrap()
+        .journal;
+    let source = |entity, creature: &str| KillEvent {
+        id: KillId::from_victim(EntityKey {
+            epoch: WorldEpoch::new(1).unwrap(),
+            entity: EntityId::new(entity).unwrap(),
+        }),
+        creature: id(creature),
+    };
+    assert_eq!(
+        original.propose_trusted_event(&c, &EventKey::Kill(scoped.clone())),
+        Err(Error::InvalidProgress)
+    );
+    for invalid in [scoped.as_str(), "theia.dev.training-creature"] {
+        assert_eq!(
+            original.propose_group_kill(&c, &source(1, invalid), group),
+            Err(Error::InvalidProgress)
+        );
+    }
+    assert_eq!(
+        original.propose_group_kill(
+            &c,
+            &source(1, foe::ORDINARY_ID),
+            NonZeroU64::new(1).unwrap()
+        ),
+        Err(Error::InvalidProgress)
+    );
+    let first_kill = original
+        .propose_group_kill(&c, &source(1, foe::ORDINARY_ID), group)
+        .unwrap();
+    assert_eq!(first_kill.changed, vec![first()]);
+    let progress = first_kill.journal.progress(&first()).unwrap();
+    assert_eq!(progress.count(&id("specific")), Some(1));
+    assert_eq!(progress.count(&id("generic")), Some(0));
+    let next = first_kill
+        .journal
+        .propose_group_kill(&c, &source(2, foe::ORDINARY_ID), group)
+        .unwrap()
+        .journal;
+    let progress = next.progress(&first()).unwrap();
+    assert_eq!(progress.count(&id("generic")), Some(1));
+    assert_eq!(progress.count(&id("later")), Some(0));
+    assert_eq!(progress.status(), Status::Active);
+    next.validate(&c).unwrap();
+}

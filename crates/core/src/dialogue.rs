@@ -1,14 +1,23 @@
 //! Bounded informational dialogue. Pure navigation establishes no authorized
 //! interaction session, proximity, persistence or gameplay effects.
-use crate::content::ContentId;
+use crate::{
+    content::ContentId,
+    quests::{
+        catalog::{Catalog as Quests, EventKey},
+        journal::{Journal, Status},
+    },
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod catalog;
 
 pub const MAX_PROFILE_BYTES: usize = 16 * 1024;
-pub const MAX_NODES: usize = 8;
+pub const MAX_NODES: usize = 32;
+/// Simultaneously visible dialogue buttons and function keys.
 pub const MAX_CHOICES: usize = 4;
+/// An NPC can serve several different stages from one node.
+pub const MAX_AUTHORED_CHOICES: usize = 24;
 pub const MAX_NAME_BYTES: usize = 64;
 pub const MAX_TEXT_BYTES: usize = 512;
 pub const MAX_CHOICE_BYTES: usize = 96;
@@ -37,7 +46,22 @@ struct RawChoice {
     id: String,
     label: String,
     next: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "objective_ref"
+    )]
+    requires_objective: Option<String>,
 }
+
+// Omitting a gate is intentional. An explicit null must never unlock a choice.
+fn objective_ref<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(input).map(Some)
+}
+
+/// Both sides project the same choice list from a committed journal and its
+/// matching catalogue. No journal means only ordinary choices are available.
+pub type QuestState<'a> = (&'a Quests, &'a Journal);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
@@ -58,6 +82,7 @@ pub struct Choice {
     id: ContentId,
     label: String,
     next: ContentId,
+    requires_objective: Option<ContentId>,
 }
 
 fn text(value: &str, maximum: usize) -> bool {
@@ -112,7 +137,15 @@ impl Profile {
         let start = ContentId::new(&raw.start).ok_or("Invalid dialogue start ID")?;
         let mut nodes = BTreeMap::new();
         for raw in raw.nodes {
-            if !text(&raw.text, MAX_TEXT_BYTES) || raw.choices.len() > MAX_CHOICES {
+            if !text(&raw.text, MAX_TEXT_BYTES)
+                || raw.choices.len() > MAX_AUTHORED_CHOICES
+                || raw
+                    .choices
+                    .iter()
+                    .filter(|c| c.requires_objective.is_none())
+                    .count()
+                    > MAX_CHOICES
+            {
                 return Err("Invalid dialogue node bounds");
             }
             let id = define(&raw.id, &mut definitions)?;
@@ -125,6 +158,10 @@ impl Profile {
                     id: define(&raw.id, &mut definitions)?,
                     label: raw.label,
                     next: ContentId::new(&raw.next).ok_or("Invalid dialogue destination ID")?,
+                    requires_objective: raw
+                        .requires_objective
+                        .map(|s| ContentId::new(&s).ok_or("Invalid dialogue objective ID"))
+                        .transpose()?,
                 });
             }
             nodes.insert(
@@ -167,12 +204,50 @@ impl Profile {
     pub fn node(&self, id: &ContentId) -> Option<&Node> {
         self.nodes.get(id)
     }
+    /// A gated reply can be a non-credit answer or lead to another topic.
+    /// When it also grants progress, the referenced objective must be that
+    /// exact interaction, never another stage's credit.
+    pub fn validate_choice_requirements(&self, quests: &Quests) -> Result<(), &'static str> {
+        for choice in self.nodes().flat_map(Node::choices) {
+            let Some(required) = choice.requires_objective() else {
+                continue;
+            };
+            if !quests
+                .quests()
+                .flat_map(|q| q.stages())
+                .flat_map(|s| s.objectives())
+                .any(|o| o.id() == required)
+            {
+                return Err("Dialogue choice requires an unknown quest objective");
+            }
+            let event = EventKey::NpcInteraction {
+                npc: self.npc.clone(),
+                interaction: choice.id.clone(),
+            };
+            if quests
+                .matching(&event)
+                .iter()
+                .any(|r| &r.objective != required)
+            {
+                return Err("Dialogue choice would advance another objective");
+            }
+        }
+        Ok(())
+    }
     /// A pure branch lookup, never permission to interact or advance a session.
     pub fn choose(&self, node: &ContentId, choice: &ContentId) -> Result<&Node, Error> {
+        self.choose_for(node, choice, None)
+    }
+    pub fn choose_for(
+        &self,
+        node: &ContentId,
+        choice: &ContentId,
+        state: Option<QuestState<'_>>,
+    ) -> Result<&Node, Error> {
         let node = self.nodes.get(node).ok_or(Error::UnknownNode)?;
         let choice = node
-            .choices
-            .iter()
+            .available_choices(state)
+            .into_iter()
             .find(|offered| &offered.id == choice)
             .ok_or(Error::ChoiceNotOffered)?;
         Ok(self.nodes.get(&choice.next).unwrap())
@@ -188,8 +263,37 @@ impl Node {
     pub fn choices(&self) -> &[Choice] {
         &self.choices
     }
+    /// Keep authored order. If several quests coincide, give their available
+    /// answers priority over ambient topics within the four-button panel.
+    pub fn available_choices(&self, state: Option<QuestState<'_>>) -> Vec<&Choice> {
+        let mut choices: Vec<_> = self.choices.iter().filter(|c| c.available(state)).collect();
+        if choices.len() > MAX_CHOICES {
+            choices.sort_by_key(|c| c.requires_objective.is_none());
+            choices.truncate(MAX_CHOICES);
+        }
+        choices
+    }
 }
 impl Choice {
+    pub fn requires_objective(&self) -> Option<&ContentId> {
+        self.requires_objective.as_ref()
+    }
+    fn available(&self, state: Option<QuestState<'_>>) -> bool {
+        let Some(required) = self.requires_objective() else {
+            return true;
+        };
+        let Some((quests, journal)) = state else {
+            return false;
+        };
+        journal.quests().any(|(quest, progress)| {
+            progress.status() == Status::Active
+                && quests
+                    .quest(quest)
+                    .and_then(|definition| definition.stage(progress.stage()))
+                    .and_then(|stage| stage.objectives().iter().find(|o| o.id() == required))
+                    .is_some_and(|o| progress.count(required).is_some_and(|n| n < o.required()))
+        })
+    }
     pub fn id(&self) -> &ContentId {
         &self.id
     }

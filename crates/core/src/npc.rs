@@ -9,7 +9,30 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appearance: Option<Appearance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stature: Option<Stature>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assist: Option<Assist>,
+}
+
+/// Art proportions for an authored NPC rig. Authored feet, gameplay reach
+/// and movement always use the original server coordinates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stature {
+    Dwarven,
+    Aelari,
+    Korrath,
+}
+
+impl Settings {
+    pub fn visual_scale(self) -> [f32; 3] {
+        match self.stature {
+            None => [1.; 3],
+            Some(Stature::Dwarven) => [0.98, 0.79, 0.98],
+            Some(Stature::Aelari) => [0.98, 1.04, 0.98],
+            Some(Stature::Korrath) => [1.16, 1.12, 1.16],
+        }
+    }
 }
 
 /// Legacy Ranger markers acquire the encounter on export. A saved settings
@@ -69,4 +92,23 @@ pub fn appearance(npc: Option<&str>, settings: Option<Settings>) -> Appearance {
             .unwrap_or_else(|| looks().iter().find(|look| look.name == "Villager").unwrap())
             .appearance
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stature_is_optional_bounded_and_independent_of_assistance() {
+        let standard: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(standard.visual_scale(), [1.; 3]);
+        assert_eq!(serde_json::to_string(&standard).unwrap(), "{}");
+        for (name, height) in [("dwarven", 0.79), ("aelari", 1.04), ("korrath", 1.12)] {
+            let look: Settings =
+                serde_json::from_value(serde_json::json!({"stature": name})).unwrap();
+            assert_eq!(look.visual_scale()[1], height);
+            assert_eq!(look.assist, None);
+        }
+        assert!(serde_json::from_str::<Settings>(r#"{"stature":[9,9,9]}"#).is_err());
+    }
 }

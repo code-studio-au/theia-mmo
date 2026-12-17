@@ -167,6 +167,15 @@ impl<'a> Checks<'a> {
     pub(crate) fn query(&self) -> std::sync::Arc<query::Query> {
         self.query.clone()
     }
+    /// Keep the exact tile set used for this admission. Never attach a
+    /// query to another manifest, even one for the same source terrain.
+    pub(crate) fn prepared_store(&self, mut navigation: nav::Store) -> Result<nav::Store> {
+        if self.navigation != navigation.identity() {
+            return Err("Population query belongs to another navigation manifest".into());
+        }
+        navigation.prepared = Some(self.query());
+        Ok(navigation)
+    }
     pub(super) fn grounding_shared(&self) -> Grounding<'a> {
         Grounding::shared(self.store, &self.patches)
     }
@@ -323,14 +332,31 @@ mod tests {
             .unwrap();
         let access = authoring::local_access(&zone, group).unwrap();
         let request = authoring::request(&zone, group.id, 3., access).unwrap();
-        let (check, mut routes) = check_group(&store, &nav, &request).unwrap();
+        let checks = Checks::new(&store, &nav).unwrap();
+        let (check, mut routes) = checks.group(&request).unwrap();
         let prepared = check.into_prepared().unwrap();
         let points = [prepared.points()[0].metres(), prepared.points()[1].metres()];
         let expected = grounded_route(&store, &nav, &points).unwrap();
+        let admitted = checks.prepared_store(nav.clone()).unwrap();
+        assert_eq!(
+            grounded_route(&store, &admitted, &points).unwrap(),
+            expected
+        );
+        let mut other = nav.clone();
+        other.identity[0] ^= 1;
+        assert!(checks.prepared_store(other).is_err());
+        // End admission as the server does. Only the group and its route
+        // should retain these patches once the shared patch cache drops.
+        drop(checks);
+        assert_eq!(
+            grounded_route(&store, &admitted, &points).unwrap(),
+            expected
+        );
         assert_eq!(routes.route(&points).unwrap(), expected);
         assert!(routes.route(&points[..1]).is_err());
         let mut raised = points;
         raised[1][1] += 40.;
+        assert!(grounded_route(&store, &admitted, &raised).is_err());
         assert!(routes.route(&raised).is_err());
         assert_eq!(routes.route(&points).unwrap(), expected);
         assert!(!prepared.patches().is_empty());

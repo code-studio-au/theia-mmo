@@ -44,3 +44,6 @@ test = true
 [[example]]
 name = "review_quest_update"
 test = true
+
+[features]
+quest-playthrough = []

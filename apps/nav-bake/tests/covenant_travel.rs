@@ -1,6 +1,7 @@
-//! Offline walk-through of a published Seven Roads package using the Classic
+//! Offline walk-through of a published Covenant package using the Classic
 //! player controller, patch transitions and actual authored collision. Only
 //! the Stoneford regression varies developer speed. No network or renderer.
+mod support;
 use std::{collections::VecDeque, path::PathBuf};
 use theia_core::{coordinates::GlobalPosition, facing::Facing, time::TickRate};
 use theia_network::{
@@ -115,12 +116,13 @@ impl Walk<'_> {
     }
 
     fn route(&mut self, points: &[[f64; 3]], road: bool) -> Result<(), String> {
+        let [dx, dz] = support::offset(self.world);
         let mut pose = self.start(GlobalPosition::new(points[0]).unwrap())?;
         for &target in &points[1..] {
             pose = self.leg(pose, target, 0.055, road)?;
             let feet = pose.feet.metres();
             // The Stoneford guide follows the river bed beneath the bridge.
-            if (target[0] - 3440.).abs() < 0.1 && (target[2] - 4668.).abs() < 0.1 {
+            if (target[0] - dx - 3440.).abs() < 0.1 && (target[2] - dz - 4668.).abs() < 0.1 {
                 if feet[1] < 47.5 {
                     return Err(format!("Missed the Stoneford deck at {feet:.2?}"));
                 }
@@ -214,7 +216,9 @@ fn third_person_eye_clears_the_old_mine_braces() {
     let mut walk = walker(&world);
     // Default Classic camera boom at the entrance and inside the working.
     for z in [1917., 1910., 1902., 1894.] {
-        let point = GlobalPosition::new([entry[0], entry[1] + 0.908, z]).unwrap();
+        let point =
+            GlobalPosition::new([entry[0], entry[1] + 0.908, z + support::offset(&world)[1]])
+                .unwrap();
         let patch = walk.patch(point);
         let [x, y, z] = patch.frame.to_local(point).unwrap().metres();
         let f = patch.scene.camera_fraction([x, y, z], [x, y + 7., z + 12.]);
@@ -223,6 +227,53 @@ fn third_person_eye_clears_the_old_mine_braces() {
             "Camera at {point:?} with fraction {f}"
         );
     }
+}
+
+#[test]
+#[ignore = "requires THEIA_COVENANT_PACKAGE with the six shared public yards"]
+fn shared_yards_connect_to_the_carriageway() {
+    let (package, world, zone) = package();
+    let mut walk = walker(&world);
+    type Routes = Vec<(String, Vec<Vec<f64>>)>;
+    let routes: Routes = serde_json::from_slice(
+        &std::fs::read(package.parent().unwrap().join("walks.json")).unwrap(),
+    )
+    .unwrap();
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for (name, route) in routes
+        .iter()
+        .filter(|(name, _)| name.starts_with("Yard · "))
+    {
+        let mut points: Vec<_> = route
+            .iter()
+            .map(|p| zone.surface_position([p[0], p[1]]).unwrap())
+            .collect();
+        let [x, _, z] = points[0];
+        // A valid isolated floor inside a yard does not establish access.
+        // The first step must lie on an actual road tested in both directions.
+        let connected = zone
+            .paths
+            .iter()
+            .filter(|p| p.kind == PathKind::Road)
+            .flat_map(|p| p.points.windows(2))
+            .any(|pair| {
+                let [a, _, b] = pair[0];
+                let (u, v) = (pair[1][0] - a, pair[1][2] - b);
+                let t = (((x - a) * u + (z - b) * v) / (u * u + v * v)).clamp(0., 1.);
+                (x - a - t * u).hypot(z - b - t * v) < 0.1
+            });
+        assert!(connected, "Disconnected yard entrance {name}");
+        for forward in [true, false] {
+            if let Err(error) = walk.route(&points, forward) {
+                failures.push(format!("{name} (forward {forward}) {error}"));
+            }
+            points.reverse();
+        }
+        count += 1;
+    }
+    assert_eq!(count, 6);
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]
@@ -242,6 +293,7 @@ fn seven_roads_have_walkable_surfaces_and_accessible_contacts() {
     let mut count = 0;
     let mut segments = 0;
     let mut metres = 0.;
+    let [dx, dz] = support::offset(&world);
     let mut tunnel = false;
     for road in zone.paths.iter().filter(|p| p.kind == PathKind::Road) {
         check(&road.name, walk.route(&road.points, true));
@@ -254,8 +306,8 @@ fn seven_roads_have_walkable_surfaces_and_accessible_contacts() {
         for pair in road.points.windows(2) {
             segments += 1;
             metres += distance(pair[0], pair[1]);
-            if distance(pair[0], [1968., 0., 1932.]) < 0.1
-                && distance(pair[1], [1968., 0., 1892.]) < 0.1
+            if distance(pair[0], [1968. + dx, 0., 1932. + dz]) < 0.1
+                && distance(pair[1], [1968. + dx, 0., 1892. + dz]) < 0.1
             {
                 tunnel = true;
             }
@@ -266,10 +318,53 @@ fn seven_roads_have_walkable_surfaces_and_accessible_contacts() {
         walk.ticks
     );
     assert!(tunnel && count >= 72 && metres > 22_000.);
+    if dx != 0. {
+        // Elevated crossings name their support layer explicitly. At the
+        // same XZ, the freight road must still work underneath.
+        type Routes = Vec<(String, Vec<Vec<f64>>)>;
+        let routes: Routes = serde_json::from_slice(
+            &std::fs::read(package.parent().unwrap().join("walks.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(routes.len() >= 35 && count >= 200 && world.contacts().count() > 350);
+        for (name, route) in &routes {
+            let points: Vec<_> = route
+                .iter()
+                .map(|p| match *p.as_slice() {
+                    [x, y, z] => [x, y, z],
+                    // The breakwaters and wharves are static shapes above the bed.
+                    [x, z] if x >= 13144. && (z - 8512.).abs() <= 340. => [x, 1.2, z],
+                    [x, z] => zone.surface_position([x, z]).unwrap(),
+                    _ => panic!("Bad walk point in {name}"),
+                })
+                .collect();
+            check(name, walk.route(&points, true));
+            check(
+                &format!("{name} return"),
+                walk.route(&points.into_iter().rev().collect::<Vec<_>>(), false),
+            );
+        }
+        println!("{} interior, garden, yard and harbour routes", routes.len());
+    }
+    // Include peaceful guides as well as guides with an assisted fight.
+    let catalogue = theia_core::quests::catalog::Catalog::from_json(
+        &std::fs::read(package.join("world/gameplay/quest.json")).unwrap(),
+    )
+    .unwrap();
+    let mut guides = std::collections::BTreeMap::new();
+    for quest in catalogue.quests() {
+        for objective in quest.stages().flat_map(|stage| stage.objectives()) {
+            if let (theia_core::quests::catalog::EventKey::FollowNpc(npc), Some(policy)) =
+                (objective.event(), objective.follow())
+            {
+                assert!(guides.insert(npc.as_str(), policy.destination).is_none());
+            }
+        }
+    }
     let mut escorts = 0;
     for c in world.contacts() {
         check(&c.npc, walk.approach(c.feet));
-        if let Some(id) = c.escort_destination {
+        if let Some(id) = guides.remove(c.npc.as_str()) {
             let goal = zone
                 .markers
                 .iter()
@@ -286,6 +381,7 @@ fn seven_roads_have_walkable_surfaces_and_accessible_contacts() {
             escorts += 1;
         }
     }
+    assert!(guides.is_empty(), "Missing guides {guides:?}");
     let mut quests = 0;
     for marker in zone.markers.iter().filter(|m| m.kind == MarkerKind::Quest) {
         check(&marker.name, walk.approach(marker.position));
@@ -332,6 +428,8 @@ fn stoneford_deck_and_river_banks_at_developer_speeds() {
     for rate in [TickRate::Hz20, TickRate::Hz30, TickRate::Hz60] {
         for speed in [4., 8., 16.] {
             for (x, z, dir, reverse_at) in paths {
+                let [dx, dz] = support::offset(&world);
+                let (x, z) = (x + dx, z + dz);
                 let start = GlobalPosition::new([x, 50., z]).unwrap();
                 let feet = walk.patch(start).try_spawn(x, z).unwrap();
                 let mut pose = walk.start(feet).unwrap();
@@ -366,12 +464,12 @@ fn stoneford_deck_and_river_banks_at_developer_speeds() {
                         b >= floor - 0.001,
                         "{rate:?} at {speed}x from {x},{z} fell under {floor}: {pose:?}"
                     );
-                    if z == 4668. && (a - 3440.).abs() < 3. {
+                    if z == 4668. + dz && (a - dx - 3440.).abs() < 3. {
                         assert!(b >= 47.5, "{rate:?} at {speed}x missed the deck: {pose:?}");
                         deck = true;
                     }
                 }
-                if z == 4668. {
+                if z == 4668. + dz {
                     assert!(
                         deck,
                         "{rate:?} at {speed}x from {x} stalled before the deck: {pose:?}"

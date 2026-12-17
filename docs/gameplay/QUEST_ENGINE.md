@@ -1,3 +1,43 @@
+## Covenant campaign runtime limits and group credit
+
+The 17 December 2026 pass covers P3-11, P3-12 and P3-15. A single closed
+catalogue accepts 192 quests and 768 total objectives within 512 KiB. The
+16-entry limit on simultaneous Active and Ready quests still applies. All
+192 quests can remain in the journal as completed history. The logical
+snapshot allows 256 KiB. Each PostgreSQL entry contains one quest, so the
+existing row schema and migrations are sufficient. The private QJ01 state
+fits in 2,941 bytes and uses reliable ordered delivery across datagrams.
+Both peers need the expanded limits for larger catalogues. Existing
+exact-profile checks still apply when quest or dialogue data changes.
+
+To require a specific named foe, set a kill objective's `creature` to
+`theia.foe.group.93030`, replacing the number with the saved spawn group ID
+in decimal. The ID must be positive with no leading zeroes. World admission
+requires an enabled, installed enemy group. A boss group has one member.
+An ordinary group can have several members. The server resolves the original
+spawn slot and exact victim life, so a patrolling camp member still counts.
+Supplemental field wanderers that borrow the group's model and combat
+settings are excluded. Every respawn creates a fresh victim life.
+
+The server queues the original kill with its verified group. The real
+creature type still selects XP and loot. A single kill can advance a
+group-specific quest and a separate general kill quest. Within one quest
+the specific incomplete objective takes priority and the same occurrence
+cannot advance a later stage. One durable receipt covers quest credit
+and any kill XP. Changing or omitting the original group on retry produces
+a conflict. Direct attempts to credit a group through a plain quest event
+fail. Catalogues without a matching group keep the original receipt format.
+
+The Linux regression fixtures cover a 192-quest reconnect in isolated
+PostgreSQL, exact boss credit and replay, field copies, respawn, and
+reassembly of a maximum private journal message. See
+[`quest_journal_contract`](../../crates/persistence/tests/quest_journal_contract.rs),
+[`realm_tests`](../../crates/network/src/simulation/population/realm_tests.rs)
+and [the wire tests](../../crates/network/tests/quest_journal_wire.rs).
+See [objective-gated replies](NPC_DIALOGUE_FOUNDATION.md#objective-gated-replies)
+for dialogue behavior. Earlier dated qualifications below describe their
+original fixtures.
+
 Unfinished quest tracker priority, 14 November 2026: Active and Ready entries
 appear before Completed history, preserving catalogue order inside each group.
 Completed quests remain in the existing scroll pane. Native 720p four-quest
@@ -297,8 +337,8 @@ definition IDs, repeated selectors within a stage, invalid counts, missing stage
 references, stage cycles/unreachable stages and missing/cyclic prerequisites.
 It builds a stable event-selector index; interaction credit matches both NPC and
 semantic action, not any click on that NPC. Cross-quest selectors may overlap.
-The catalogue is bounded to 64 KiB, 32 quests, eight stages per quest, eight
-objectives per stage and 512 total objectives. These are development budgets.
+The catalogue is bounded to 512 KiB, 192 quests, eight stages per quest, eight
+objectives per stage and 768 total objectives. These are development budgets.
 
 `content/quests/development-journal.json` is an explicit two-quest fixture: meet
 the guide through two distinct conversations, report in a later stage, then
@@ -319,8 +359,8 @@ from character progress revision. Migration is explicit future work.
 
 ## Production catalogue direction
 
-The current 32-quest / eight-stage / eight-objective / 512-objective / 64-KiB
-budgets are development safeguards, not permanent campaign limits. The user
+The current limits of 192 quests, eight stages per quest, eight objectives per
+stage, 768 objectives overall and 512 KiB protect development builds. The user
 raised campaign scale on 2 November 2026. Keep the consolidated planning
 manifest separate from executable definitions. Recommended production direction:
 author manageable quest files or regional packs, validate their combined stable
@@ -332,7 +372,7 @@ A bounded offline core registry and [file-index checker](QUEST_PACK_AUTHORING.md
 now validate the combined namespace and cross-pack prerequisite graph. The live
 single-catalogue validator still requires prerequisite references within that
 catalogue; simply splitting JSON does not introduce runtime pack loading. Today's journal
-also binds exact catalogue bytes and retains at most 32 quest records. Campaign
+also binds exact catalogue bytes and retains at most 192 quest records. Campaign
 scale therefore requires both content loading changes and a bounded active
 journal with separately retained completed-quest history. Measure costs before
 choosing larger limits; do not remove input/resource bounds wholesale.
@@ -643,9 +683,10 @@ revision and canonical catalogue-indexed progress. Each row carries quest and
 stage indices, independent progress revision/status and all of that quest's
 bounded objective counts. Text/definitions come from validated content. Per-quest
 versions are inferred only under the exact catalogue digest. Header/metadata plus
-all 512 possible counts across 32 quest records occupy at most **925 bytes**,
-proven by a structurally valid maximum fixture with sixteen completed and sixteen
-active quests. No 64-KiB saved JSON upload or reliable-channel enlargement is used.
+all 768 possible counts across 192 quest records occupy at most **2,941 bytes**.
+The maximum fixture uses 176 completed and 16 active quests. The server sends
+only the compact state on the existing reliable channel. A full message
+uses two 2,400-byte send budgets. The receiver waits for every fragment.
 
 Strict decoding rejects malformed/truncated/trailing data, invalid identities,
 wrong profiles, duplicate/noncanonical quest indices, unsupported status/stage,
@@ -670,7 +711,7 @@ The codec is not yet called by normal Renet/client dispatch. Action/request and
 reply formats, shared router command sequencing, manifest/content binding and UI
 remain separate acceptance. Its small catalogue indices are specific to this
 bounded development version; production registry/history scaling may require a
-new wire version. It does not make 32 quests a permanent campaign limit. No new
+new wire version. The current development limit is 192 quests. No new
 native GPU, Windows, Internet or MMO-capacity claim is made.
 
 
@@ -972,17 +1013,16 @@ launch command above selects this latest kit. Earlier checkpoints stay preserved
 ## Bounded offline pack-registry prerequisite — 3 November 2026
 
 P3-11 / P3-15. `quests::catalog::registry::Registry` validates immutable
-executable catalogues together. Current development budgets are 32 packs, each
-with the existing 32-quest / 512-objective / 64-KiB limits, and 2 MiB total input
-(up to 1,024 quests). These are bounded offline development guards, not chosen
-production limits or campaign-capacity evidence. Existing per-quest/stage/objective
-capabilities and prerequisite-count bounds remain unchanged.
+executable catalogues together. The current offline validator accepts 32 packs
+of up to 192 quests, 768 objectives and 512 KiB each. This allows up to 16 MiB of
+input and 6,144 quests in the registry. Compilation still enforces the smaller
+single-catalogue limit for gameplay.
 
 Catalogue, quest, stage and objective definition IDs share one global namespace.
 Contacts and objective targets cannot alias a definition in another pack.
 Prerequisites may point forward/backward across supplied packs; unknown IDs,
 self/cross-pack cycles and duplicate IDs refuse. Iterative global traversal
-handles a full 1,024-quest chain without recursive graph calls and permits valid
+handles a full 6,144-quest chain without recursive graph calls and permits valid
 shared prerequisite diamonds. Pack/source ordering does not change quest lookup
 or ownership. Each source is bounded before parsing; all prior structural and
 unsupported-feature validation still applies.
@@ -1010,7 +1050,7 @@ errors. Ordinary development remains the qualified schema-13 threat playable.
 P3-11 / P3-15. [Executable pack/index guide](QUEST_PACK_AUTHORING.md) documents
 strict schema-1 index files, current supported definitions, bounds and exact CLI
 usage. `validate_quest_packs` reads 1–32 regular contained files, retains per-pack
-64-KiB/32-quest safeguards, resolves their global namespace/graph and emits exact
+512-KiB/192-quest safeguards, resolves their global namespace/graph and emits exact
 input hashes and metadata without modifying sources. It rejects outside/aliased
 paths, oversized/nonregular/missing inputs and unsupported planning fields.
 Bounded typed errors identify source indexes and offending stable IDs; CLI errors
@@ -1037,8 +1077,8 @@ completion history/migration remain distinct future slices.
 P3-11 / P3-15. `Registry::compile_catalogue` produces a closed, bounded reviewed
 subset with explicit output catalogue ID/revision and every transitive quest
 prerequisite. It preserves definition IDs, versions, stage rules, objective order,
-contacts, XP and event indexes. Root/source ordering is deterministic; 32-quest,
-512-objective and 64-KiB overflow refuses without truncation. Only the fully
+contacts, XP and event indexes. Root/source ordering is deterministic. The compiler
+rejects selections above 192 quests, 768 objectives or 512 KiB. Only the fully
 reparsed closed `Catalog` can be exposed to a live journal.
 
 The existing offline tool adds explicit `--compile-selection`, with an 8-KiB
@@ -1063,7 +1103,7 @@ new normal bundle automatically.
 
 P3-11 / P3-12 / P3-15. Prerequisites are the exact bounded quest profiles, normal
 private-journal actions, fixed reward UI and shared Bevy button recovery. The
-catalogue still supports at most 32 definitions. The guide's former unbounded
+catalogue supported 32 definitions during this qualification. The guide's former unbounded
 column put the last of 32 offers at Y=1539 in a 1280×720 window, making it
 inaccessible. This is demonstrated in
 `build/qoffer-v1-20261106/1280x720/quest-offers-initial.json` and its screenshot.

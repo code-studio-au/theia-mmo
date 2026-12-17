@@ -294,10 +294,20 @@ impl QuestJournalCatalog {
         std::num::NonZeroU128::new(u128::from_le_bytes(value[..16].try_into().unwrap()).max(1))
             .unwrap()
     }
-    pub(crate) fn kill_hash(&self, event: &theia_core::progression::KillEvent) -> [u8; 32] {
+    pub(crate) fn kill_hash(
+        &self,
+        event: &theia_core::progression::KillEvent,
+        group: Option<std::num::NonZeroU64>,
+    ) -> [u8; 32] {
         let mut bytes = b"theia-quest-journal-atomic-kill-v1\0".to_vec();
         bytes.extend(self.event_hash(&EventKey::Kill(event.creature.clone())));
         bytes.extend(event.id.bytes());
+        // The unique occurrence ID is still the victim life. A retry with a
+        // different group or without one must conflict, never grant twice.
+        if let Some(group) = group {
+            bytes.extend(b"spawn-group-v1\0");
+            bytes.extend(group.get().to_le_bytes());
+        }
         hash(&bytes)
     }
     pub(crate) fn event_hash(&self, event: &EventKey) -> [u8; 32] {

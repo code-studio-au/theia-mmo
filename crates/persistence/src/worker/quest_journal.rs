@@ -16,6 +16,7 @@ enum Operation {
     Kill {
         xp: ProgressionCatalog,
         event: KillEvent,
+        group: Option<std::num::NonZeroU64>,
     },
     Ensure,
     OpenDocument(crate::DocumentOpenCommand),
@@ -215,6 +216,7 @@ impl Publisher {
             Operation::Kill {
                 xp: xp.clone(),
                 event,
+                group: None,
             },
         )
     }
@@ -227,6 +229,19 @@ impl Publisher {
         catalog: &QuestJournalCatalog,
         event: &KillEvent,
     ) -> Result<QuestJournalApplied> {
+        self.award_group_progression_and_quest_journal(binding, world, xp, catalog, event, None)
+            .await
+    }
+    /// Keep group identity beside the original trusted event across queueing.
+    pub async fn award_group_progression_and_quest_journal(
+        &self,
+        binding: Binding,
+        world: [u8; 32],
+        xp: &ProgressionCatalog,
+        catalog: &QuestJournalCatalog,
+        event: &KillEvent,
+        group: Option<std::num::NonZeroU64>,
+    ) -> Result<QuestJournalApplied> {
         catalog.check_progression(xp)?;
         self.wait_journal(
             binding,
@@ -235,6 +250,7 @@ impl Publisher {
             Operation::Kill {
                 xp: xp.clone(),
                 event: event.clone(),
+                group,
             },
         )
         .await
@@ -301,15 +317,16 @@ impl Request {
                     .open_quest_document(self.binding, self.world, &self.catalog, &command)
                     .await,
             ),
-            Operation::Kill { xp, event } => (
+            Operation::Kill { xp, event, group } => (
                 3,
                 store
-                    .award_progression_and_quest_journal(
+                    .award_group_progression_and_quest_journal(
                         self.binding,
                         self.world,
                         &xp,
                         &self.catalog,
                         &event,
+                        group,
                     )
                     .await,
             ),

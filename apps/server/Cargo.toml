@@ -24,3 +24,10 @@ url = "2"
 tokio-postgres = "=0.7.18"
 renet.workspace = true
 renet_netcode.workspace = true
+
+[features]
+quest-playthrough = ["theia-network/quest-playthrough"]
+
+[[example]]
+name = "covenant_quests"
+required-features = ["quest-playthrough"]

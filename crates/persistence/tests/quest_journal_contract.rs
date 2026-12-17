@@ -1096,3 +1096,171 @@ mod reach_areas;
 
 #[path = "quest_journal_contract/possession.rs"]
 mod possession;
+
+#[tokio::test]
+#[ignore = "requires disposable owned PostgreSQL; run tools/qualify_persistence.py"]
+async fn full_history_survives_reconnect_without_truncation() {
+    use theia_core::quests::catalog::MAX_QUESTS;
+    let mut raw: Value = serde_json::from_slice(DATA).unwrap();
+    let mut base = raw["quests"][0].clone();
+    base["experience"] = json!(0);
+    base["stages"].as_array_mut().unwrap().truncate(1);
+    base["stages"][0]["next"] = Value::Null;
+    base["stages"][0]["objectives"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    let template = base.to_string();
+    let name = |i| format!("theia.dev.history.{i}");
+    raw["quests"] = Value::Array(
+        (0..MAX_QUESTS)
+            .map(|i| {
+                serde_json::from_str(&template.replace("theia.dev.quest-introduction", &name(i)))
+                    .unwrap()
+            })
+            .collect(),
+    );
+    let xp = ProgressionCatalog::from_json(XP).unwrap();
+    let q = QuestJournalCatalog::from_json(&serde_json::to_vec(&raw).unwrap(), &xp).unwrap();
+    let (url, admin, driver) = support::owned().await;
+    let realm = RealmId::random();
+    let mut store = Store::connect_loopback(&url, realm).await.unwrap();
+    let b = character(&mut store, "Archivist").await;
+    initialize(&mut store, b, &xp, &q).await;
+    for i in 0..MAX_QUESTS {
+        let next = 3 * (i as u128) + 1;
+        let quest = id(&name(i));
+        store
+            .command_quest_journal(
+                b,
+                WORLD,
+                &q,
+                &xp,
+                &command(next, quest.clone(), Action::Accept, 0),
+            )
+            .await
+            .unwrap();
+        store
+            .record_quest_event(b, WORLD, &q, nz(next + 1), &event("road"))
+            .await
+            .unwrap();
+        store
+            .command_quest_journal(
+                b,
+                WORLD,
+                &q,
+                &xp,
+                &command(next + 2, quest, Action::TurnIn, 2),
+            )
+            .await
+            .unwrap();
+    }
+    drop(store);
+    let mut store = Store::connect_loopback(&url, realm).await.unwrap();
+    let saved = store.load_quest_journal(b, WORLD, &q).await.unwrap();
+    assert_eq!(saved.journal.quests().count(), MAX_QUESTS);
+    assert!(
+        saved
+            .journal
+            .quests()
+            .all(|(_, entry)| entry.status() == Status::Completed)
+    );
+    drop(admin);
+    driver.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable owned PostgreSQL; run tools/qualify_persistence.py"]
+async fn group_kill_replays_preserve_exact_group_shared_quest_credit_and_real_boss_xp() {
+    use std::num::NonZeroU64;
+    use theia_core::quests::catalog::foe;
+    let mut raw: Value = serde_json::from_slice(XP).unwrap();
+    raw["kill_rewards"][0]["creature"] = json!(foe::BOSS_ID);
+    let xp = ProgressionCatalog::from_json(&serde_json::to_vec(&raw).unwrap()).unwrap();
+    let mut raw: Value = serde_json::from_slice(DATA).unwrap();
+    let mut base = raw["quests"][1].clone();
+    base["prerequisites"] = json!([]);
+    base["stages"][0]["objectives"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    let mut named: Value = serde_json::from_str(
+        &base
+            .to_string()
+            .replace("theia.dev.quest-follow-up", "theia.dev.quest-follow-up-b"),
+    )
+    .unwrap();
+    base["stages"][0]["objectives"][0]["creature"] = json!(foe::BOSS_ID);
+    named["stages"][0]["objectives"][0]["creature"] = json!("theia.foe.group.93030");
+    named["stages"][0]["objectives"][0]["required"] = json!(1);
+    raw["quests"] = json!([base, named]);
+    let q = QuestJournalCatalog::from_json(&serde_json::to_vec(&raw).unwrap(), &xp).unwrap();
+    let (url, admin, driver) = support::owned().await;
+    let mut store = Store::connect_loopback(&url, RealmId::random())
+        .await
+        .unwrap();
+    let b = character(&mut store, "Groupcredit").await;
+    initialize(&mut store, b, &xp, &q).await;
+    for (n, quest) in [(1, second()), (2, third())] {
+        store
+            .command_quest_journal(b, WORLD, &q, &xp, &command(n, quest, Action::Accept, 0))
+            .await
+            .unwrap();
+    }
+    let unrelated = kill_source(11, foe::BOSS_ID);
+    let other = store
+        .award_progression_and_quest_journal(b, WORLD, &xp, &q, &unrelated)
+        .await
+        .unwrap();
+    assert_eq!(other.changed, vec![second()]);
+    assert_eq!(other.experience_granted, 25);
+    let named = kill_source(12, foe::BOSS_ID);
+    let group = NonZeroU64::new(93030);
+    let committed = store
+        .award_group_progression_and_quest_journal(b, WORLD, &xp, &q, &named, group)
+        .await
+        .unwrap();
+    assert_eq!(committed.changed, vec![second(), third()]);
+    assert_eq!(
+        committed.journal.progress(&third()).unwrap().status(),
+        Status::Ready
+    );
+    assert_eq!(committed.experience_granted, 25);
+    let again = store
+        .award_group_progression_and_quest_journal(b, WORLD, &xp, &q, &named, group)
+        .await
+        .unwrap();
+    assert!(again.replayed);
+    assert_eq!(again.experience_granted, 0);
+    assert_eq!(again.journal, committed.journal);
+    for wrong in [None, NonZeroU64::new(93031)] {
+        assert!(matches!(
+            store
+                .award_group_progression_and_quest_journal(b, WORLD, &xp, &q, &named, wrong)
+                .await,
+            Err(Error::QuestJournalConflict)
+        ));
+    }
+    assert!(
+        store
+            .record_quest_event(
+                b,
+                WORLD,
+                &q,
+                nz(100),
+                &EventKey::Kill(id("theia.foe.group.93030"))
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        store
+            .load_quest_journal(b, WORLD, &q)
+            .await
+            .unwrap()
+            .journal,
+        committed.journal
+    );
+    drop(admin);
+    driver.await.unwrap().unwrap();
+}

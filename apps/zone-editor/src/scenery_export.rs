@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 const MAX_IMPORTED_VISUAL_TRIANGLES: usize = 1_048_576;
-const MAX_REGIONAL_VISUAL_TRIANGLES: usize = 1_572_864;
+const MAX_REGIONAL_VISUAL_TRIANGLES: usize = 2_621_440;
 
 pub(super) fn geometry_with_ground(
     zone: &Zone,

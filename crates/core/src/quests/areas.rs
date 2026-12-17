@@ -5,8 +5,8 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 pub const PROFILE_DOMAIN: &[u8] = b"theia-quest-journal-areas-v1\0";
-pub const MAX_CATALOG_BYTES: usize = 16 * 1024;
-pub const MAX_AREAS: usize = 32;
+pub const MAX_CATALOG_BYTES: usize = 192 * 1024;
+pub const MAX_AREAS: usize = 384;
 pub const MAX_MAP_OBJECTIVES_PER_AREA: usize = 32;
 pub const MAX_MAP_OBJECTIVE_LINKS: usize = 512;
 pub const MIN_EXTENT_METRES: f64 = 1.;

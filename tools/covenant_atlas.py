@@ -228,10 +228,9 @@ def _ink_routes(image, zone):
             pen.line(points, colour, width + extra, joint='curve')
 
 
-def _compass(image):
+def _compass(image, x=287, y=1251):
     pen = ImageDraw.Draw(image, 'RGBA')
     # The chart rose sits offshore, away from all named locations and routes.
-    x, y = 287, 1251
     gold, bronze = (244, 210, 133, 223), (157, 104, 53, 239)
     ink = (16, 39, 55, 230)
 

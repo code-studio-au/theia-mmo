@@ -35,11 +35,11 @@ pub struct Model {
     pub action: Option<ContactCue>,
     root: Option<Entity>,
     player: Option<Entity>,
-    offset: Transform,
+    pub(crate) offset: Transform,
     gait_playing: Option<Gait>,
     action_playing: Option<ContactCue>,
     attachments: Option<(Entity, Entity)>,
-    failed: bool,
+    pub(crate) failed: bool,
 }
 
 impl Model {
@@ -120,6 +120,7 @@ pub fn sync(world: &mut World) {
         .filter(|(_, model, visible)| {
             !model.failed
                 && **visible != Visibility::Hidden
+                && model.appearance.sidekick().is_none()
                 && (!model.ready
                     || model.gait_playing != Some(model.gait)
                     || model.action_playing != model.action
@@ -265,6 +266,34 @@ fn mount(world: &mut World, root: Entity) -> Option<(Entity, Entity)> {
         }
     }
     let (right, left) = right.zip(left)?;
+    let parts = arsenal(world).sword.clone();
+    // The authored grip is in centimetres, as in player equipment.
+    let socket_scale = Vec3::splat(100.);
+    let sword = world
+        .spawn((
+            Name::new("NPC sword"),
+            Transform::from_scale(socket_scale),
+            Visibility::Inherited,
+            ChildOf(right),
+        ))
+        .id();
+    for (mesh, material, y) in parts {
+        world.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            Transform::from_xyz(0., y, 0.),
+            ChildOf(sword),
+        ));
+    }
+    let spark = spell_spark(
+        world,
+        left,
+        Transform::from_xyz(0., 11., 0.).with_scale(socket_scale),
+    );
+    Some((sword, spark))
+}
+
+fn arsenal(world: &mut World) -> &Arsenal {
     if !world.contains_resource::<Arsenal>() {
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         let shapes = [
@@ -302,38 +331,22 @@ fn mount(world: &mut World, root: Entity) -> Option<(Entity, Entity)> {
             spark_material,
         });
     }
-    let arsenal = world.resource::<Arsenal>();
-    let parts = arsenal.sword.clone();
+    world.resource::<Arsenal>()
+}
+
+pub(crate) fn spell_spark(world: &mut World, left: Entity, transform: Transform) -> Entity {
+    let arsenal = arsenal(world);
     let spark_parts = (arsenal.spark_mesh.clone(), arsenal.spark_material.clone());
-    // The authored grip is in centimetres, as in player equipment.
-    let socket_scale = Vec3::splat(100.);
-    let sword = world
-        .spawn((
-            Name::new("NPC sword"),
-            Transform::from_scale(socket_scale),
-            Visibility::Inherited,
-            ChildOf(right),
-        ))
-        .id();
-    for (mesh, material, y) in parts {
-        world.spawn((
-            Mesh3d(mesh),
-            MeshMaterial3d(material),
-            Transform::from_xyz(0., y, 0.),
-            ChildOf(sword),
-        ));
-    }
-    let spark = world
+    world
         .spawn((
             Name::new("NPC spell"),
             Mesh3d(spark_parts.0),
             MeshMaterial3d(spark_parts.1),
-            Transform::from_xyz(0., 11., 0.).with_scale(socket_scale),
+            transform,
             Visibility::Hidden,
             bevy::picking::Pickable::IGNORE,
             bevy::light::NotShadowCaster,
             ChildOf(left),
         ))
-        .id();
-    Some((sword, spark))
+        .id()
 }

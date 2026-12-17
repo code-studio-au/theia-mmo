@@ -381,6 +381,38 @@ fn independent_replies_bound_request_acknowledgement_without_predicting_node_cha
 }
 
 #[test]
+fn final_contact_uses_the_full_byte_index_without_changing_the_presence_frame() {
+    use serde_json::json;
+    let contacts:Vec<_>=(0..=u8::MAX).map(|n|{
+        let node=format!("contact.{n:03}.hello");
+        json!({"schema":1,"id":format!("contact.{n:03}.dialogue"),"npc":format!("contact.{n:03}.npc"),"name":"Guide","start":node,
+        "nodes":[{"id":node,"text":"Welcome.","choices":[]}]})
+    }).collect();
+    let raw = json!({"schema":2,"id":"catalogue","revision":1,"contacts":contacts});
+    let profile = Profile::from_catalog_json(&serde_json::to_vec(&raw).unwrap()).unwrap();
+    let presence = Presence {
+        actor: key(1, 1),
+        profile_hash: profile.hash(),
+        guide: None,
+        contacts: vec![theia_network::dialogue::ContactPresence {
+            npc: id("contact.255.npc"),
+            cue: None,
+            guide: Guide {
+                key: key(1, 2),
+                position: GlobalPosition::new([8192., 1., 8192.]).unwrap(),
+            },
+        }],
+    };
+    let bytes = wire::encode_presence(&presence, &profile).unwrap();
+    assert_eq!(bytes.len(), 53 + 41);
+    assert_eq!(bytes[53], u8::MAX);
+    assert_eq!(
+        wire::decode_presence(&bytes, &profile, presence.actor).unwrap(),
+        presence
+    );
+}
+
+#[test]
 fn collection_presence_is_bounded_exact_ordered_and_separate_from_legacy_frames() {
     let profile = Profile::from_catalog_json(include_bytes!(
         "../../../content/quests/development-valley-contacts.json"

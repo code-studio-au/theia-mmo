@@ -405,7 +405,7 @@ pub(super) fn geometry_with_ground(
     let paint_material =
         2 + guide_kinds.iter().filter(|v| **v).count() + if zone.plants.is_empty() { 0 } else { 2 };
     let mut glb = Glb::new(if zone.imported_terrain.is_some() {
-        4095.
+        theia_core::coordinates::MAX_LOCAL_METRES as f32 - 1.
     } else {
         1023.
     });
@@ -641,11 +641,21 @@ fn publish_combined(
     if imported.as_ref().is_some_and(|p| p.regional) {
         profile["regional"] = json!(true);
         let limits = visual_zone.bounds();
+        // Keep the previous regional envelope byte-identical when republishing
+        // the seven-zone crop. Larger heightfields need the continental frame.
+        let extent = if [0, 2]
+            .into_iter()
+            .any(|i| limits[1][i] - limits[0][i] > 8192.)
+        {
+            theia_core::coordinates::MAX_LOCAL_METRES - 2.
+        } else {
+            4094.
+        };
         let bounds = [0, 1].map(|side| {
             [0, 2].map(|axis| {
                 let value = limits[side][axis].clamp(1., theia_network::procedural::SIDE - 1.)
                     - visual_zone.origin[axis];
-                value.clamp(-4094., 4094.)
+                value.clamp(-extent, extent)
             })
         });
         profile["bounds"] = json!(bounds);

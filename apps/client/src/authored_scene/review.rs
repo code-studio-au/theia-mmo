@@ -1,7 +1,7 @@
 //! Shared offscreen test fixture. The multi-view pass exercises player-world
 //! lighting, materials and streamed scenery without requiring a display.
 use super::*;
-use crate::{ground_cover, terrain_material};
+use crate::{fantasy_ui::graphics::ViewDistance, ground_cover, terrain_material};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
 use std::{path::PathBuf, time::Duration};
 use theia_core::coordinates::GlobalPosition;
@@ -16,6 +16,14 @@ pub(super) fn setup(
 ) -> (App, Entity, Handle<Image>, serde_json::Value) {
     let origin = store.origin();
     let mut app = App::new();
+    if store.contacts().any(|c| {
+        c.settings
+            .and_then(|s| s.appearance)
+            .is_some_and(|a| a.sidekick().is_some())
+    }) {
+        assert!(crate::sidekick_avatar::register(&mut app, &mut Vec::new()).unwrap());
+        app.add_systems(Update, crate::dialogue::residents::sync);
+    }
     install(&mut app, store);
     if let Some(grass) = surface.and_then(|s| s.grass().unwrap()) {
         let root = Dir::default();
@@ -128,8 +136,56 @@ pub(super) fn capture(app: &mut App, image: Handle<Image>, path: PathBuf) {
 #[serde(deny_unknown_fields)]
 struct View {
     name: String,
+    #[serde(default)]
+    distance: ViewDistance,
     eye: [f64; 3],
     target: [f64; 3],
+}
+
+// Use the exported contacts and the game's feet, scale, yaw and pose logic.
+// The offscreen viewer has no connection, so select the nearest contacts
+// locally up to the same limit as a server presence message.
+fn residents(
+    world: &mut World,
+    store: &Store,
+    eye: [f64; 3],
+    owners: &mut std::collections::BTreeMap<String, Entity>,
+) -> Vec<Entity> {
+    for &id in owners.values() {
+        world.entity_mut(id).insert(Visibility::Hidden);
+    }
+    let mut nearby = Vec::new();
+    for c in store.contacts() {
+        let distance =
+            bevy::math::DVec3::from_array(eye).distance(bevy::math::DVec3::from_array(c.feet));
+        if distance <= 50.
+            && c.settings
+                .and_then(|s| s.appearance)
+                .is_some_and(|a| a.sidekick().is_some())
+        {
+            nearby.push((distance, c));
+        }
+    }
+    nearby.sort_by(|a, b| a.0.total_cmp(&b.0));
+    nearby
+        .into_iter()
+        .take(theia_network::dialogue_wire::MAX_VISIBLE_CONTACTS)
+        .map(|(_, c)| {
+            let (model, mut transform) = crate::dialogue::contact_model(&c.npc, Some(c));
+            let feet = GlobalPosition::new(c.feet).unwrap();
+            transform.translation = world
+                .resource::<crate::floating_origin::Frame>()
+                .project(feet)
+                + Vec3::Y * theia_network::world::PAWN_Y;
+            let &mut id = owners
+                .entry(c.npc.clone())
+                .or_insert_with(|| world.spawn((Name::new(c.npc.clone()), model)).id());
+            world
+                .entity_mut(id)
+                .insert((transform, Visibility::Inherited));
+            id
+        })
+        .collect()
 }
 
 fn load_ground(
@@ -148,7 +204,7 @@ fn load_ground(
     let parent = world
         .spawn((Transform::IDENTITY, Visibility::Inherited))
         .id();
-    for id in source.neighbours(owner, procedural::VISUAL_RADIUS) {
+    for id in source.neighbours(owner, world.resource::<ViewDistance>().radius()) {
         let near = (owner.x - id.x).abs().max((owner.z - id.z).abs()) <= 2;
         let cells = if near {
             source.cells()
@@ -168,7 +224,10 @@ fn load_ground(
             )
         });
         let mut mesh = crate::graybox::mesh(geometry, cells);
-        terrain_material::coordinates(&mut mesh, [0.; 2], 0.);
+        let continent = source
+            .saved()
+            .is_some_and(|g| terrain_material::continental(g.bounds()));
+        terrain_material::coordinates(&mut mesh, [0.; 2], 0., continent);
         let geometry = world.resource_mut::<Assets<Mesh>>().add(mesh);
         let mask = world
             .resource_mut::<Assets<Image>>()
@@ -204,8 +263,9 @@ fn capture_authored_views() {
         .unwrap()
         .unwrap();
     let (mut app, camera, image, adapter) = setup(store.clone(), Some(&surface));
-    let source = procedural::Source::Authored(store);
+    let source = procedural::Source::Authored(store.clone());
     println!("offscreen_adapter {adapter}");
+    let mut owners = std::collections::BTreeMap::new();
     for view in views {
         assert!(
             !view.name.is_empty()
@@ -217,6 +277,7 @@ fn capture_authored_views() {
         let point = GlobalPosition::new(view.eye).unwrap();
         let target = GlobalPosition::new(view.target).unwrap();
         let world = app.world_mut();
+        world.insert_resource(view.distance);
         // Use the connected client's render origin policy at every viewpoint,
         // including the transitions between distant settlement groups.
         world
@@ -233,6 +294,7 @@ fn capture_authored_views() {
             grass.asset = Some("ground-cover://grass.glb".into());
         }
         let ground = load_ground(world, &source, &surface, point);
+        let actors = residents(world, &store, view.eye, &mut owners);
         world
             .resource_mut::<crate::capture_ready::CaptureReady>()
             .reset();
@@ -240,18 +302,43 @@ fn capture_authored_views() {
         // reusing already compiled pipelines. Allow the new cells' transforms,
         // visibility and GPU buffers to settle before asking for a screenshot.
         let mut settled = 0;
+        let mut reported = false;
         let start = Instant::now();
         loop {
             app.update();
             let pipelines = app.world().resource::<crate::capture_ready::CaptureReady>();
             assert_eq!(pipelines.failed, 0, "GPU pipeline failure in {}", view.name);
-            if app.world().resource::<Scene>().ready() && pipelines.ready() {
+            let posed = actors.iter().all(|&id| {
+                let model = app.world().get::<crate::npc_model::Model>(id).unwrap();
+                assert!(!model.failed, "Failed resident in {}", view.name);
+                model.ready
+            });
+            if app.world().resource::<Scene>().ready() && pipelines.ready() && posed {
                 settled += 1;
                 if settled >= 8 {
                     break;
                 }
             } else {
                 settled = 0;
+            }
+            if !reported && start.elapsed().as_secs() > 6 {
+                reported = true;
+                let missing: Vec<_> = actors
+                    .iter()
+                    .filter(|&&id| {
+                        !app.world()
+                            .get::<crate::npc_model::Model>(id)
+                            .unwrap()
+                            .ready
+                    })
+                    .map(|&id| app.world().get::<Name>(id).unwrap().as_str())
+                    .collect();
+                eprintln!(
+                    "Waiting in {}. Scene {} pipelines {} poses {missing:?}",
+                    view.name,
+                    app.world().resource::<Scene>().ready(),
+                    pipelines.ready()
+                );
             }
             assert!(
                 start.elapsed().as_secs() < 120,
@@ -268,7 +355,7 @@ fn capture_authored_views() {
         let grass = app.world().resource::<ground_cover::Scene>().instances();
         println!(
             "{}",
-            serde_json::json!({"view":view.name,"eye":view.eye,"target":view.target,"scene":scene.diagnostics(),"grass":grass})
+            serde_json::json!({"view":view.name,"eye":view.eye,"target":view.target,"scene":scene.diagnostics(),"grass":grass,"posed_residents":actors.len()})
         );
         assert!(scene.ready());
         assert_eq!(scene.diagnostics.retractions, 0);

@@ -342,9 +342,11 @@ pub(super) mod tests {
         );
     }
     #[test]
-    fn bounded_32_region_raster_cost_sample() {
-        let raw: Vec<_> = (0..32).map(|i| {
-            let x = f64::from(i % 8)*24.-96.; let z = f64::from(i / 8)*32.-64.;
+    fn maximum_region_raster_cost_sample() {
+        let raw: Vec<_> = (0..theia_core::quests::areas::MAX_AREAS).map(|i| {
+            // Keep the full 24 × 16 grid inside the circular viewport.
+            let x = (i % 24) as f64 * 8. - 96.;
+            let z = (i / 24) as f64 * 8. - 64.;
             serde_json::json!({"id":format!("theia.test.search-{i}"),"name":"Search area","min":[x,-1.,z],"max":[x+8.,1.,z+8.]})
         }).collect();
         let areas = Catalog::from_json(&serde_json::to_vec(&serde_json::json!({"schema":1,"id":"theia.test.budget-areas","revision":1,"areas":raw})).unwrap()).unwrap();
@@ -359,13 +361,15 @@ pub(super) mod tests {
         for _ in 0..200 {
             let mut pixels = base.clone();
             let started = std::time::Instant::now();
-            assert_eq!(shade(&mut pixels, view, &regions, true), 128);
+            assert_eq!(shade(&mut pixels, view, &regions, true), 4 * regions.len());
             timings.push(started.elapsed().as_micros());
         }
         timings.sort_unstable();
         println!(
-            "objective_overlay_cost: regions=32 samples=200 p95_us={} max_us={} (synthetic shader only, no FPS/capacity claim)",
-            timings[189], timings[199]
+            "objective_overlay_cost: regions={} samples=200 p95_us={} max_us={} (synthetic shader only, no FPS/capacity claim)",
+            regions.len(),
+            timings[189],
+            timings[199]
         );
     }
 }

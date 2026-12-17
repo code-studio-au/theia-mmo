@@ -132,7 +132,11 @@ impl Terrain {
             None if profile.schema < 3 => patch_bounds(),
             None => return Err("General collision profiles require explicit bounds".into()),
         };
-        let frame_limit = if profile.regional { 4095. } else { 1023. };
+        let frame_limit = if profile.regional {
+            theia_core::coordinates::MAX_LOCAL_METRES as f32 - 1.
+        } else {
+            1023.
+        };
         if (profile.schema == 1 && bytes.len() > 4 * 1024 * 1024)
             || !matches!(profile.schema, 1..=4)
             || (profile.regional && profile.schema != 4)

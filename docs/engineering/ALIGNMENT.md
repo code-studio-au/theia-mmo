@@ -1,3 +1,98 @@
+17 December 2026 — P1-10, P3-07/11/12/13/15, P4-02, P5-08/09/17/19 Covenant public routes
+
+Revision 16 of the [local continent](../../content/zones/covenant/CONTINENT.md)
+depends on the revision 15 terrain, the Sidekick resident sets, the story
+registers and the existing quest and escort authority. Keep Seven Roads
+and the earlier continental draft independently playable.
+The [survey](../../content/zones/covenant/REVIEW.md) distinguishes ten
+local jobs from the four opening itineraries.
+
+The pass adds static, visual rock formations on steep slopes and varies
+the steep terrain material in the game and editor. Preserve protected
+road, city, encounter and contact space. Sample each road at intervals
+of at most 20 m and check the nearest landmark or speaker. Record a
+separate clearance test using the controller with the original slope,
+collision, dialogue range and sightline requirements. Public yard checks
+must begin on a road, pass through the entrances and work in reverse.
+
+Reserve the travel area for every compiled escort during navigation
+baking, including guides without a combat encounter. The authoritative
+population load can reuse its verified navigation query during route
+planning only with the same source and navigation identity. Ground each
+route independently. Check equality with a fresh query, refusal of a
+different manifest, rejection of a wrong elevation and release of the
+shared patches once admission and group use end.
+
+Verify all opening orders, optional pickups and hand-ins, failed answers
+and retries, both branches of each choice and journal restoration with
+fresh local characters. Compare native street, overview, landmark and
+boundary views across all zones. An offscreen scene does not exercise
+population movement or the HUD. A checkpoint run covers only the
+objectives completed with actual client input.
+
+17 December 2026 — P1-10, P3-07/11/12/13/15, P4-02, P5-08/09/17/19 Covenant racial openings
+
+Revision 15 of [the local continent](../../content/zones/covenant/CONTINENT.md)
+uses the previous translated road network, current Sidekick profiles, the
+story registers and the existing simulation and journal. Keep Seven Roads
+and the earlier continental build available independently. Retain the
+original race, actor and encounter authority. The client chooses loaded
+rigs from the profile, follows public motion cues and renders the
+nearby roster. Distinct race starts select an appearance and starting
+position. They do not grant quest credit or impose a race lock.
+
+For acceptance, check map-mask origin counts and review the town, street
+and steep faces in each region. Validate contact and quest approaches,
+raised crossings, road connections and critical interiors using actual
+capsule movement. Use fresh, separate characters for the four level 1–20
+itineraries. Compare ordered completions and the restored profile, bag,
+quest state and XP after database restart. The test driver can reposition
+at supported story floors and use the normal respawn path after death.
+The larger retained history spans more than one transport tick. Require
+complete reassembly before client delivery. Full walking playthroughs,
+play balance, public rollout and approval of the adapted story events
+remain separate checks.
+
+17 December 2026 — P1-10, P3-07/11/12/13/15, P4-02, P5-08/09/17/19 Covenant continent
+
+Use the [separate local world](../../content/zones/covenant/CONTINENT.md)
+to check the full survey and both capitals. Its inputs are the verified
+master and mask, Seven Roads R9, the Human campaign draft and the local
+art library. The earlier builds remain selectable. Retain the existing
+authored-world loader, local render frames, static collision, editor,
+navigation bake and authoritative simulation. Extend the bounded terrain,
+scenery and contact budgets to admit this asset. The larger dialogue
+catalogue needs 16-bit contact indices. Keep the old compact encoding for
+smaller catalogues and test both paths.
+
+Acceptance checks cover the contour outside S1, zone and chart alignment,
+quest IDs and relocated rewards, road and contact access, palace floors,
+pier access, campaign replay and persistence. Verify that changing view
+distance adjusts both dressing and distance fog on the world camera.
+The test-only quest runner may reposition the character at a validated
+contact floor. Normal movement and saved positions keep their server checks.
+Use the same-package controller tests to measure actual traversal. This
+slice leaves region ownership, new level bands and hosted rollout open.
+
+17 December 2026 — P3-07/11/12/15, P5-17 Seven Roads campaign pass
+
+Derive the [campaign draft](../../content/zones/covenant/campaign/README.md)
+from the reviewed local R9 export. Keep the terrain, controller, art,
+population and stable job IDs. Use the sibling story register only during
+authoring. Bind the Human Q001–036 route and seven selected regional quests
+to their own identities. Keep older journal history separate. A shared
+guard court and quay let us check the Human transition before a private
+dungeon or further racial transitions are available.
+
+The server filters dialogue by the current journal objective and derives
+targeted kills from the victim’s authored spawn group. The client applies
+the same visibility rules. Use existing server command, persistence and
+reward paths for the playthrough. Only the opt-in test harness supplies
+local peer observations. Check the required route independently, both
+valid choices, retries, inventory and restart, then verify road and NPC
+access with the controller. Retain separate evidence for real client input,
+other platforms and multiplayer.
+
 16 December 2026 — P3-06/07/09/14, P5-08/09/17/19 Covenant R9
 
 Use the R8 terrain, settlements, art and animal homes as the baseline for

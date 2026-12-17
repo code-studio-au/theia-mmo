@@ -153,6 +153,10 @@ fn prepare(world: &mut World, scene: &mut Scene) -> Result<(), String> {
             return Err("Authored world must be static".into());
         }
         scene.dressing = dressing::Layer::read(&scene.store.visual())?;
+        scene.dressing.continental = scene
+            .store
+            .imported()
+            .is_some_and(|g| crate::terrain_material::continental(g.bounds()));
         if !scene.dressing.is_empty() && (!scene.has_streamed_ground() || gltf.meshes.is_empty()) {
             return Err("Dressing requires imported ground and static prototypes".into());
         }

@@ -246,7 +246,9 @@ fn batch_and_input_are_bounded_at_sixteen_active_times_eight_goals() {
             Status::Ready
         );
     }
-    let too_many = (0..33).map(|a| id(&format!("area{a}"))).collect();
+    let too_many = (0..=theia_core::quests::areas::MAX_AREAS)
+        .map(|a| id(&format!("area{a}")))
+        .collect();
     assert_eq!(j.prepare_reached_areas(&c, &too_many), Err(Error::Capacity));
 }
 #[test]

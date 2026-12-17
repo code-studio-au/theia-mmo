@@ -8,9 +8,10 @@ use crate::{
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Authored world budget. A client receives a smaller local selection.
-pub const MAX_CONTACTS: usize = 216;
-pub const MAX_CATALOG_BYTES: usize = 256 * 1024;
+/// Authored world budget. A client receives a smaller local selection with
+/// zero-based indices. Large catalogues use the wide contact frame.
+pub const MAX_CONTACTS: usize = 640;
+pub const MAX_CATALOG_BYTES: usize = 768 * 1024;
 pub const CATALOG_DOMAIN: &[u8] = b"theia-dialogue-contacts-v2\0";
 
 #[derive(Deserialize)]
@@ -93,6 +94,9 @@ impl Catalog {
     pub fn validate_quest_contacts(&self, quests: &Quests) -> Result<(), &'static str> {
         if self.defines(quests.id()) {
             return Err("Quest catalogue aliases dialogue content");
+        }
+        for contact in self.contacts() {
+            contact.validate_choice_requirements(quests)?;
         }
         for quest in quests.quests() {
             if self.contact(quest.giver()).is_none() || self.contact(quest.turn_in()).is_none() {

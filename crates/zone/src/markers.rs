@@ -1,7 +1,7 @@
 //! Authoring annotations, separate from runtime NPCs and quest definitions.
 use super::{Result, Zone, label, require};
 use serde::{Deserialize, Serialize};
-pub const MAX_MARKERS: usize = 256;
+pub const MAX_MARKERS: usize = 704;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MarkerKind {
@@ -93,6 +93,7 @@ mod tests {
             .with_dye(0, Some([21, 55, 81]));
         authored.npc = Some(theia_core::npc::Settings {
             appearance: Some(appearance),
+            stature: Some(theia_core::npc::Stature::Aelari),
             assist: Some(theia_core::npc::Assist {
                 wolves: 2,
                 range_metres: 10,
@@ -249,10 +250,11 @@ mod tests {
     #[test]
     fn marker_count_is_bounded_before_history_mutation() {
         let mut e = Editor::new(Zone::default()).unwrap();
-        for start in [1, 129] {
+        for start in (1..=MAX_MARKERS as u64).step_by(256) {
             apply(
                 &mut e,
-                (start..start + 128)
+                (start..=MAX_MARKERS as u64)
+                    .take(256)
                     .map(|id| Edit::PutMarker { marker: marker(id) })
                     .collect(),
             )
@@ -264,12 +266,13 @@ mod tests {
             apply(
                 &mut e,
                 vec![Edit::PutMarker {
-                    marker: marker(257)
+                    marker: marker(MAX_MARKERS as u64 + 1)
                 }]
             )
             .is_err()
         );
         assert_eq!(e.zone(), &before);
-        assert_eq!((e.revision(), e.history()), (2, (2, 0)));
+        let batches = MAX_MARKERS.div_ceil(256);
+        assert_eq!((e.revision(), e.history()), (batches as u64, (batches, 0)));
     }
 }

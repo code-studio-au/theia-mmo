@@ -353,6 +353,18 @@ impl Owner {
                     )
                     .await
             }
+            JournalOperation::GroupKill { event, group } => {
+                self.publisher
+                    .award_group_progression_and_quest_journal(
+                        self.binding,
+                        self.world,
+                        &self.profile,
+                        catalog,
+                        &event,
+                        Some(group),
+                    )
+                    .await
+            }
             JournalOperation::Areas { id, observation } => {
                 self.publisher
                     .record_reached_areas(self.binding, self.world, catalog, id, observation)

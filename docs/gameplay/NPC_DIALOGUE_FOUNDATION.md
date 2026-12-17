@@ -1,4 +1,22 @@
-# Modular contacts and Elowen's wolf encounter
+# Covenant contacts and Elowen's wolf encounter
+
+## Full realm Sidekick contacts
+
+The [continental build](../../content/zones/covenant/CONTINENT.md) uses
+schema 4 appearances for all 502 speaking posts. The roster contains
+242 different Human appearances. Dwarf, Aelari and Korrath characters
+use their own player presets. Recurring characters can keep the same
+appearance at several stations. Each race uses eight skin swatches.
+
+The client loads the player rig for nearby contacts and selects motion
+from their replicated movement and combat cues. Contact identity and
+quest eligibility come from the authority. The Zone Studio inspector
+shows the race and retains the wardrobe fields. Use the playtest to see
+the dressed and animated model. The ordinary enemy model cache also
+accepts the four pre-baked Sidekick opponents (pirate, captain, witch
+and dark elf). Creatures and wildlife keep their own rigs.
+
+## Modular character fixtures
 
 Authored contacts use the shared character rig, modular parts, materials and
 locomotion clips when modular player art is installed. Village guide Alden,
@@ -43,12 +61,48 @@ stable to preserve the generated NPC and dialogue IDs. Run
 `PYTHONPATH=tools python3 -m unittest tools.test_covenant_residents` to check
 the roster, appearance fields, matching positions and dialogue branches.
 
-The schema 2 dialogue catalogue accepts up to 216 contacts within 256 KiB.
-An authored world anchor can use 96 KiB in schemas 3 and 4 for positions and
+The schema 2 dialogue catalogue accepts up to 640 contacts within 768 KiB.
+Each compact contact profile fits in 16 KiB and contains up to 32 nodes.
+An authored world anchor can use 384 KiB in schemas 3 and 4 for positions and
 modular appearances. Schemas 1 and 2 retain the 4 KiB limit. The server sends
 up to 16 nearby contacts in one presence frame. Run
 `cargo test -p theia-network --lib regional_contact` to check anchor admission
 and local selection with a full roster.
+
+## Objective-gated replies
+
+A choice may specify `requires_objective` with a stable objective ID from
+the installed quest catalogue. For example, the following entry links the
+development guide's road question to the matching introduction objective.
+
+```json
+{
+  "id": "theia.dev.interaction.road",
+  "label": "Tell me about the road.",
+  "next": "theia.dev.quest-guide.goodbye",
+  "requires_objective": "theia.dev.quest-introduction.objective.road"
+}
+```
+
+The option is available only while this character has the quest active,
+the objective belongs to its current stage and its count is below the
+required amount. Omit the field for ordinary conversation. A guarded
+incorrect answer or topic can have its own choice ID and lead to another
+node without granting progress. If a guarded choice does award credit,
+the NPC and action must match the exact objective used as its guard.
+Validation rejects unknown guards and conflicting credit mappings.
+
+A node accepts up to 24 choices, with at most four unconditional choices.
+The client and server use the same filter. The first visible choice gets
+F1, the next F2 and so on. When more than four options qualify, guarded
+options take priority, retaining authored order within each category.
+Only the resulting four can be selected. Use separate topics if concurrent
+quests could hide necessary answers.
+
+The server checks committed journal state before accepting a choice.
+An actor without a journal cannot select a guarded reply. The existing
+dialogue request still carries the original choice ID and session revision.
+The journal owner commits any resulting credit through the existing queue.
 
 ## Earlier implementation notes
 
@@ -103,11 +157,10 @@ Keep the current playable package working while replacing its single-contact
 assumptions in bounded stages. The manual editor/account session is available for
 human feedback independently of this feature.
 
-Implemented content prerequisite: `theia_core::dialogue::catalog::Catalog` accepts
+The initial `theia_core::dialogue::catalog::Catalog` implementation accepted
 schema 2 with `id`, positive `revision` and `contacts` (1..16 existing schema-1
-profiles embedded as objects). The total input is capped at 256 KiB; each compact
-profile retains the existing 16 KiB, eight-node/four-choice and text/acyclicity
-bounds. Sixteen contacts is an explicit initial Theia authoring budget. All catalog,
+profiles embedded as objects). At that time the total input was capped at
+256 KiB and each compact profile allowed eight nodes. All catalog,
 profile, NPC, node and choice IDs must be globally distinct. Typed nested decoding
 rejects duplicate/unknown fields. Contacts are indexed by stable NPC content ID.
 
@@ -216,7 +269,7 @@ panel establishes working purchasing.
 - One immutable schema-1 profile, at most 16 KiB, with stable NPC/dialogue/node/
   choice IDs. NPC/display names are at most 64 UTF-8 bytes, node text 512 bytes and
   choice labels 96 bytes; reject blank/control-bearing strings. Bound the graph
-  to eight nodes and four choices per node. Reject duplicate definitions, unknown
+  to 32 nodes and four visible choices per node. Reject duplicate definitions, unknown
   destinations, unreachable nodes and cycles for this initial finite dialogue.
   Terminal nodes have no choices; the UI always permits closing.
 - Pure choice resolution validates the current node and its offered choice. It
@@ -271,7 +324,7 @@ production currency balance, unlimited free grants or quest rewards as a shortcu
 `theia_core::dialogue` checks a schema-1 profile before exposing read-only nodes
 and choices. All profile/NPC/node/choice definition IDs are globally distinct
 within the profile. Branch references may share a terminal node. Every node must
-be reachable from the start, and cycles reject; this yields at most eight nodes
+be reachable from the start. Rejecting cycles allows at most 32 nodes
 on a path. Text limits count UTF-8 bytes without truncation, and parsing rejects
 unknown fields and duplicate object keys. Pure branch lookup accepts only a choice
 offered by the supplied current node; it changes no source content and grants no

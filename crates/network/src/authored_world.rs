@@ -13,12 +13,13 @@ use std::{path::Path, sync::Arc};
 use theia_core::coordinates::{ChunkId, GlobalPosition, LocalFrame};
 
 pub const ANCHOR_FILE: &str = "authored.world.json";
-/// Compact modular appearance settings and positions for an entire region.
+/// Compact appearance settings and positions for up to 640 contacts. A
+/// Sidekick look carries 27 part choices and 67 packed palette bytes.
 /// Schemas 1 and 2 retain their separate 4 KiB limit.
-pub const MAX_ANCHOR_BYTES: usize = 96 * 1024;
+pub const MAX_ANCHOR_BYTES: usize = 384 * 1024;
 /// Static world geometry, shared biome atlases and the regional instance
 /// table. Both the editor's final GLB assembly and the authority use this cap.
-pub const MAX_AUTHORED_GLB_BYTES: usize = 104 * 1024 * 1024;
+pub const MAX_AUTHORED_GLB_BYTES: usize = 176 * 1024 * 1024;
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Anchor {
@@ -642,11 +643,15 @@ mod tests {
         assert_eq!(store.spawn(0).unwrap(), spawn);
     }
     #[test]
-    fn regional_contact_anchor_supports_modular_residents_within_both_budgets() {
+    fn regional_contact_anchor_supports_sidekick_residents_within_both_budgets() {
+        use theia_core::appearance::{Appearance, sidekick};
         let (folder, mut anchor) = fixture();
         anchor.schema = 3;
         let settings = theia_core::npc::Settings {
-            appearance: Some(theia_core::npc::looks()[0].appearance),
+            appearance: Some(Appearance::from_sidekick(
+                sidekick::Look::new(1, true, [0; sidekick::SLOTS.len()], [(1, 4), (3, 7)]).unwrap(),
+            )),
+            stature: Some(theia_core::npc::Stature::Dwarven),
             assist: None,
         };
         anchor.contacts = (0..theia_core::dialogue::catalog::MAX_CONTACTS)

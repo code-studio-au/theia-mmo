@@ -219,7 +219,12 @@ pub(super) fn mesh(zone: &Zone, source: &Imported, id: ChunkId, h: &[f32], cells
         }
     }
     if source.style.is_some() {
-        terrain_material::coordinates(&mut mesh, [offset[0], offset[2]], offset[1]);
+        terrain_material::coordinates(
+            &mut mesh,
+            [offset[0], offset[2]],
+            offset[1],
+            terrain_material::continental(source.bounds),
+        );
     }
     mesh
 }
