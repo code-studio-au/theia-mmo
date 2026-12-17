@@ -51,6 +51,7 @@ class HumanAlphaLoreSourceTests(unittest.TestCase):
             SOURCE / "contacts.json",
             SOURCE.parent / "contacts.json",
             SOURCE.parent / "residents-waysides.json",
+            SOURCE.parent / "residents.json",
         ]
         for path in paths:
             with self.subTest(path=path.name):
