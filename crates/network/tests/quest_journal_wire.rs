@@ -177,8 +177,8 @@ fn maximum_history_roundtrips_persistent_snapshots_and_reliable_renet_event() {
     // Force the longest legal stable IDs and fill every objective slot.
     let mut quests = Vec::new();
     for q in 0..MAX_QUESTS {
-        let count =
-            MAX_TOTAL_OBJECTIVES / MAX_QUESTS + usize::from(q < MAX_TOTAL_OBJECTIVES % MAX_QUESTS);
+        // Distribute slots round-robin, including when the limits divide evenly.
+        let count = (q..MAX_TOTAL_OBJECTIVES).step_by(MAX_QUESTS).count();
         let objectives: Vec<_> = (0..count)
             .map(|o| {
                 json!({
