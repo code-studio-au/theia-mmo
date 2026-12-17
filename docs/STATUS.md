@@ -4,6 +4,19 @@ Dated implementation and verification evidence. Historical next steps and permis
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+17 December 2026 — P6-09 Linux launcher 0.1.22 archive installation
+
+The [launcher](operations/GAME_LAUNCHER.md) shows download, extraction and
+verification separately. An isolated GTK run with the packaged launcher on
+Linux X11 under Xvfb updated 0.1.0.16 to 0.1.0.17 using local copies of the
+two signed public archives. Time from the last transferred byte to Play was
+17.4 seconds for 42,781 files. The previous version remained available and
+rollback passed. This measures local installation with a simulated available
+realm. Network speed and authenticated gameplay are outside this measurement.
+The five installer, launcher, hosted delivery, Linux candidate and gateway
+suites passed 52 tests including cancellation, damaged staged content and
+failed disk synchronisation.
+
 17 December 2026 — P3-07, P5-23, P6-09 full realm release preparation
 
 The Linux 0.1.0.17 export has 42,781 files. Launcher 0.1.21 can verify the
@@ -20,6 +33,15 @@ three saved joins and appearances. The save checker loaded both inventories,
 both progression records and both journal heads with one active and one
 completed quest. The source database is retained for rollback. These checks
 exercise the server's save and movement code without a hosted player login.
+
+The first hosted join exposed legacy reward claims bound to an earlier
+world. The inventory owner rejected the incompatible records and the server
+restarted. A local PostgreSQL reproduction confirmed `WorldMismatch` on
+the nearby quest reward list. The authorised character reset cleared the
+active realm's gameplay state while preserving sign-in access. An isolated
+fresh character passed 15 movements and 30 nearby reward queries. Future
+save migration checks need to exercise reward listing for each character,
+including consumed character-wide claims, before reopening admission.
 
 17 December 2026 — P1-10, P3-07/11/12/13/15, P4-02, P5-08/09/17/19 Covenant R16
 

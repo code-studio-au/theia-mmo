@@ -8,6 +8,7 @@ import os
 import re
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from threading import Timer
 from time import sleep
@@ -19,7 +20,7 @@ from zlib import error as CompressionError
 
 from client_install import (
     CHUNK_BYTES, MAX_MANIFEST_BYTES, InstallError, active, copy_file, decode_json,
-    install_release, installed, regular, validate_metadata, version_key,
+    install_release, installed, regular, validate_metadata, verify, version_key,
 )
 
 # A separately deployed Pages project keeps packages live across website builds.
@@ -45,6 +46,7 @@ DELTA_MIN_BYTES = 256 * 1024
 DELTA_MAX_BYTES = 256 * 1024**2
 DELTA_LIMIT = 256
 ZSTD = Path('/usr/bin/zstd')
+SYNC = Path('/usr/bin/sync')
 ED25519_PUBLIC_DER_PREFIX = bytes.fromhex('302a300506032b6570032100')
 
 
@@ -116,21 +118,21 @@ def validate_bundles(data, manifest):
     return bundles
 
 
-def unpack_bundle(path, rows, destination, check_cancelled):
-    """Write only exact, signed file paths and validate bytes before activation."""
+def unpack_bundle(path, rows, destination, check_cancelled, file_done, *, batch_sync):
+    """Bound extraction to signed paths and sizes. Hash the resulting files in verify()."""
     try:
         with ZipFile(path) as archive:
             entries = archive.infolist()
             if len(entries) != len(rows) or {entry.filename for entry in entries} != rows.keys():
                 raise InstallError('Install bundle does not match its release file list')
             for entry in entries:
+                check_cancelled()
                 row = rows[entry.filename]
                 if (entry.file_size != row['bytes'] or entry.flag_bits & 1
                         or entry.compress_type not in (ZIP_DEFLATED, ZIP_STORED)):
                     raise InstallError('Invalid file in install bundle')
                 target = destination / row['path']
                 target.parent.mkdir(parents=True, exist_ok=True)
-                digest = hashlib.sha256()
                 size = 0
                 with archive.open(entry) as source, target.open('xb') as output:
                     while chunk := source.read(min(CHUNK_BYTES, row['bytes'] - size + 1)):
@@ -138,12 +140,13 @@ def unpack_bundle(path, rows, destination, check_cancelled):
                         if size > row['bytes']:
                             raise InstallError('Install bundle file exceeds its signed size')
                         output.write(chunk)
-                        digest.update(chunk)
                         check_cancelled()
-                    if (size, digest.hexdigest()) != (row['bytes'], row['sha256']):
+                    if size != row['bytes']:
                         raise InstallError('Install bundle file failed verification')
-                    output.flush()
-                    os.fsync(output.fileno())
+                    if not batch_sync:
+                        output.flush()
+                        os.fsync(output.fileno())
+                file_done()
     except (BadZipFile, CompressionError, EOFError, NotImplementedError) as error:
         raise InstallError('Could not read install bundle') from error
 
@@ -242,13 +245,14 @@ class HostedRelease:
                 missing.add(content_key(patches.get(row['path'], row)))
         return sum(size for _, size in missing)
 
-    def install(self, root, progress, cancelled, *, offered_version):
+    def install(self, root, progress, cancelled, *, offered_version, on_stage=None):
+        """Stage-aware callers get fresh counters per stage. Legacy progress remains transfer-only."""
         root = root.resolve()
         return install_release(root, self.manifest, self.total,
-                               lambda stage: self.populate(root, stage, progress, cancelled),
-                               progress, cancelled, offered_version=offered_version)
+                               lambda stage: self.populate(root, stage, progress, cancelled, on_stage),
+                               progress, cancelled, offered_version=offered_version, on_stage=on_stage)
 
-    def populate(self, root, stage, progress, cancelled):
+    def populate(self, root, stage, progress, cancelled, on_stage):
         cache = root / '.hosted-download'
         cache.mkdir(mode=0o700, exist_ok=True)
         if cache.is_symlink():
@@ -261,18 +265,17 @@ class HostedRelease:
                 entry.unlink()
 
         current = active(root)['current']
-        if self.github_bundles:
-            # Large releases have no individual Pages blobs. Fail closed and
-            # keep the last active version if either signed archive fails.
-            self.try_bundles(cache, stage, progress, cancelled)
-        elif current or not self.bundles or not self.try_bundles(cache, stage, progress, cancelled):
+        use_bundles = self.github_bundles or (not current and self.bundles)
+        if not use_bundles or not self.try_bundles(cache, stage, progress, cancelled, on_stage):
+            if on_stage:
+                on_stage('install')
             self.populate_files(root, current, cache, stage, progress, cancelled)
 
         # Only verified bytes reach this point. Activation remains under the installer lock.
         for entry in cache.iterdir():
             entry.unlink()
 
-    def try_bundles(self, cache, stage, progress, cancelled):
+    def try_bundles(self, cache, stage, progress, cancelled, on_stage):
         groups = bundle_groups(self.manifest)
         complete = 0
         total = self.download_size()
@@ -286,10 +289,21 @@ class HostedRelease:
             if progress:
                 progress(complete + count, total)
 
+        extracted = 0
+        count = len(self.manifest['files'])
+
+        def file_done():
+            nonlocal extracted
+            extracted += 1
+            if on_stage and progress:
+                progress(extracted, count)
+
         with tempfile.TemporaryDirectory(prefix='bundles-', dir=stage) as folder:
             payload = Path(folder) / 'payload'
             try:
-                for name, row in self.bundles.items():
+                if on_stage:
+                    on_stage('download')
+                for row in self.bundles.values():
                     archive = cache / row['sha256']
                     if self.github_bundles:
                         self.library.download(row, archive, advance, release=self.manifest['version'])
@@ -298,8 +312,26 @@ class HostedRelease:
                     if copy_file(archive, None, row['bytes'], lambda _: check_cancelled()) != (row['bytes'], row['sha256']):
                         archive.unlink()
                         raise InstallError('Install bundle failed verification')
-                    unpack_bundle(archive, groups[name], payload, check_cancelled)
                     complete += row['bytes']
+                check_cancelled()
+                if on_stage:
+                    on_stage('extract')
+                    if progress:
+                        progress(0, count)
+                batch_sync = sys.platform == 'linux' and SYNC.is_file()
+                for name, row in self.bundles.items():
+                    unpack_bundle(cache / row['sha256'], groups[name], payload, check_cancelled,
+                                  file_done, batch_sync=batch_sync)
+                check_cancelled()
+                if batch_sync:
+                    # Flush the installation filesystem once after closing every staged file.
+                    # A writeback error must stop activation, including on Pages installs.
+                    if subprocess.run([SYNC, '-f', payload], capture_output=True).returncode:
+                        raise OSError('Could not save the extracted game files')
+                if on_stage:
+                    on_stage('verify')
+                verify(Path(folder), self.manifest, self.total,
+                       progress=progress if on_stage else None, cancelled=cancelled)
             except DownloadInterrupted:
                 raise
             except InstallError:

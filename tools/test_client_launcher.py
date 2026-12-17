@@ -14,10 +14,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'apps/launcher'))
 from launcher_update import install_launcher_update, newest_launcher_release
 from news_feed import MAX_FEED_BYTES, NEWS_URL, NewsArticle, parse_news
 from state import DEFAULT_LOGIN_BIND, game_launch_args, login_address, login_ready, newest_release, read_settings
-from state import save_settings
+from state import install_progress, save_settings
 
 
 class ClientLauncher(unittest.TestCase):
+    def test_install_stages_keep_units_and_never_round_up_to_ready(self):
+        mib = 1024**2
+        title, fraction, percent, detail = install_progress('download', 81*mib, 100*mib, 2, 79*mib)
+        self.assertIn('Downloading', title)
+        self.assertEqual((fraction, percent), (.81, '81%'))
+        self.assertIn('1.0 MiB/s', detail)
+        self.assertIn('19s left', detail)
+        self.assertIn('Checking', install_progress('download', 1, 1, 2)[3])
+        title, _, percent, detail = install_progress('extract', 42780, 42781, 10)
+        self.assertIn('Extracting', title)
+        self.assertEqual((percent, detail), ('99%', '42,780 / 42,781 files'))
+        title, _, percent, detail = install_progress('verify', mib, 2*mib, 5)
+        self.assertIn('Verifying', title)
+        self.assertEqual((percent, detail), ('50%', '1.0 MiB / 2.0 MiB'))
+        for stage in ('download', 'extract', 'verify', 'install'):
+            self.assertEqual(install_progress(stage, 0, 0, 0)[2], '0%')
+            self.assertEqual(install_progress(stage, 1, 1, 1)[2], '')
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
