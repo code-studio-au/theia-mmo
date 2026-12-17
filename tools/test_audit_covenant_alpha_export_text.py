@@ -22,6 +22,28 @@ class GeneratedAlphaTextAuditTests(unittest.TestCase):
     def write(self, path, data):
         (self.root / path).write_text(json.dumps(data), encoding="utf-8")
 
+    def test_manifest_named_profiles(self):
+        self.write("gameplay.manifest.json", {
+            "schema": 1, "id": "test", "revision": 1,
+            "dialogue": "gameplay/npc-lines.json",
+            "quest": "gameplay/quest-lines.json"})
+        self.write("gameplay/npc-lines.json", {"line": "Welcome to Tidehold."})
+        self.write("gameplay/quest-lines.json", {"offer": "Meet the High Ruler."})
+        result = audit(self.root)
+        self.assertTrue(result["pass"])
+        self.assertTrue(any(f["path"] == "gameplay/npc-lines.json" for f in result["files"]))
+
+    def test_manifest_missing_quest_fails(self):
+        self.write("gameplay.manifest.json", {"dialogue": "gameplay/dialogue.json"})
+        with self.assertRaisesRegex(ValueError, "Missing generated gameplay exports"):
+            audit(self.root)
+
+    def test_manifest_path_traversal_rejected(self):
+        self.write("gameplay.manifest.json", {
+            "dialogue": "../secret.json", "quest": "gameplay/quest.json"})
+        with self.assertRaisesRegex(ValueError, "Unsafe gameplay profile path"):
+            audit(self.root)
+
     def test_clean_export_passes(self):
         result = audit(self.root)
         self.assertTrue(result["pass"])
