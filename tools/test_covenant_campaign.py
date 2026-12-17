@@ -59,6 +59,26 @@ class StageContracts(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inputs(root)
 
+
+    def test_four_homeland_finales_have_stable_distinct_runtime_ids(self):
+        """Guard the source finale mappings; this is not runtime race admission."""
+        import covenant_quests_dwarf as dwarf
+        import covenant_quests_aelari as aelari
+        import covenant_quests_korrath as korrath
+
+        expected = {
+            'dwarf': ('DW-M24', 'theia.quest.dwarven.launch.dw-m24'),
+            'aelari': ('AE1-18', 'theia.quest.aelari.launch.ae1-18'),
+            'korrath': ('K3-08', 'theia.quest.korrath.launch.k3-08'),
+        }
+        for pack in (dwarf, aelari, korrath):
+            mains = [ref for ref, _title, _level, mandatory, *_ in pack.QUESTS if mandatory]
+            finale_ref, finale_id = expected[pack.RACE]
+            self.assertEqual(mains[-1], finale_ref)
+            nation = 'dwarven' if pack.RACE == 'dwarf' else pack.RACE
+            self.assertEqual(f'theia.quest.{nation}.launch.{mains[-1].lower()}', finale_id)
+        self.assertEqual(len({value[1] for value in expected.values()}), 3)
+
     def test_all_authored_jobs_and_locations_have_one_assignment(self):
         sites = load(SOURCE/'locations.json').keys() | {'entry', 'sorn', 'quay'}
         found = set()
