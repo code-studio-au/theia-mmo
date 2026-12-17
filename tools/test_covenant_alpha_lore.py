@@ -30,6 +30,12 @@ def strings(value):
 
 
 class HumanAlphaLoreSourceTests(unittest.TestCase):
+    def test_guardrails_match_known_bad_text(self):
+        self.assertIsNotNone(SPOILERS.search("Nhal"))
+        self.assertIsNotNone(SPOILERS.search("Kel’vari"))
+        self.assertIsNotNone(COACH.search("coach service"))
+        self.assertIsNone(COACH.search("freight wagons and caravans"))
+
     def test_four_zone_source_inventory_and_no_early_revelations(self):
         all_ids = set()
         for zone, count in zip(ZONES, EXPECTED):
