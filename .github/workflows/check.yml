@@ -55,3 +55,5 @@ jobs:
       - run: python -m pip install -r tools/requirements-assets.txt
       - run: python -m unittest discover -s tools/asset_tests
       - run: python -m unittest discover -s tools -p test_align_glb.py
+      - name: Covenant Alpha lore source and export-auditor regression tests
+        run: python -m unittest tools.test_covenant_alpha_lore tools.test_audit_covenant_alpha_export_text
