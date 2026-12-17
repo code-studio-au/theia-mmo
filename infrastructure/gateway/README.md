@@ -124,6 +124,13 @@ heartbeat is at least 15 seconds old. An unchanged steady state takes roughly
 900 reads and 225 writes per running hour, excluding tester requests and retries.
 An observation older than 40 seconds cannot advertise readiness. The launcher
 polls only during Play and renews a reservation only until admission or exit.
+After five minutes of startup the gateway requires a fresh controller heartbeat
+to keep reporting that the game is loading. This gives the full Covenant realm
+up to twelve minutes from the start claim on Standard CPU credits. A missing
+heartbeat after the first five minutes, an explicit failure or exhaustion of
+the loading window reports an error. Launcher 0.1.21 allows thirteen minutes
+including a preceding shutdown and the final account readiness check.
+The idle shutdown threshold remains five minutes.
 The host does not poll while stopped.
 A wake request after a committed drain waits for the next EC2 boot.
 The host verifies the active game and join reservations before taking the

@@ -397,8 +397,38 @@ impl Runtime {
         }
     }
     pub fn patch(&self, p: GlobalPosition) -> Option<&Arc<Patch>> {
-        owner(p)
-            .and_then(|id| self.patches.get(&id))
-            .or_else(|| self.patches.values().find(|patch| patch.covers(p, None)))
+        let id = owner(p)?;
+        self.patches.get(&id).or_else(|| {
+            // A covering patch must include the centre chunk. Walk only possible
+            // owners in the same order as the map, even with thousands resident.
+            (id.x - PATCH_RADIUS..=id.x + PATCH_RADIUS)
+                .flat_map(|x| {
+                    (id.z - PATCH_RADIUS..=id.z + PATCH_RADIUS).map(move |z| ChunkId { x, z })
+                })
+                .filter_map(|candidate| self.patches.get(&candidate))
+                .find(|patch| patch.covers(p, None))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neighbour_fallback_preserves_owner_priority_and_footprint_checks() {
+        let mut runtime = Runtime::new([8000., 8000.], 1.).unwrap();
+        let origin = ChunkId { x: 62, z: 62 };
+        let east = ChunkId { x: 63, z: 62 };
+        let farther = ChunkId { x: 64, z: 62 };
+        runtime
+            .patches
+            .insert(farther, Arc::new(Patch::build(farther)));
+        let point = |x| GlobalPosition::new([x, 0., 8000.]).unwrap();
+        assert_eq!(runtime.patch(point(8110.)).unwrap().owner, origin);
+        assert_eq!(runtime.patch(point(8191.99)).unwrap().owner, farther);
+        assert!(runtime.patch(point(5000.)).is_none());
+        runtime.patches.insert(east, Arc::new(Patch::build(east)));
+        assert_eq!(runtime.patch(point(8110.)).unwrap().owner, east);
     }
 }

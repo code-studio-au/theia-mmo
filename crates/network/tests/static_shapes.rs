@@ -165,7 +165,7 @@ fn pooled_geometry_cannot_bypass_instantiated_work_or_sample_budgets() {
     );
     value["static_shapes"]["heightfields"] = json!([]);
     let object = json!({"kind":"box","center":[0,1,0],"size":[1,2,1],"rotation":[0,0,0,1]});
-    value["static_shapes"]["objects"] = json!(vec![object; 4097]);
+    value["static_shapes"]["objects"] = json!(vec![object; 8193]);
     assert!(
         decode(&value)
             .err()

@@ -227,6 +227,9 @@ impl Store {
         if result.imported.is_some() {
             // Check real combined support, never trust the admission snapshot
             // alone and never perform these loads in the fixed simulation step.
+            // Residents often share a street. Build its collision patch once,
+            // validate every footprint, then release it before the next chunk.
+            let mut checks = std::collections::BTreeMap::<_, Vec<_>>::new();
             for feet in result
                 .contact
                 .iter()
@@ -237,11 +240,18 @@ impl Store {
                 ))
             {
                 let p = GlobalPosition::new(feet).ok_or("Invalid imported feet")?;
-                let patch =
-                    result.patch(procedural::owner(p).ok_or("Imported feet outside domain")?)?;
-                patch
-                    .try_spawn_near(p)
-                    .ok_or("Imported feet have no combined terrain/object support")?;
+                checks
+                    .entry(procedural::owner(p).ok_or("Imported feet outside domain")?)
+                    .or_default()
+                    .push(p);
+            }
+            for (id, positions) in checks {
+                let patch = result.patch(id)?;
+                for position in positions {
+                    patch
+                        .try_spawn_near(position)
+                        .ok_or("Imported feet have no combined terrain/object support")?;
+                }
             }
         }
         Ok(result)

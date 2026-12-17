@@ -56,18 +56,19 @@ fn sparse_query_samples_high_and_low_terrain_across_both_sides_of_the_frame() {
     let mut low = tile();
     low.id = [0, 0];
     let mut high = tile();
-    high.id = [56, 63];
+    high.id = [56, 124];
     for vertex in high.vertices.iter_mut().chain(&mut high.detail.vertices) {
         vertex[1] = 240.;
     }
     let query = nav::query::Query::new(&[low.clone(), high.clone()]).unwrap();
     let start = GlobalPosition::new([12., 0., 10.]).unwrap();
-    let end = GlobalPosition::new([7280., 240., 8170.]).unwrap();
+    let end = GlobalPosition::new([7280., 240., 15978.]).unwrap();
     assert_eq!(query.sample(start).unwrap(), start);
     assert_eq!(query.sample(end).unwrap(), end);
     assert!(query.route(start, end).is_err());
-    high.id = [56, 64];
+    high.id = [56, 125];
     assert!(nav::query::Query::new(&[low, high.clone()]).is_err());
+    high.id = [56, 124];
     high.vertices[0][1] = nav::MAX_ELEVATION + 2.;
     assert!(high.encode().is_err());
 }

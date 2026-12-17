@@ -4,6 +4,23 @@ Dated implementation and verification evidence. Historical next steps and permis
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+17 December 2026 — P3-07, P5-23, P6-09 full realm release preparation
+
+The Linux 0.1.0.17 export has 42,781 files. Launcher 0.1.21 can verify the
+larger signed manifest and checks for its own update before offering the
+game. The server package includes a separately pinned cache for all 66,726
+field homes. Local server startup with this cache peaked at 4,223,408 KiB
+before account admission. The Sydney rehearsal uses compressed paging with
+4 GiB of backing on the existing encrypted volume and Standard CPU credits.
+The [gateway](../infrastructure/gateway/README.md) allows extra loading time
+while the host continues reporting. Readiness still requires the game.
+
+On an isolated database copy, translated Millhaven coordinates preserved
+three saved joins and appearances. The save checker loaded both inventories,
+both progression records and both journal heads with one active and one
+completed quest. The source database is retained for rollback. These checks
+exercise the server's save and movement code without a hosted player login.
+
 17 December 2026 — P1-10, P3-07/11/12/13/15, P4-02, P5-08/09/17/19 Covenant R16
 
 The [local full realm](../content/zones/covenant/CONTINENT.md) now uses
