@@ -29,3 +29,13 @@ Decision: dodge is no longer an intended gameplay mechanic. Remove its runtime f
 Run 50165780063: Linux Rust, Linux asset/lore, Windows asset/lore passed. Windows Rust failed in `crates/network/tests/dodge_renet.rs`, test `encrypted_impaired_dodge_commands_and_corrections_preserve_distance_nonce_and_cooldown_at_all_rates`, with `Dodge did not complete` at 60 Hz.
 
 Do not disable unrelated tests or mark CI green before a fresh verified run.
+
+## Verified shared-interface coupling (18 December 2026)
+- `crates/network/src/wire.rs:29-35`: `Intent.dodge` is part of the shared input representation and validation. Do not remove without updating every constructor, encoder and test fixture.
+- `crates/network/src/simulation.rs:71,87,168,211,560-582`: both `World` and actor state carry dodge state; command admission and correction snapshots depend on it.
+- `crates/network/src/renet_runtime.rs:1376,1671`: server chooses dodge-specific correction and command codecs when the profile is active; removal must retain Classic and standard codecs.
+- `crates/network/src/renet_runtime.rs:2027-2106`: client mode carries `DodgeClient` and transport admission; remove its fields and branches with call sites.
+- `crates/network/src/commands.rs`: no direct dodge references in current branch; avoid unnecessary edits.
+- Do not delete `development-dodge.json` yet: surviving runtime and test sources still load it. Delete after all consumers are removed.
+
+Cleanup branch has removed six dedicated dodge tests and the obsolete dodge gameplay manifest; these changes do not constitute a successful build or complete runtime removal.
