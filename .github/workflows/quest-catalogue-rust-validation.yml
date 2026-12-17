@@ -1,0 +1,27 @@
+name: Quest catalogue Rust validation
+on:
+  push:
+    paths:
+      - '.github/workflows/quest-catalogue-rust-validation.yml'
+      - 'content/quests/**'
+      - 'crates/core/src/quests/**'
+      - 'crates/network/examples/validate_quest_packs.rs'
+  pull_request:
+    paths:
+      - '.github/workflows/quest-catalogue-rust-validation.yml'
+      - 'content/quests/**'
+      - 'crates/core/src/quests/**'
+      - 'crates/network/examples/validate_quest_packs.rs'
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Validate quest catalogue parsing and tests
+        run: cargo test -p theia-core quests --lib
+      - name: Build offline quest pack validator
+        run: cargo build -p theia-network --example validate_quest_packs
+      - name: Run MMO-native quest catalogue unit tests
+        run: cargo test -p theia-core --lib quests::catalog
