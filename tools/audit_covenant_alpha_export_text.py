@@ -2,8 +2,8 @@
 """Audit actual exported Covenant Alpha text, without launching a client.
 
 Usage: python3 tools/audit_covenant_alpha_export_text.py BUILD_DIR
-Expects BUILD_DIR/gameplay/dialogue.json and quest.json, and scans other
-JSON under gameplay/ and map/. Does not inspect images, binary assets, or
+Reads gameplay.manifest.json when present; otherwise expects
+BUILD_DIR/gameplay/dialogue.json and quest.json. Scans JSON under gameplay/ and map/. Does not inspect images, binary assets, or
 external runtime strings. Exit nonzero for missing required exports or hits.
 """
 import argparse
@@ -27,9 +27,46 @@ def walk(obj, location="$"):
             yield from walk(child, f"{location}.{key}")
 
 
+def manifest_profiles(root):
+    candidates = [root / "gameplay.manifest.json",
+                  root / "gameplay" / "gameplay.manifest.json"]
+    manifests = [p for p in candidates if p.is_file()]
+    if len(manifests) > 1:
+        raise ValueError("Ambiguous gameplay manifests")
+    if not manifests:
+        return None
+    manifest = manifests[0]
+    doc = json.loads(manifest.read_text(encoding="utf-8"))
+    if not isinstance(doc, dict):
+        raise ValueError("Invalid gameplay manifest")
+    paths = []
+    for role in ("dialogue", "quest"):
+        name = doc.get(role)
+        if not isinstance(name, str) or not name:
+            raise ValueError("Missing generated gameplay exports: " + role)
+        paths.append(resolve_profile(manifest.parent, name))
+    for role, name in doc.items():
+        if role in ("schema", "id", "revision") or not isinstance(name, str):
+            continue
+        paths.append(resolve_profile(manifest.parent, name))
+    return paths
+
+
+def resolve_profile(base, name):
+    path = Path(name)
+    if path.is_absolute() or not path.parts or any(p in ("..", ".") for p in path.parts):
+        raise ValueError("Unsafe gameplay profile path: " + name)
+    resolved = (base / path).resolve()
+    if not resolved.is_relative_to(base.resolve()):
+        raise ValueError("Gameplay profile escapes export root")
+    return resolved
+
+
 def audit(root):
     gameplay = root / "gameplay"
-    required = [gameplay / "dialogue.json", gameplay / "quest.json"]
+    required = manifest_profiles(root)
+    if required is None:
+        required = [gameplay / "dialogue.json", gameplay / "quest.json"]
     missing = [str(p) for p in required if not p.is_file()]
     if missing:
         raise ValueError("Missing generated gameplay exports: " + ", ".join(missing))
