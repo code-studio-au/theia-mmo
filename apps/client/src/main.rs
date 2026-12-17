@@ -78,6 +78,11 @@ const PUBLIC_ENTRY_ERROR: &str = "Start Theia Online from the launcher to sign i
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
+    // Dodge was retired from gameplay; reject the legacy startup interface.
+    // The remaining internal wiring is removed in the coordinated runtime pass.
+    if args.iter().any(|arg| arg == "--dodge-profile") {
+        return Err("The --dodge-profile option is retired and unsupported".into());
+    }
     if cfg!(feature = "public-client")
         && !args
             .iter()
