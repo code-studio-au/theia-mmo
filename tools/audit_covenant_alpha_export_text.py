@@ -84,10 +84,10 @@ def audit(root):
             for name, pattern in (("premature_revelation", SPOILERS),
                                   ("superseded_coach_service", COACH)):
                 if pattern.search(line):
-                    result["hits"].append({"file": str(path.relative_to(root)),
+                    result["hits"].append({"file": path.relative_to(root).as_posix(),
                                            "pointer": pointer, "rule": name,
                                            "excerpt": line[:200]})
-        result["files"].append({"path": str(path.relative_to(root)),
+        result["files"].append({"path": path.relative_to(root).as_posix(),
                                 "sha256": hashlib.sha256(data).hexdigest(),
                                 "string_values": count})
     result["string_values"] = sum(f["string_values"] for f in result["files"])
