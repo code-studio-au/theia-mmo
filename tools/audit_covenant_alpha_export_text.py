@@ -63,6 +63,8 @@ def resolve_profile(base, name):
 
 
 def audit(root):
+    # Canonicalize Windows short/long temp paths before computing relative names.
+    root = root.resolve()
     gameplay = root / "gameplay"
     required = manifest_profiles(root)
     if required is None:
