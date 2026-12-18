@@ -165,14 +165,23 @@ def press_widget(desktop, state, point, button=1, pressed=None):
         desktop.button(button, False)
 
 
-def walk_to_opening_contact(desktop, state, npc, axes):
+def walk_to_opening_contact(desktop, state, npc):
     """Follow the open market lanes using the initial north-facing camera."""
     goal = next(c['global'] for c in state()['contacts'] if c['npc'] == npc)
-    for axis in axes:
+    x, _, z = goal
+    waypoints = {
+        'theia.people.darian': [(0, x)],
+        'theia.people.anwen': [(0, x), (2, z)],
+        # The direct eastward line can clip the prop and tree six metres
+        # west of Brenna. Cross the open lane to her south before turning in.
+        'theia.covenant.brenna': [(2, z + 5), (0, x), (2, z)],
+        'theia.people.elara': [(2, z), (0, x)],
+    }[npc]
+    for axis, target in waypoints:
         # Software rendering can deliver a few extra steps after key-up.
         # Re-read the rendered position before making small corrections.
         for _ in range(4):
-            delta = goal[axis] - state()['rendered_body'][axis]
+            delta = target - state()['rendered_body'][axis]
             if abs(delta) <= 1.8:
                 break
             sign = 1 if delta > 0 else -1
@@ -180,8 +189,11 @@ def walk_to_opening_contact(desktop, state, npc, axes):
             key = positive if delta > 0 else negative
             desktop.key_state(key, True)
             try:
-                wait(lambda: sign * (goal[axis] - state()['rendered_body'][axis])
+                wait(lambda: sign * (target - state()['rendered_body'][axis])
                      <= min(1.9, abs(delta) / 2), 90)
+            except TimeoutError as exc:
+                raise RuntimeError(f'Walk to {npc} stalled at {state()["rendered_body"]} '
+                                   f'while holding {key} towards {target}') from exc
             finally:
                 desktop.key_state(key, False)
             time.sleep(1.5)
@@ -236,15 +248,15 @@ def accept_quest(desktop, state, args, capture):
     capture('quest')
     if args.opening:
         approaches = []
-        stops = [('patrol', (0,))]
+        stops = ['patrol']
         if args.opening_handoff:
             second = next(row for row in rows if row['id'] == 'theia.quest.human.launch.0002')
-            stops.extend([('anwen', (0, 2)), ('brenna', (2, 0)), ('elara', (2, 0))])
+            stops.extend(['anwen', 'brenna', 'elara'])
         stages = quest['stages'] if args.opening_handoff else quest['stages'][:1]
-        for (name, axes), stage in zip(stops, stages, strict=True):
+        for name, stage in zip(stops, stages, strict=True):
             close_dialogue()
             objective, = stage['objectives']
-            approaches.append(walk_to_opening_contact(desktop, state, objective['npc'], axes))
+            approaches.append(walk_to_opening_contact(desktop, state, objective['npc']))
             desktop.hold_key('f', .35)
             choice = wait(lambda: widget('choices', 'choice', objective['interaction']), 35)
             capture(name)
@@ -261,7 +273,7 @@ def accept_quest(desktop, state, args, capture):
         wait(lambda: progress()['status'] == 'Completed' and journal()['xp'] == quest['experience'], 35)
         capture('returned')
         close_dialogue()
-        approaches.append(walk_to_opening_contact(desktop, state, second['giver'], (0,)))
+        approaches.append(walk_to_opening_contact(desktop, state, second['giver']))
         desktop.hold_key('f', .35)
         quest_button(second['id'], 'second-offer')
         wait(lambda: any(q['id'] == second['id'] and q['status'] == 'Active'

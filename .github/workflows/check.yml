@@ -57,3 +57,6 @@ jobs:
       - run: python -m unittest discover -s tools -p test_align_glb.py
       - name: Covenant Alpha lore source and export-auditor regression tests
         run: python -m unittest tools.test_covenant_alpha_lore tools.test_audit_covenant_alpha_export_text
+      - name: Covenant opening walk driver tests (offline)
+        if: runner.os == 'Linux'
+        run: python -m unittest discover -s tools -p test_covenant_client_walk.py

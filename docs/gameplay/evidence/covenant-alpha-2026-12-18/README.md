@@ -156,12 +156,27 @@ back to Darian after turn-in. It requires saved objective counts in the
 client journal, the XP grant and an active Q002. Screen coordinates alone
 cannot prove visibility. Interrupted sessions do not count as a pass.
 
+One revision 8 run completed Q001 and recorded 100 XP before interruption.
+A separate replay stalled at (5751.33, 8510.93) just west of the prop
+centred at (5753, 8511). The straight approach depended on where the
+previous key release landed. The driver now crosses the clear lane five
+metres south of Brenna and walks back north. The client still uses normal
+movement and collision. A timeout reports the position and held key.
+See the PR for the result of the final repeat.
+
 **Visibility issue on revision 8.** At approximately (5739.69, 8491.60)
 facing north with a 12° camera pitch and 13.89 m distance, foreground
 scenery obscured Anwen's model. The nameplate, greeting and interaction
 still worked. A fresh approach from (5736, 8492) showed her model and
 greeting, offered optional Q008 and withheld gated Q003. Inspect both
-angles when adjusting placement or camera occlusion. Keep NPC interaction
+angles when adjusting placement or camera occlusion.
+
+The nearby tavern (scenery 80044, centred at X 5743.44, Z 8508.64)
+is marked decorative. The exported mesh intersects the projected lines
+from the nominal eye to the player and to Anwen at feet, torso and head
+height. From the western checkpoint those lines clear the tavern. This
+identifies a likely source of the obstruction. Test camera clearance there
+without changing the approved speaker position. Keep NPC interaction
 acceptance open until all campaign contacts have been reviewed in play.
 
 ```bash
