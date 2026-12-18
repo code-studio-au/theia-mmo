@@ -1,0 +1,153 @@
+{
+  "root": "build/covenant-realm/covenant-crowns/alpha_20261218",
+  "files": [
+    {
+      "path": "map/overview.json",
+      "sha256": "784616cf9f575a936da07fc3af624c4cb8cb90d495370dbc7c25ae35832edace",
+      "string_values": 405
+    },
+    {
+      "path": "playtest/world/gameplay/abilities.json",
+      "sha256": "b8fb220ff88c9ad12acd231ab3b48da04c5675b9aebf9cb0944de39b2de64903",
+      "string_values": 13
+    },
+    {
+      "path": "playtest/world/gameplay/ability_damage.json",
+      "sha256": "885e111a0db425ab81e37a38fb5ccbe3c6417aaa2b180ac40d4314f9fe697d54",
+      "string_values": 8
+    },
+    {
+      "path": "playtest/world/gameplay/ability_starting.json",
+      "sha256": "cdfc2dd230ab5af310291b63a62b56a1a51d5e4dae54ac31ebfac533da726692",
+      "string_values": 9
+    },
+    {
+      "path": "playtest/world/gameplay/combat_membership.json",
+      "sha256": "fdad103e9cc8aafd65457454620b08abb1ef9aa414ba42b9c67ec99a52072611",
+      "string_values": 2
+    },
+    {
+      "path": "playtest/world/gameplay/creature.json",
+      "sha256": "1e4e84eec8ff90891d7b09b0ff75fafa72a8875ab1c2faa1eda24cc3d317cd82",
+      "string_values": 2
+    },
+    {
+      "path": "playtest/world/gameplay/creature_credit.json",
+      "sha256": "faab70c6aae8b6feca149547c86a44e142ef62dd4400fa70c5200f09276194a5",
+      "string_values": 3
+    },
+    {
+      "path": "playtest/world/gameplay/creature_reset.json",
+      "sha256": "1aa13a531c2c6d4a7b592b21c415617bbef4494a3ebde9da8ef32cc516272892",
+      "string_values": 3
+    },
+    {
+      "path": "playtest/world/gameplay/creature_retaliation.json",
+      "sha256": "6c8f33d9fd5a1b14ea1c92bc7ef513729d358e3ef85fb43d69b4431949d4871b",
+      "string_values": 2
+    },
+    {
+      "path": "playtest/world/gameplay/creature_threat.json",
+      "sha256": "2eea81ae8e75d792e54657b83a4623c2a02800d780beb282248e0140410cb78b",
+      "string_values": 2
+    },
+    {
+      "path": "playtest/world/gameplay/dialogue.json",
+      "sha256": "9df528e69b6f9655c7f81304f33f9c665946f7708baab3f4fab6f1645c4be8b7",
+      "string_values": 8268
+    },
+    {
+      "path": "playtest/world/gameplay/documents.json",
+      "sha256": "f14ed3ef1522731ace13158da2b997ad69517b4a1a19c6f713e309eb54ba58ce",
+      "string_values": 7
+    },
+    {
+      "path": "playtest/world/gameplay/gameplay.manifest.json",
+      "sha256": "567d08d52c83eac3c0e3b63f54ac45a07dadf18aa029f811179aaa9fb1001f01",
+      "string_values": 26
+    },
+    {
+      "path": "playtest/world/gameplay/items.json",
+      "sha256": "384e98982cc20fa7031f0b8fa3b09b848eb4cceaaac72455f27158181a69ee29",
+      "string_values": 67
+    },
+    {
+      "path": "playtest/world/gameplay/melee_weapons.json",
+      "sha256": "721e4bc22751f93f6fee2570b0c123e7da902f331430db87de12fd2bc8f3ee3c",
+      "string_values": 2
+    },
+    {
+      "path": "playtest/world/gameplay/physical_definitions.json",
+      "sha256": "9d9acd299c95bc0ba82cd41323eb40200fca8eb9e92091e1382acac4dbe6b1eb",
+      "string_values": 7
+    },
+    {
+      "path": "playtest/world/gameplay/physical_stats.json",
+      "sha256": "f469725293a3718c61df1afc5126d68e2f7437a9d674c616e72dfeca8a70c1ca",
+      "string_values": 3
+    },
+    {
+      "path": "playtest/world/gameplay/player_respawn.json",
+      "sha256": "1b8d48441d05172a8d266d9a8a1917cd1abc91f97ea4e8b3ccb79cae20946984",
+      "string_values": 2
+    },
+    {
+      "path": "playtest/world/gameplay/progression.json",
+      "sha256": "61dcf95ba31e4e7a0bfa277381605639344b5dca10f5e53d2ba98bd820377703",
+      "string_values": 4
+    },
+    {
+      "path": "playtest/world/gameplay/quest.json",
+      "sha256": "0bf168add40538b83b7d36f60706641f3f76714fb1766f97ae69fd5254ad7784",
+      "string_values": 6717
+    },
+    {
+      "path": "playtest/world/gameplay/quest_areas.json",
+      "sha256": "72c14d2453eb707b5d0d9eeae9e5a294433ff4e2bf344487c3ab7c3dcaa4eb36",
+      "string_values": 1036
+    },
+    {
+      "path": "playtest/world/gameplay/quest_item_rewards.json",
+      "sha256": "15d3f5b363161745aec1f63a7d2fcf9b8b99d2236e21659700d217397faae3a5",
+      "string_values": 19
+    },
+    {
+      "path": "playtest/world/gameplay/rewards.json",
+      "sha256": "cafeeebd680b477d4cb05088980df195022eb972f74bdbb808f630fe7008be52",
+      "string_values": 188
+    },
+    {
+      "path": "playtest/world/gameplay/stats.json",
+      "sha256": "e667ba54cb182728b7c5354f9685a4f9cb9967e877e597c2c89a3ad36bef3474",
+      "string_values": 1
+    },
+    {
+      "path": "playtest/world/gameplay/statuses.json",
+      "sha256": "f14daf9f7d11a6a186482514549110b7da4883c2a20814b1c63949750930d13f",
+      "string_values": 4
+    },
+    {
+      "path": "playtest/world/gameplay/vendor.json",
+      "sha256": "cbc2a4d672ffea7304a585bc9c9628f3c035cd8040f2363cf9d2d15823e4e1dc",
+      "string_values": 27
+    },
+    {
+      "path": "playtest/world/gameplay/white_melee.json",
+      "sha256": "9bdd356cd93555c7298349ced51d881bc1ee95957da06e19c45740d7abeea683",
+      "string_values": 7
+    },
+    {
+      "path": "playtest/zone.json",
+      "sha256": "58088cb367f799b1430a4344bb431b6176968e5593e3a6a3100893473d0fa076",
+      "string_values": 96464
+    }
+  ],
+  "hits": [],
+  "limitations": [
+    "No binary or image text",
+    "No runtime-only UI strings",
+    "No proof of in-game dialogue timing or branch execution"
+  ],
+  "string_values": 113298,
+  "pass": true
+}

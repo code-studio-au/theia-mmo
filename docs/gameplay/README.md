@@ -11,6 +11,7 @@ Server-owned gameplay contracts, authored content and playable development slice
 - [Movement Camera Target](MOVEMENT_CAMERA_TARGET.md)
 - [Quest Engine](QUEST_ENGINE.md)
 - [Covenant shared summons admission](COVENANT_SHARED_SUMMONS_ADMISSION.md)
+- [Covenant Alpha export and playthroughs](evidence/covenant-alpha-2026-12-18/README.md)
 - [Quest Pack Authoring](QUEST_PACK_AUTHORING.md)
 - [Parties](PARTIES.md)
 - [Local Chat](LOCAL_CHAT.md)

@@ -352,6 +352,10 @@ def install(folder,zone,ground,layer):
             if mandatory:
                 main.append(qid)
     assert len(journal)==len({q['id'] for q in journal})==182
+    # This pass supersedes the first schema-6 draft. The witness handoff,
+    # contact dialogue and recovery wagon also change the area text.
+    for profile in ('quest', 'dialogue', 'quest_areas'):
+        data[profile]['revision'] += 1
     shared.install(journal,contacts,plan,goals)
     guides.install(zone,ground,journal,plan,marks,speakers)
     covenant_waystations.install(zone,ground,marks,speakers)

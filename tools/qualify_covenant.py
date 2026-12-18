@@ -221,6 +221,28 @@ def accept_quest(desktop, state, args, capture):
     return progress()
 
 
+def inspect_contact(desktop, state, args, capture):
+    """Check a fresh character can greet this actor without bypassing quest gates."""
+    root = args.package / 'world/gameplay'
+    profiles = json.loads((root / 'dialogue.json').read_bytes())['contacts']
+    profile, = [c for c in profiles if c['npc'] == args.contact]
+    sample = state()
+    actor, = [c for c in sample['contacts'] if c['npc'] == args.contact]
+    if (not actor['rendered_global'] or math.dist(actor['global'], actor['rendered_global']) > .1
+            or math.dist(actor['global'], sample['rendered_body']) > 3 or not actor['screen']
+            or not all(0 <= v < size for v, size in zip(actor['screen'], sample['window']))):
+        raise RuntimeError(f'{args.contact} missing from view or outside interaction range')
+    desktop.hold_key('f', .35)
+    wait(lambda: state()['dialogue_ui']['node'] == profile['start'] and state()['dialogue_open'], 35)
+    capture('greeting')
+    offers = [w['quest'] for w in state()['quest_journal']['buttons']]
+    quests = json.loads((root / 'quest.json').read_bytes())['quests']
+    locked = {q['id'] for q in quests if q['prerequisites'] or q.get('race_finales')}
+    if locked.intersection(offers):
+        raise RuntimeError(f'Premature offers at {args.contact}')
+    return dict(npc=args.contact, screen=actor['screen'], node=profile['start'], offers=offers)
+
+
 def inspect_camp(desktop, state, capture):
     """Enter from the south, observe the pickets and select an actual enemy."""
     def members():
@@ -288,6 +310,8 @@ def qualify(args):
                    VK_DRIVER_FILES=str(args.vulkan_icd.resolve()), BROWSER='/bin/false',
                    THEIA_WORLD_INPUT_OS_QUALIFY=str(out), THEIA_ZONE_MAP_DIRECTORY=str(args.map))
         env.pop('WAYLAND_DISPLAY', None)
+        if args.routes_sha256:
+            env['THEIA_FIELD_ROUTES_SHA256'] = args.routes_sha256
         command = [sys.executable, 'tools/account_population_playtest.py',
                    '--package', str(args.package), '--players', str(BUILD / 'modular-hero-v2/art'),
                    '--binaries', str(args.binaries.resolve()), '--output', str(out / 'owned'),
@@ -336,6 +360,9 @@ def qualify(args):
         if args.accept:
             time.sleep(1)
             result['quest'] = accept_quest(desktop, state, args, capture)
+        if args.contact:
+            time.sleep(1)
+            result['greeting'] = inspect_contact(desktop, state, args, capture)
         if not state()['connected']:
             raise RuntimeError('Client disconnected during qualification')
     (out / 'qualification.json').write_text(json.dumps(result, indent=2) + '\n')
@@ -351,11 +378,15 @@ def main():
     parser.add_argument('--opening', action='store_true', help='Accept Q001 and walk to Darian for the first objective')
     parser.add_argument('--accept', help='Quest ID offered by a visible giver within 3 m')
     parser.add_argument('--ask', help='First-stage interaction ID on the same contact')
+    parser.add_argument('--contact', help='Check one nearby NPC, greeting and locked quest offers')
+    parser.add_argument('--routes-sha256', help='Pin the server patrol cache for this exact package')
     parser.add_argument('--binaries', type=Path, default=ROOT / 'target/release')
     parser.add_argument('--xvfb', type=Path, default=shutil.which('Xvfb') or
                         BUILD / 'sprinkles-review/xvfb-root/usr/bin/Xvfb')
     parser.add_argument('--vulkan-icd', type=Path, default=Path('/usr/share/vulkan/icd.d/lvp_icd.json'))
     args = parser.parse_args()
+    if args.contact and (args.opening or args.camp or args.accept):
+        parser.error('--contact is a separate greeting check')
     if args.opening:
         if args.checkpoint or args.accept or args.ask or args.camp:
             parser.error('--opening supplies the checkpoint and quest')

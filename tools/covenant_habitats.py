@@ -321,7 +321,7 @@ def relocate_roamers(zone, ground, rows, avoid):
     return [row for index,row in enumerate(rows) if index not in removed], moved
 
 
-def field(zone, ground, layer, excluded=()):
+def field(zone, ground, layer, excluded=(), campaign=CAMPAIGN):
     """Retain the approved field mix in the old provinces and extend it across the new land."""
     roll = Random(72143)
     rng = np.random.default_rng(178392)
@@ -355,7 +355,7 @@ def field(zone, ground, layer, excluded=()):
         u,v = round((x+x0)/2),round((z+z0)/2)
         blocked[v-r:v+r+1,u-r:u+r+1] = True
     rows = []
-    for key,x,y,z in read(CAMPAIGN/'scenery/field-enemies.json'):
+    for key,x,y,z in read(campaign/'scenery/field-enemies.json'):
         x,z = translated((x,z))
         if not unavailable[int(z/4),int(x/4)] and abs(ground(x,z)-y)<.6:
             rows.append([key,round(x,2),round(ground(x,z),4),round(z,2)])

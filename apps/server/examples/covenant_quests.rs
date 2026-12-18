@@ -196,18 +196,33 @@ async fn run() -> Result<()> {
     let mut zone: V = serde_json::from_slice(&std::fs::read(package.join("zone.json"))?)?;
     data["groups"] = zone["spawn_groups"].take();
     let homeland = std::env::args().find_map(|a| a.strip_prefix("--homeland=").map(String::from));
+    let mandatory = std::env::args().any(|a| a == "--mandatory-only");
+    if mandatory && homeland.is_none() {
+        return Err("--mandatory-only requires --homeland".into());
+    }
     let mut appearance = theia_core::appearance::Appearance::default();
-    if let Some(race) = &homeland {
-        let plan: V = serde_json::from_slice(&std::fs::read(
+    let bindings = || -> Result<V> {
+        Ok(serde_json::from_slice(&std::fs::read(
             package.parent().unwrap().join("campaign-bindings.json"),
-        )?)?;
+        )?)?)
+    };
+    if let Some(race) = &homeland {
+        let plan = bindings()?;
         let route = &plan["homelands"][race];
-        let ordered = route["order"].as_array().ok_or("Unknown homeland")?;
-        let expected = match race.as_str() {
-            "human" | "aelari" => 34,
-            "dwarf" | "korrath" => 40,
+        let (total, required) = match race.as_str() {
+            "human" => (34, 19),
+            "dwarf" | "korrath" => (40, 24),
+            "aelari" => (34, 18),
             _ => return Err("Unknown player race".into()),
         };
+        let (field, expected) = if mandatory {
+            ("main", required)
+        } else {
+            ("order", total)
+        };
+        let ordered = route[field]
+            .as_array()
+            .ok_or("Missing homeland itinerary")?;
         assert_eq!(ordered.len(), expected);
         appearance = serde_json::from_value(route["appearance"].clone())?;
         let preset = appearance.sidekick().ok_or("Missing Sidekick appearance")?;
@@ -245,26 +260,33 @@ async fn run() -> Result<()> {
             expected
         );
         data["quests"] = V::Array(jobs);
-        println!("Homeland {race} with {expected} mandatory and optional quests");
-    } else if std::env::args().any(|a| a == "--main") {
-        let plan: V = serde_json::from_slice(&std::fs::read(
-            package.parent().unwrap().join("campaign-bindings.json"),
-        )?)?;
+        println!("Homeland {race} with {expected} quests (mandatory only: {mandatory})");
+    } else {
+        let main = std::env::args().any(|a| a == "--main");
+        // The two complete-catalogue runs also pass through Q035. Use an
+        // actual saved race for these characters, just like the Human main run.
+        let plan = if main || journal.catalog().schema() >= 6 {
+            bindings()?
+        } else {
+            V::Null
+        };
         if journal.catalog().schema() >= 6 {
             appearance = serde_json::from_value(plan["homelands"]["human"]["appearance"].clone())?;
         }
-        data["quests"] = V::Array(
-            arr(&plan["main"])
-                .iter()
-                .map(|r| {
-                    arr(&data["quests"])
-                        .iter()
-                        .find(|q| q["id"] == plan["campaign"][s(r)]["id"])
-                        .unwrap()
-                        .clone()
-                })
-                .collect(),
-        );
+        if main {
+            data["quests"] = V::Array(
+                arr(&plan["main"])
+                    .iter()
+                    .map(|r| {
+                        arr(&data["quests"])
+                            .iter()
+                            .find(|q| q["id"] == plan["campaign"][s(r)]["id"])
+                            .unwrap()
+                            .clone()
+                    })
+                    .collect(),
+            );
+        }
     }
     let reload = match std::env::args().nth(1).as_deref() {
         Some("play") => false,
@@ -274,9 +296,7 @@ async fn run() -> Result<()> {
     if reload {
         let characters = db.list_characters(owner, w).await?;
         assert_eq!(characters.len(), 1);
-        if homeland.is_some() {
-            assert_eq!(characters[0].appearance, appearance);
-        }
+        assert_eq!(characters[0].appearance, appearance);
         let b = db::Binding {
             owner,
             character: characters[0].id,

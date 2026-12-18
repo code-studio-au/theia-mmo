@@ -187,7 +187,7 @@
     "colours": ["67462d", "cba562", "50342e"],
     "welcome": "If your cart starts singing halfway to Stoneford, think of me. That's the sound a dry axle makes just before it costs you a week's pay.",
     "choices": {
-      "coach": ["Where are the westbound coaches?", "Across town on the south side of the avenue, just inside the west gate. I check each wheel twice. Once before the porters load up and once after they swear they're done."]
+      "freight": ["Where do the westbound freight wagons load?", "Across town on the south side of the avenue, just inside the west gate. I check each wheel twice. Once before the porters load up and once after they swear they're done."]
     }
   },
   "wil": {

@@ -21,7 +21,7 @@ HOMELANDS = ('human','dwarf','aelari','korrath')
 ROUTES.update({race:[f'--homeland={race}'] for race in HOMELANDS})
 
 
-def run(binary, package, out, temp, name):
+def run(binary, package, out, temp, name, mandatory_only=False):
     path = out/name
     path.mkdir()
     with Cluster(temp/name, BUILD/'postgres-sdk', isolate_process=True) as db:
@@ -32,7 +32,8 @@ def run(binary, package, out, temp, name):
                        THEIA_QA_REPORT=str(path), THEIA_QA_ROUTES=str(temp/'routes.bin'))
             log = path/f'{stage}.log'
             with log.open('w') as stream:
-                result = subprocess.run([binary, stage, *ROUTES[name]], cwd=ROOT, timeout=900,
+                flags = ['--mandatory-only'] if mandatory_only else []
+                result = subprocess.run([binary, stage, *ROUTES[name], *flags], cwd=ROOT, timeout=900,
                                         stdout=stream, stderr=subprocess.STDOUT, env=env)
             if result.returncode:
                 raise RuntimeError(f'{name} {stage} failed. See {log}')
@@ -48,10 +49,11 @@ def run(binary, package, out, temp, name):
         route = bindings['homelands'][name]
         done = [row['id'] for row in rows if row['status']=='Completed']
         shared = route.get('shared', [])
-        if (done != route['order'] + shared or not set(route['main'])<=set(done)
+        expected = route['main'] if mandatory_only else route['order']
+        if (done != expected + shared or not set(route['main'])<=set(done)
                 or 'Verified level 20' not in actions):
             raise RuntimeError(f'Incomplete {name} route')
-        report.update(level=20, main=len(route['main']), optional=len(route['order'])-len(route['main']), shared=len(shared))
+        report.update(level=20, main=len(route['main']), optional=len(expected)-len(route['main']), shared=len(shared))
     print(name, report, flush=True)
     return report
 
@@ -67,7 +69,11 @@ def main():
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument('--route', choices=list(ROUTES))
     choice.add_argument('--homelands',action='store_true',help='One clean character per Covenant race')
+    parser.add_argument('--mandatory-only', action='store_true',
+                        help='Skip every optional quest on the selected homeland routes')
     args = parser.parse_args()
+    if args.mandatory_only and not (args.homelands or args.route in HOMELANDS):
+        parser.error('--mandatory-only requires --homelands or a racial route')
     if bool(args.verified_routes) != bool(args.routes_sha256):
         parser.error('Supply both --verified-routes and --routes-sha256')
     out = args.output.resolve()
@@ -85,7 +91,7 @@ def main():
             (Path(scratch)/'routes.bin').write_bytes(patrols)
         routes = HOMELANDS if args.homelands else ('main','all','alternate')
         for key in ([args.route] if args.route else routes):
-            checks[key] = run(args.driver.resolve(), package, out, Path(scratch), key)
+            checks[key] = run(args.driver.resolve(), package, out, Path(scratch), key, args.mandatory_only)
             if hashlib.sha256(source.read_bytes()).hexdigest() != fingerprint:
                 raise RuntimeError('Package changed during the playthrough')
     if not args.route and not args.homelands:

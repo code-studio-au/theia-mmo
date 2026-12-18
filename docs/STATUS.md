@@ -4,6 +4,14 @@ Dated implementation and verification evidence. Historical next steps and permis
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+18 December 2026 — P3-11/12
+
+The [Covenant export and playthrough report](gameplay/evidence/covenant-alpha-2026-12-18/README.md)
+records the four mandatory and optional racial paths to Tidehold, 11 solo
+PostgreSQL recoveries and the final text scan. Q021 now ends with Mara and
+Q025 uses a separate practice witness. Editorial sign-off, native journeys
+and multiplayer acceptance remain open. No hosted build was changed.
+
 18 December 2026 — P2-04/05/07/09/12, P3-06/11/12/15
 
 Removed active dodge input, animation, prediction and simulation, along with

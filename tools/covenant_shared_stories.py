@@ -46,8 +46,8 @@ QUESTS = [
      'return what we can without taking his name off the roll.', [
          ('talk', 's4-spotter', 'Did anyone bring clothing out past the lookout?',
           'A basket came down when the stone fell. I took it through the west gap '
-          'and left it by the coach. By morning someone had hung the lot out to dry.'),
-         ('visit', *_point('S4', -43, 11), 'Follow the west lane past the recovery coach'),
+          'and left it by the wagon. By morning someone had hung the lot out to dry.'),
+         ('visit', *_point('S4', -43, 11), 'Follow the west lane past the recovery wagon'),
          ('either', 's4-aid', [
              ('Did you see the apron with the blue hem?',
               'Three rows of it, the last a little crooked. I folded it under the '
@@ -150,7 +150,7 @@ def install(journal, contacts, plan, goals):
             stages.append(dict(id=sid, objectives=goals(qid, f'{qid}.o{index}', op),
                                completion=completion, next=None))
         journal.append(dict(
-            id=qid, version=1, title=title, description=description,
+            id=qid, version=2 if key == 's4.blue-thread' else 1, title=title, description=description,
             giver=contacts[start]['npc'], turn_in=contacts[end]['npc'],
             prerequisites=[], experience=75, stages=stages, start_stage=stages[0]['id'],
             repeat_policy='once', credit_scope='character'))
