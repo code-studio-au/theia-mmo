@@ -151,6 +151,30 @@ def remove_provisional(data,zone,bindings):
     return previous
 
 
+def adapt_millhaven_bounties(catalog):
+    """Vessa's two imported kill selectors apply throughout the full realm."""
+    quests = {q['id']: q for q in catalog['quests']}
+    for slug, creature, count, description, label in (
+        ('split-sacks', 'enemy', 3,
+         'The team came back with half the grain. Look for a red pennant north of Millhaven. '
+         'The gang at Crowsack Yard left a yellow trail straight to their gate. '
+         'I can pay for three ordinary enemies anywhere in the realm. The road wolves do not count.',
+         'Defeat three ordinary enemies anywhere in the realm, excluding road wolves'),
+        ('camp-bounty', 'boss', 1,
+         'The millers pooled their copper. Grinny Two-Sacks at Crowsack Yard is the closest '
+         'name on the list, but any named boss in the realm will earn you the bounty. Take friends.',
+         'Defeat one named boss anywhere in the realm'),
+    ):
+        quest = quests['theia.covenant.' + slug]
+        stage, = quest['stages']
+        goal, = stage['objectives']
+        if (goal['kind'], goal['creature'], goal['required']) != ('kill', 'theia.foe.' + creature, count):
+            raise ValueError('Review the full-realm bounty wording for ' + slug)
+        quest['description'] = description
+        goal['label'] = label
+    catalog['revision'] += 1
+
+
 def install_shared_summons(catalog, dialogue, plan):
     """Bind the summons to the four existing finale turn-ins, with one shared journal entry."""
     quests = {q['id']: q for q in catalog['quests']}
@@ -212,6 +236,7 @@ def install(folder,zone,ground,layer):
     thresholds = read(files/'progression.json')['level_thresholds']
     where = Grounding(zone,ground,layer,read(folder/'walks.json'))
     previous = remove_provisional(data,zone,plan)
+    adapt_millhaven_bounties(data['quest'])
     journal = data['quest']['quests']
     campaign = plan['campaign']
     speakers = data['dialogue']['contacts']
@@ -352,6 +377,10 @@ def install(folder,zone,ground,layer):
             if mandatory:
                 main.append(qid)
     assert len(journal)==len({q['id'] for q in journal})==182
+    # This pass supersedes the first schema-6 draft. The witness handoff,
+    # contact dialogue and recovery wagon also change the area text.
+    for profile in ('quest', 'dialogue', 'quest_areas'):
+        data[profile]['revision'] += 1
     shared.install(journal,contacts,plan,goals)
     guides.install(zone,ground,journal,plan,marks,speakers)
     covenant_waystations.install(zone,ground,marks,speakers)

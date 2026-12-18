@@ -122,8 +122,8 @@ def shift_groups(zone,g,old):
             vol.update(min_y=min(vol['min_y'],min(ys)-2),max_y=max(vol['max_y'],max(ys)+2))
 
 
-def rebase(g,root):
-    zone = read(CAMPAIGN/'realm.zone.json')
+def rebase(g,root,campaign=CAMPAIGN):
+    zone = read(campaign/'realm.zone.json')
     imp = zone['imported_terrain']
     old = Ground(Path(imp['package']))
     zone.update(name='The Covenant Realm',origin=ORIGIN,imported_terrain=g.descriptor(root))
@@ -235,7 +235,7 @@ def charts():
 def ground_rewards(gameplay, ground):
     # Ground collection points are absolute coordinates in the rewards
     # catalogue, independent of the quest areas and the visible map marks.
-    rewards = read(CAMPAIGN/'gameplay/rewards.json')
+    rewards = read(gameplay/'rewards.json')
     for reward in rewards['rewards']:
         if pickup := reward.get('ground'):
             x,_,z = pickup['position']
@@ -418,7 +418,7 @@ def paint_strokes(zone, strokes):
     return accepted
 
 
-def build(root,folder,exclude=()):
+def build(root,folder,exclude=(),campaign=CAMPAIGN):
     from covenant_hostiles import stage as stage_hostiles
     from covenant_escarpments import scatter as dress_cliffs
     from covenant_homelands import install as install_homelands
@@ -426,11 +426,11 @@ def build(root,folder,exclude=()):
     import covenant_waystations
 
     ground = Continent(root)
-    zone,old = rebase(ground,root)
+    zone,old = rebase(ground,root,campaign)
     for name in ('scenery','gameplay'):
-        shutil.copytree(CAMPAIGN/name,folder/name,ignore=shutil.ignore_patterns(
+        shutil.copytree(campaign/name,folder/name,ignore=shutil.ignore_patterns(
             '*.layer.json','field-enemies.json','catalog.json') if name=='scenery' else None)
-    shutil.copyfile(CAMPAIGN/'campaign-bindings.json', folder/'campaign-bindings.json')
+    shutil.copyfile(campaign/'campaign-bindings.json', folder/'campaign-bindings.json')
     r = Streets(zone,ground,lookup() | port.extras())
     saved = resettle(zone,ground,old,r)
     # R9's painted path journal was retained, including the Stoneford bridge.
@@ -466,7 +466,7 @@ def build(root,folder,exclude=()):
     # Reserve all actual encounter homes and objectives before seating large
     # cliff pieces. Only scenery is appended between this and the editor bake.
     obstacles = dict(r.layer,trunks=r.trunks)
-    rows,counts = habitats.field(zone,ground,obstacles,exclude)
+    rows,counts = habitats.field(zone,ground,obstacles,exclude,campaign)
     install_homelands(folder,zone,ground,obstacles)
     escarpments = dress_cliffs(r,rows)
     stage_layer(folder/'scenery',r,saved)
@@ -563,6 +563,7 @@ def arrival(folder,key):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',type=Path,default=FULL)
+    parser.add_argument('--campaign',type=Path,default=CAMPAIGN,help='Fresh Seven Roads campaign draft')
     parser.add_argument('--archive',type=Path,default=ARCHIVE)
     parser.add_argument('--gentle',type=Path,default=GENTLE)
     parser.add_argument('--name',default=CURRENT_DRAFT)
@@ -582,7 +583,7 @@ def main():
         if read(root/'terrain/survey.json').get('district_radii')!={k:radius(k) for k in SITES}:
             parser.error('The terrain predates the capital gates. Choose a fresh --root.')
         with TemporaryDirectory(dir=root) as tmp:
-            build(root/'terrain',Path(tmp))
+            build(root/'terrain',Path(tmp),campaign=args.campaign.resolve())
             Path(tmp).rename(dest)
     if not args.draft_only and not args.start:
         export(dest)

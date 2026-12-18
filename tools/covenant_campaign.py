@@ -159,6 +159,15 @@ class Compiler:
             if key in self.actors:
                 raise ValueError('Ambiguous contact alias ' + key)
             self.actors[key] = a
+        # R9 contains a retired passenger service. Rebuild the wheelwright's
+        # ambient branch from the current resident source before adding quests.
+        tess = self.actors['tess']
+        welcome, = [node for node in tess['nodes'] if node['id'] == tess['start']]
+        resident = load(SOURCE.parent/'residents-neighbours.json')['tess']
+        tess['nodes'] = [welcome]
+        welcome['choices'] = []
+        for key, lines in resident['choices'].items():
+            add_choice(tess, tess['npc']+'.'+key, *lines, None)
         # The Human register and working dialogue name Mara's correspondent.
         # Preserve the old NPC content ID for local jobs that visit this desk.
         for key, name in [('correspondent', 'Clerk Rowan Beck - Stoneford'),
@@ -268,8 +277,10 @@ class Compiler:
             xp = self.thresholds[n+1] - self.thresholds[n]
         if ref in ('Q035', 'Q036'):
             xp = 0
+        # Keep existing journal IDs and version the changed R16 definitions.
+        version = 2 if ref in ('Q012', 'Q013', 'Q021', 'Q025') else 1
         self.journal.append(dict(
-            id=qid, version=1, title=link['title'], description=description,
+            id=qid, version=version, title=link['title'], description=description,
             giver=self.actors[giver]['npc'], turn_in=self.actors[end]['npc'],
             prerequisites=link['prerequisite_runtime_ids'], experience=xp,
             stages=stages, start_stage=stages[0]['id'], repeat_policy='once',

@@ -1,0 +1,230 @@
+{
+  "manifest_sha256": "567d08d52c83eac3c0e3b63f54ac45a07dadf18aa029f811179aaa9fb1001f01",
+  "quest_sha256": "d86a461469ce588c8fa617f23284935244224e335d049efa2312abda51d15ab4",
+  "catalogue_revision": 8,
+  "campaign": 150,
+  "local": 42,
+  "speakers": 584,
+  "routes": {
+    "human": {
+      "required": 19,
+      "optional": 15,
+      "finale": "Q031",
+      "required_quest_xp": 9650,
+      "endpoint_roles": 68
+    },
+    "dwarf": {
+      "required": 24,
+      "optional": 16,
+      "finale": "DW-M24",
+      "required_quest_xp": 9650,
+      "endpoint_roles": 80
+    },
+    "aelari": {
+      "required": 18,
+      "optional": 16,
+      "finale": "AE1-18",
+      "required_quest_xp": 9650,
+      "endpoint_roles": 68
+    },
+    "korrath": {
+      "required": 24,
+      "optional": 16,
+      "finale": "K3-08",
+      "required_quest_xp": 9650,
+      "endpoint_roles": 80
+    }
+  },
+  "dialogue_objectives": 299,
+  "human": {
+    "manifest_sha256": "dfb73997fb92a5294307cee7c4c0f3a2c07d8aafb15b0f82bc39ba2b89c2201a",
+    "quests": 36,
+    "authoring_actions": 144,
+    "contacts": 44,
+    "registered_positions": 43,
+    "planning_profiles": 17,
+    "practice_contact": "Halden - Petition writer"
+  },
+  "beta_planning": {
+    "homeland_quests": {
+      "Aelari": 34,
+      "Dwarven": 40,
+      "Halfling": 58,
+      "Human": 34,
+      "Korrath": 40,
+      "Orc": 60,
+      "Vaelari": 48,
+      "Vorrath": 55
+    },
+    "endpoint_slots": 738,
+    "human_numbered_references": 91,
+    "ordinary_prerequisites": 70
+  },
+  "runs": {
+    "homelands/human": {
+      "completed": 36,
+      "xp": 9650,
+      "journal_revision": 217,
+      "reload_verified": true,
+      "equipped": true,
+      "kills": 12,
+      "respawns": 0,
+      "dialogue": {
+        "actions": 113,
+        "distinct": 113
+      },
+      "retries": 4,
+      "saved_choices": 2
+    },
+    "homelands/dwarf": {
+      "completed": 42,
+      "xp": 9650,
+      "journal_revision": 229,
+      "reload_verified": true,
+      "equipped": true,
+      "kills": 22,
+      "respawns": 1,
+      "dialogue": {
+        "actions": 62,
+        "distinct": 62
+      },
+      "retries": 2,
+      "saved_choices": 2
+    },
+    "homelands/aelari": {
+      "completed": 36,
+      "xp": 9650,
+      "journal_revision": 231,
+      "reload_verified": true,
+      "equipped": true,
+      "kills": 4,
+      "respawns": 0,
+      "dialogue": {
+        "actions": 72,
+        "distinct": 72
+      },
+      "retries": 2,
+      "saved_choices": 1
+    },
+    "homelands/korrath": {
+      "completed": 42,
+      "xp": 9650,
+      "journal_revision": 301,
+      "reload_verified": true,
+      "equipped": true,
+      "kills": 77,
+      "respawns": 2,
+      "dialogue": {
+        "actions": 61,
+        "distinct": 61
+      },
+      "retries": 2,
+      "saved_choices": 4
+    },
+    "mandatory/human": {
+      "completed": 21,
+      "xp": 9650,
+      "journal_revision": 126,
+      "reload_verified": true,
+      "equipped": true,
+      "kills": 4,
+      "respawns": 0,
+      "dialogue": {
+        "actions": 70,
+        "distinct": 70
+      },
+      "retries": 3,
+      "saved_choices": 0
+    },
+    "mandatory/dwarf": {
+      "completed": 26,
+      "xp": 9650,
+      "journal_revision": 150,
+      "reload_verified": true,
+      "equipped": true,
+      "kills": 14,
+      "respawns": 1,
+      "dialogue": {
+        "actions": 49,
+        "distinct": 49
+      },
+      "retries": 1,
+      "saved_choices": 1
+    },
+    "mandatory/aelari": {
+      "completed": 20,
+      "xp": 9650,
+      "journal_revision": 132,
+      "reload_verified": true,
+      "equipped": true,
+      "kills": 1,
+      "respawns": 0,
+      "dialogue": {
+        "actions": 45,
+        "distinct": 45
+      },
+      "retries": 2,
+      "saved_choices": 1
+    },
+    "mandatory/korrath": {
+      "completed": 26,
+      "xp": 9650,
+      "journal_revision": 207,
+      "reload_verified": true,
+      "equipped": true,
+      "kills": 57,
+      "respawns": 2,
+      "dialogue": {
+        "actions": 49,
+        "distinct": 49
+      },
+      "retries": 2,
+      "saved_choices": 3
+    },
+    "main": {
+      "completed": 21,
+      "xp": 9650,
+      "journal_revision": 126,
+      "reload_verified": true,
+      "equipped": true,
+      "kills": 4,
+      "respawns": 0,
+      "dialogue": {
+        "actions": 70,
+        "distinct": 70
+      },
+      "retries": 3,
+      "saved_choices": 0
+    },
+    "all": {
+      "completed": 192,
+      "xp": 9650,
+      "journal_revision": 1138,
+      "reload_verified": true,
+      "equipped": true,
+      "kills": 127,
+      "respawns": 4,
+      "dialogue": {
+        "actions": 340,
+        "distinct": 339
+      },
+      "retries": 7,
+      "saved_choices": 13
+    },
+    "alternate": {
+      "completed": 192,
+      "xp": 9650,
+      "journal_revision": 1138,
+      "reload_verified": true,
+      "equipped": true,
+      "kills": 127,
+      "respawns": 4,
+      "dialogue": {
+        "actions": 340,
+        "distinct": 339
+      },
+      "retries": 7,
+      "saved_choices": 13
+    }
+  }
+}
