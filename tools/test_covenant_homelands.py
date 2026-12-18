@@ -8,7 +8,7 @@ import covenant_quests_aelari as aelari
 import covenant_quests_dwarf as dwarf
 import covenant_quests_korrath as korrath
 from covenant_continent import CURRENT_DRAFT, FULL
-from covenant_homelands import experience, install_shared_summons
+from covenant_homelands import adapt_millhaven_bounties, experience, install_shared_summons
 from covenant_guides import GUIDES, DECISIONS
 from covenant_waystations import STOPS
 from covenant_library import read
@@ -20,6 +20,26 @@ EXPECTED = {'human':(19,15),'dwarf':(24,16),'aelari':(18,16),'korrath':(24,16)}
 
 
 class Register(unittest.TestCase):
+    def test_bounty_text_matches_realm_wide_kill_selectors(self):
+        quests = []
+        for slug, kind, count in [('split-sacks', 'enemy', 3), ('camp-bounty', 'boss', 1)]:
+            goal = dict(kind='kill', creature='theia.foe.' + kind, required=count)
+            quests.append(dict(id='theia.covenant.' + slug, version=1,
+                               stages=[dict(objectives=[goal])]))
+        catalog = dict(quests=quests, revision=5)
+        adapt_millhaven_bounties(catalog)
+        self.assertEqual(catalog['revision'], 6)
+        for quest, kind, count in zip(quests, ('enemy', 'boss'), (3, 1)):
+            self.assertEqual(quest['version'], 1)
+            goal = quest['stages'][0]['objectives'][0]
+            self.assertIn('realm', quest['description'])
+            self.assertIn('realm', goal['label'])
+            self.assertEqual((goal['kind'], goal['creature'], goal['required']),
+                             ('kill', 'theia.foe.' + kind, count))
+        goal['creature'] = 'theia.foe.group.61000'
+        with self.assertRaisesRegex(ValueError, 'camp-bounty'):
+            adapt_millhaven_bounties(catalog)
+
     def test_curve_discards_no_level_budget(self):
         curve = [0,100,250,425,650,900,1200,1550,1950,2400,
                  2900,3450,4050,4700,5400,6150,6950,7800,8700,9650]

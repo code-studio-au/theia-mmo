@@ -1,7 +1,7 @@
 {
   "manifest_sha256": "567d08d52c83eac3c0e3b63f54ac45a07dadf18aa029f811179aaa9fb1001f01",
-  "quest_sha256": "0bf168add40538b83b7d36f60706641f3f76714fb1766f97ae69fd5254ad7784",
-  "catalogue_revision": 7,
+  "quest_sha256": "d86a461469ce588c8fa617f23284935244224e335d049efa2312abda51d15ab4",
+  "catalogue_revision": 8,
   "campaign": 150,
   "local": 42,
   "speakers": 584,
@@ -37,13 +37,13 @@
   },
   "dialogue_objectives": 299,
   "human": {
-    "manifest_sha256": "e208279a5948122fdd78df461cdc92d20ea9e96899b42b31d9f57433c85673e5",
+    "manifest_sha256": "dfb73997fb92a5294307cee7c4c0f3a2c07d8aafb15b0f82bc39ba2b89c2201a",
     "quests": 36,
     "authoring_actions": 144,
     "contacts": 44,
     "registered_positions": 43,
     "planning_profiles": 17,
-    "provisional_practice_contact": "Halden - Petition writer"
+    "practice_contact": "Halden - Petition writer"
   },
   "beta_planning": {
     "homeland_quests": {
@@ -69,6 +69,10 @@
       "equipped": true,
       "kills": 12,
       "respawns": 0,
+      "dialogue": {
+        "actions": 113,
+        "distinct": 113
+      },
       "retries": 4,
       "saved_choices": 2
     },
@@ -79,7 +83,11 @@
       "reload_verified": true,
       "equipped": true,
       "kills": 22,
-      "respawns": 2,
+      "respawns": 1,
+      "dialogue": {
+        "actions": 62,
+        "distinct": 62
+      },
       "retries": 2,
       "saved_choices": 2
     },
@@ -91,6 +99,10 @@
       "equipped": true,
       "kills": 4,
       "respawns": 0,
+      "dialogue": {
+        "actions": 72,
+        "distinct": 72
+      },
       "retries": 2,
       "saved_choices": 1
     },
@@ -102,6 +114,10 @@
       "equipped": true,
       "kills": 77,
       "respawns": 2,
+      "dialogue": {
+        "actions": 61,
+        "distinct": 61
+      },
       "retries": 2,
       "saved_choices": 4
     },
@@ -113,6 +129,10 @@
       "equipped": true,
       "kills": 4,
       "respawns": 0,
+      "dialogue": {
+        "actions": 70,
+        "distinct": 70
+      },
       "retries": 3,
       "saved_choices": 0
     },
@@ -124,6 +144,10 @@
       "equipped": true,
       "kills": 14,
       "respawns": 1,
+      "dialogue": {
+        "actions": 49,
+        "distinct": 49
+      },
       "retries": 1,
       "saved_choices": 1
     },
@@ -135,6 +159,10 @@
       "equipped": true,
       "kills": 1,
       "respawns": 0,
+      "dialogue": {
+        "actions": 45,
+        "distinct": 45
+      },
       "retries": 2,
       "saved_choices": 1
     },
@@ -146,6 +174,10 @@
       "equipped": true,
       "kills": 57,
       "respawns": 2,
+      "dialogue": {
+        "actions": 49,
+        "distinct": 49
+      },
       "retries": 2,
       "saved_choices": 3
     },
@@ -157,6 +189,10 @@
       "equipped": true,
       "kills": 4,
       "respawns": 0,
+      "dialogue": {
+        "actions": 70,
+        "distinct": 70
+      },
       "retries": 3,
       "saved_choices": 0
     },
@@ -168,6 +204,10 @@
       "equipped": true,
       "kills": 127,
       "respawns": 4,
+      "dialogue": {
+        "actions": 340,
+        "distinct": 339
+      },
       "retries": 7,
       "saved_choices": 13
     },
@@ -179,6 +219,10 @@
       "equipped": true,
       "kills": 127,
       "respawns": 4,
+      "dialogue": {
+        "actions": 340,
+        "distinct": 339
+      },
       "retries": 7,
       "saved_choices": 13
     }

@@ -61,6 +61,25 @@ class GeneratedAlphaTextAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing generated gameplay exports"):
             audit(self.root)
 
+    def test_seven_roads_bounty_text_is_specific_to_the_old_draft(self):
+        labels = ["Defeat three ordinary enemies of the Seven Roads, excluding wolves",
+                  "Any of the twenty-one camp leaders will earn you the bounty.",
+                  "Defeat one named camp boss anywhere in the seven regions",
+                  "Defeat one named boss anywhere in the realm"]
+        self.write("gameplay/quest.json", labels)
+        self.assertTrue(audit(self.root)["pass"])
+        folder = "playtest/world/gameplay/"
+        (self.root / folder).mkdir(parents=True)
+        self.write(folder + "gameplay.manifest.json", {"dialogue": "speech.json", "quest": "q.json"})
+        self.write(folder + "speech.json", {})
+        self.write(folder + "q.json", labels)
+        self.write("playtest/zone.json", {})
+        self.write("map/overview.json", {})
+        report = audit(self.root, full_realm=True)
+        self.assertFalse(report["pass"])
+        self.assertEqual([(h["rule"], h["pointer"]) for h in report["hits"]],
+                         [("superseded_bounty_scope", f"$[{i}]") for i in range(3)])
+
     def test_manifest_path_traversal_rejected(self):
         self.write("gameplay.manifest.json", {
             "dialogue": "../secret.json", "quest": "gameplay/quest.json"})

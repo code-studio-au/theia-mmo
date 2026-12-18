@@ -8,9 +8,12 @@ subject guides and the [archive](archive/README.md) for retired handoffs.
 
 The [Covenant export and playthrough report](gameplay/evidence/covenant-alpha-2026-12-18/README.md)
 records the four mandatory and optional racial paths to Tidehold, 11 solo
-PostgreSQL recoveries and the final text scan. Q021 now ends with Mara and
-Q025 uses a separate practice witness. Editorial sign-off, native journeys
-and multiplayer acceptance remain open. No hosted build was changed.
+PostgreSQL recoveries and the final text scan. Q021 now ends with Mara.
+The creator confirmed the separate Q025 practice witness. Revision 8
+corrects two local bounty descriptions and checks logged dialogue against
+saved objectives. Linux testing found a camera angle that obscures Anwen.
+Full client journeys and multiplayer acceptance remain open. No hosted
+build was changed.
 
 18 December 2026 — P2-04/05/07/09/12, P3-06/11/12/15
 

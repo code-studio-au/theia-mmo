@@ -165,6 +165,37 @@ def press_widget(desktop, state, point, button=1, pressed=None):
         desktop.button(button, False)
 
 
+def walk_to_opening_contact(desktop, state, npc, axes):
+    """Follow the open market lanes using the initial north-facing camera."""
+    goal = next(c['global'] for c in state()['contacts'] if c['npc'] == npc)
+    for axis in axes:
+        # Software rendering can deliver a few extra steps after key-up.
+        # Re-read the rendered position before making small corrections.
+        for _ in range(4):
+            delta = goal[axis] - state()['rendered_body'][axis]
+            if abs(delta) <= 1.8:
+                break
+            sign = 1 if delta > 0 else -1
+            negative, positive = ('q', 'e') if axis == 0 else ('w', 's')
+            key = positive if delta > 0 else negative
+            desktop.key_state(key, True)
+            try:
+                wait(lambda: sign * (goal[axis] - state()['rendered_body'][axis])
+                     <= min(1.9, abs(delta) / 2), 90)
+            finally:
+                desktop.key_state(key, False)
+            time.sleep(1.5)
+    sample = state()
+    actor = next(c for c in sample['contacts'] if c['npc'] == npc)
+    if (math.dist(sample['rendered_body'], goal) > 3 or not actor['rendered_global']
+            or math.dist(actor['rendered_global'], goal) > .1 or not actor['screen']
+            or not all(0 <= v < size for v, size in zip(actor['screen'], sample['window']))):
+        raise RuntimeError(f'{npc} outside the viewport or conversation range after walk')
+    # A projected point can be behind scenery. Retain the approach for visual
+    # inspection alongside the capture, without certifying pixel visibility.
+    return dict(npc=npc, player=sample['rendered_body'], screen=actor['screen'])
+
+
 def accept_quest(desktop, state, args, capture):
     rows = json.loads((args.package / 'world/gameplay/quest.json').read_text())['quests']
     quest = next(row for row in rows if row['id'] == args.accept)
@@ -178,16 +209,23 @@ def accept_quest(desktop, state, args, capture):
     def widget(kind, key, value):
         return next((w['point'] for w in journal()[kind] if w[key] == value), None)
 
+    def close_dialogue():
+        if state()['dialogue_open']:
+            desktop.hold_key('Escape', .35)
+            wait(lambda: not state()['dialogue_open'])
+
+    def quest_button(quest_id, name):
+        point = wait(lambda: state()['dialogue_open'] and widget('buttons', 'quest', quest_id))
+        capture(name)
+        press_widget(desktop, state, point, pressed=lambda: any(
+            w['quest'] == quest_id and w['pressed'] for w in journal()['buttons']))
+
     player = state()['rendered_body']
     nearest = min(state()['contacts'], key=lambda c: math.dist(c['global'], player))
     if nearest['npc'] != quest['giver'] or math.dist(nearest['global'], player) > 3:
         raise ValueError('Place the player within 3 m of the requested giver')
-    desktop.key('f')
-    wait(lambda: state()['dialogue_open'])
-    offer = wait(lambda: widget('buttons', 'quest', args.accept))
-    capture('offer')
-    press_widget(desktop, state, offer, pressed=lambda: any(
-        w['quest'] == args.accept and w['pressed'] for w in journal()['buttons']))
+    desktop.hold_key('f', .35)
+    quest_button(args.accept, 'offer')
     wait(lambda: progress() and progress()['status'] == 'Active', 35)
     if args.ask:
         objective = next(o for o in quest['stages'][0]['objectives']
@@ -197,27 +235,39 @@ def accept_quest(desktop, state, args, capture):
         wait(lambda: progress()['counts'][objective['id']] > 0)
     capture('quest')
     if args.opening:
-        if state()['dialogue_open']:
-            desktop.hold_key('Escape', .35)
-            wait(lambda: not state()['dialogue_open'])
-        # The new character faces north. The clear west lane runs directly
-        # from Elara to Darian. Use the same strafe and interact keys as a player.
-        objective, = quest['stages'][0]['objectives']
-        patrol, = [c for c in state()['contacts'] if c['npc'] == objective['npc']]
-        desktop.key_state('q', True)
-        try:
-            wait(lambda: state()['rendered_body'][0] < patrol['global'][0]+1.9, 60)
-        finally:
-            desktop.key_state('q', False)
-        time.sleep(1)
-        if math.dist(state()['rendered_body'], patrol['global']) > 3:
-            raise RuntimeError('Stopped outside the patrol conversation range')
+        approaches = []
+        stops = [('patrol', (0,))]
+        if args.opening_handoff:
+            second = next(row for row in rows if row['id'] == 'theia.quest.human.launch.0002')
+            stops.extend([('anwen', (0, 2)), ('brenna', (2, 0)), ('elara', (2, 0))])
+        stages = quest['stages'] if args.opening_handoff else quest['stages'][:1]
+        for (name, axes), stage in zip(stops, stages, strict=True):
+            close_dialogue()
+            objective, = stage['objectives']
+            approaches.append(walk_to_opening_contact(desktop, state, objective['npc'], axes))
+            desktop.hold_key('f', .35)
+            choice = wait(lambda: widget('choices', 'choice', objective['interaction']), 35)
+            capture(name)
+            if args.opening_handoff and name == 'patrol' and widget('buttons', 'quest', second['id']):
+                raise RuntimeError('Darian offered Q002 while Q001 was still active')
+            press_widget(desktop, state, choice)
+            wait(lambda: progress()['counts'][objective['id']] == 1, 35)
+            capture(name + '-reply')
+        if not args.opening_handoff:
+            return progress()
+        close_dialogue()
         desktop.hold_key('f', .35)
-        choice = wait(lambda: widget('choices', 'choice', objective['interaction']), 35)
-        capture('patrol')
-        press_widget(desktop, state, choice)
-        wait(lambda: progress()['counts'][objective['id']] == 1, 35)
-        capture('patrol-reply')
+        quest_button(quest['id'], 'turn-in')
+        wait(lambda: progress()['status'] == 'Completed' and journal()['xp'] == quest['experience'], 35)
+        capture('returned')
+        close_dialogue()
+        approaches.append(walk_to_opening_contact(desktop, state, second['giver'], (0,)))
+        desktop.hold_key('f', .35)
+        quest_button(second['id'], 'second-offer')
+        wait(lambda: any(q['id'] == second['id'] and q['status'] == 'Active'
+                         for q in journal()['quests']), 35)
+        capture('second-active')
+        return dict(quests=journal()['quests'], xp=journal()['xp'], approaches=approaches)
     return progress()
 
 
@@ -376,6 +426,8 @@ def main():
     parser.add_argument('--checkpoint', type=float, nargs=2, metavar=('X', 'Z'))
     parser.add_argument('--camp', action='store_true', help='Walk through Crowsack Yard and target a guard')
     parser.add_argument('--opening', action='store_true', help='Accept Q001 and walk to Darian for the first objective')
+    parser.add_argument('--opening-handoff', action='store_true',
+                        help='Walk all four Q001 conversations, turn in at Elara and accept Q002 at Darian')
     parser.add_argument('--accept', help='Quest ID offered by a visible giver within 3 m')
     parser.add_argument('--ask', help='First-stage interaction ID on the same contact')
     parser.add_argument('--contact', help='Check one nearby NPC, greeting and locked quest offers')
@@ -385,6 +437,8 @@ def main():
                         BUILD / 'sprinkles-review/xvfb-root/usr/bin/Xvfb')
     parser.add_argument('--vulkan-icd', type=Path, default=Path('/usr/share/vulkan/icd.d/lvp_icd.json'))
     args = parser.parse_args()
+    if args.opening_handoff:
+        args.opening = True
     if args.contact and (args.opening or args.camp or args.accept):
         parser.error('--contact is a separate greeting check')
     if args.opening:

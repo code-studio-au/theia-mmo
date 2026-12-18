@@ -5,6 +5,7 @@ receipts as well, add --runs DIR containing the homelands, mandatory and
 catalogues output directories from qualify_covenant_quests.py.
 """
 import argparse
+from collections import Counter
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -117,6 +118,18 @@ def verify_dialogue(quests, contacts, placements):
     return count
 
 
+def verify_witnesses(case, practice, payment):
+    """The optional interview is independent of the evidence used to pursue Cassian."""
+    case_actor = "theia.people.witness"
+    practice_actor = "theia.covenant.hal"
+    for quest, expected in ((case, case_actor), (practice, practice_actor)):
+        witnesses = [o["npc"] for o in objectives(quest)
+                     if o.get("npc") in (case_actor, practice_actor)]
+        require(witnesses == [expected], f"Wrong witness in {quest['id']}")
+    require(payment["prerequisites"] == [case["id"]] and not practice["prerequisites"],
+            "Practice interview must remain independent of the case")
+
+
 def verify_story(story, links, quests, contacts, placements):
     root = story / "Theia"
     campaign = root / "Campaigns"
@@ -139,12 +152,15 @@ def verify_story(story, links, quests, contacts, placements):
             actions.insert(0, b["delivery"]["source"])
         require(actions == [o["objective_id"] for o in objectives(entry)], f"Unmapped story action in {ref}")
         count += len(actions)
-        for a in b["source_actions"]:
-            stage = indexed(q["stages"], "id")[a["stage"]]
-            require(a["objectives"] and set(a["objectives"]) <= {o["id"] for o in stage["objectives"]},
-                    f"Wrong stage for {ref}")
+        # Q014 combines two actions in its last stage. Q015 and Q034 each
+        # expand one editorial decision into two alternative objectives.
+        expected = [(s["id"], o["id"]) for s in q["stages"] for o in s["objectives"]]
+        mapped = [(a["stage"], oid) for a in b["source_actions"] for oid in a["objectives"]]
+        require(all(a["objectives"] for a in b["source_actions"]) and mapped == expected,
+                f"Runtime stage order or objective coverage differs for {ref}")
         actors.update((q["giver"], q["turn_in"]))
         actors.update(o["npc"] for o in objectives(q) if "npc" in o)
+    verify_witnesses(*(quests[links[key]["id"]] for key in ("Q022", "Q025", "Q027")))
     summons, briefing = (quests[links[key]["id"]] for key in ("Q035", "Q036"))
     finales = human["Q035"]["eligibility"]["race_finales"]
     require(summons["race_finales"] == finales and set(finales) == HOMELANDS.keys(),
@@ -157,7 +173,8 @@ def verify_story(story, links, quests, contacts, placements):
             briefing["giver"] == briefing["turn_in"] == "theia.people.corven" and
             briefing["prerequisites"] == [summons["id"]] and not briefing.get("race_finales"),
             "Shared Tidehold handoff differs")
-    # The dated source inventory predates the separate optional practice speaker.
+    # The original table predates the separate practice speaker. The correction
+    # above it records his position separately from the 17 planning profiles.
     location_file = root / "Characters/Human_Alpha_NPC_Reconciliation_2026-12-18.md"
     positions = {}
     cards = set()
@@ -172,12 +189,14 @@ def verify_story(story, links, quests, contacts, placements):
     require(len(cards) == 17, "Expected fifteen planning profiles and two Tidehold profiles")
     require(len(positions) == 43 and actors == positions.keys() | {"theia.covenant.hal"},
             "Unexpected Alpha actor inventory")
+    require(placements["theia.covenant.hal"]["feet"][::2] == [10325, 9754],
+            "Halden moved from the petition writer's post")
     for key, xz in positions.items():
         require(placements[key]["feet"][::2] == xz, f"Placement changed for {key}")
     summary = dict(manifest_sha256=sha256(source.read_bytes()).hexdigest(), quests=len(refs),
                    authoring_actions=count, contacts=len(actors), registered_positions=len(positions),
                    planning_profiles=len(cards),
-                   provisional_practice_contact=contacts["theia.covenant.hal"]["name"])
+                   practice_contact=contacts["theia.covenant.hal"]["name"])
     return summary, beta_inventory(root, human)
 
 
@@ -233,6 +252,18 @@ def kill_receipts(lines, kill_xp, epochs):
     return awards
 
 
+def verify_dialogue_receipts(lines, interactions):
+    """Local errands can reuse a line. Match the number of uses, not just the set."""
+    logged = []
+    for line in lines:
+        if line.startswith("  dialogue "):
+            match = re.fullmatch(r'  dialogue "([^"]+)"', line)
+            require(match, "Malformed dialogue receipt")
+            logged.append(match[1])
+    require(Counter(logged) == Counter(interactions), "Dialogue log differs from the saved objectives")
+    return dict(actions=len(logged), distinct=len(set(logged)))
+
+
 def verify_run(folder, catalogue, ids, race, grants, digest, progression, epochs):
     rows = load(folder / "results.json")
     snapshot = load(folder / "snapshot.json")
@@ -262,7 +293,7 @@ def verify_run(folder, catalogue, ids, race, grants, digest, progression, epochs
     done = set()
     choices = set()
     revision = previous_xp = 0
-    accepts, receipts = [], []
+    accepts, receipts, interactions = [], [], []
     for row, gained in zip(rows, awards, strict=True):
         key = row["id"]
         q, state = quests[key], saved[key]
@@ -295,6 +326,8 @@ def verify_run(folder, catalogue, ids, race, grants, digest, progression, epochs
             completed = [o for o in goals if counts[o["id"]]["count"] == o.get("required", 1)]
             require(len(completed) == required, f"Wrong saved objective count for {stage['id']}")
             for o in completed:
+                if o["kind"] == "npc_interaction":
+                    interactions.append(o["interaction"])
                 if ".option-" in o["id"]:
                     choices.add(o["id"])
         done.add(key)
@@ -308,6 +341,7 @@ def verify_run(folder, catalogue, ids, race, grants, digest, progression, epochs
             f"Missing matching reload for {folder}")
     return dict(completed=len(done), xp=cap, journal_revision=revision, reload_verified=True,
                 equipped=True, kills=kills, respawns=respawns,
+                dialogue=verify_dialogue_receipts(lines, interactions),
                 retries=sum(line.startswith("Incorrect response left ") for line in lines),
                 saved_choices=len(choices)), choices
 

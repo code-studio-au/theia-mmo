@@ -10,9 +10,11 @@ import unittest
 from pathlib import Path
 
 if __package__:
-    from .verify_covenant_alpha import kill_receipts, verify_dialogue, verify_route
+    from .verify_covenant_alpha import (kill_receipts, verify_dialogue, verify_dialogue_receipts,
+                                        verify_route, verify_witnesses)
 else:
-    from verify_covenant_alpha import kill_receipts, verify_dialogue, verify_route
+    from verify_covenant_alpha import (kill_receipts, verify_dialogue, verify_dialogue_receipts,
+                                       verify_route, verify_witnesses)
 
 SOURCE = Path(__file__).resolve().parents[1] / "content/zones/covenant/campaign"
 ZONES = ("millhaven", "stoneford", "valecrown", "tidehold")
@@ -79,6 +81,18 @@ class HumanAlphaLoreSourceTests(unittest.TestCase):
         self.assertIn("witness", [stage[0] for stage in quests["Q022"][3:]])
         self.assertEqual(quests["Q025"][4][:2], ["check", "hal"])
 
+    def test_optional_practice_cannot_replace_or_gate_case_evidence(self):
+        case = dict(id="case", stages=[dict(objectives=[dict(npc="theia.people.witness")])])
+        practice = dict(id="exercise", prerequisites=[],
+                        stages=[dict(objectives=[dict(npc="theia.covenant.hal")])])
+        payment = dict(prerequisites=["case"])
+        verify_witnesses(case, practice, payment)
+        with self.assertRaisesRegex(ValueError, "Wrong witness"):
+            verify_witnesses(case, dict(practice, stages=case["stages"]), payment)
+        for prerequisites in ([], ["exercise"], ["case", "exercise"]):
+            with self.subTest(prerequisites=prerequisites), self.assertRaisesRegex(ValueError, "independent"):
+                verify_witnesses(case, practice, dict(prerequisites=prerequisites))
+
     def test_human_alpha_quest_script_structure(self):
         for zone in ZONES:
             quests = json.loads((SOURCE / (zone + ".json")).read_text(encoding="utf-8"))
@@ -125,6 +139,17 @@ class CovenantEvidenceTests(unittest.TestCase):
         choice["requires_objective"] = "two"
         with self.assertRaisesRegex(ValueError, "Wrong dialogue gate"):
             verify_dialogue(quests, contacts, {"npc": {}})
+
+    def test_dialogue_receipts_must_match_saved_actions_including_repeats(self):
+        lines = ['  dialogue "first"', 'Incorrect response left retry pending',
+                 '  dialogue "second"', '  dialogue "first"']
+        self.assertEqual(verify_dialogue_receipts(lines, ["first", "first", "second"]),
+                         dict(actions=3, distinct=2))
+        for expected in (["first", "second"], ["first", "second", "second"]):
+            with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, "Dialogue log"):
+                verify_dialogue_receipts(lines, expected)
+        with self.assertRaisesRegex(ValueError, "Malformed"):
+            verify_dialogue_receipts(['  dialogue "truncated'], [])
 
     def test_recognise_kill_xp_and_reject_duplicate_capture(self):
         epochs = set()

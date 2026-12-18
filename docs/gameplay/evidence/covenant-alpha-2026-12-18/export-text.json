@@ -1,5 +1,5 @@
 {
-  "root": "build/covenant-realm/covenant-crowns/alpha_20261218",
+  "root": "build/covenant-realm/covenant-crowns/alpha_review_20261218",
   "files": [
     {
       "path": "map/overview.json",
@@ -98,7 +98,7 @@
     },
     {
       "path": "playtest/world/gameplay/quest.json",
-      "sha256": "0bf168add40538b83b7d36f60706641f3f76714fb1766f97ae69fd5254ad7784",
+      "sha256": "d86a461469ce588c8fa617f23284935244224e335d049efa2312abda51d15ab4",
       "string_values": 6717
     },
     {

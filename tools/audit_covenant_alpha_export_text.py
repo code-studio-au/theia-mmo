@@ -16,6 +16,8 @@ import re
 
 SPOILERS = re.compile(r"\b(?:kel[’']?vari|nhal|oth[’']?varen|thes[’']?var|su[’']vareth|oma[’']vira|khor[’']vun|veilbreaker)\b", re.I)
 COACH = re.compile(r"\bcoach(?:es)?\b|\bcoach[- ](?:service|route|station|travel)\b", re.I)
+OLD_BOUNTY_SCOPE = re.compile(
+    r"\b(?:enemies of the Seven Roads|in the seven regions|twenty[- ]one camp leaders)\b", re.I)
 
 
 def walk(obj, location="$"):
@@ -87,6 +89,9 @@ def audit(root, *, full_realm=False, inventory=None):
     result = {"root": str(root), "files": [], "hits": [], "limitations":
               ["No binary or image text", "No runtime-only UI strings",
                "No proof of in-game dialogue timing or branch execution"]}
+    rules = [("premature_revelation", SPOILERS), ("superseded_coach_service", COACH)]
+    if full_realm:
+        rules.append(("superseded_bounty_scope", OLD_BOUNTY_SCOPE))
     for path in paths:
         data = path.read_bytes()
         doc = json.loads(data)
@@ -96,8 +101,7 @@ def audit(root, *, full_realm=False, inventory=None):
             if inventory is not None:
                 record = dict(file=path.relative_to(root).as_posix(), pointer=pointer, value=line)
                 inventory.write(json.dumps(record, ensure_ascii=False) + "\n")
-            for name, pattern in (("premature_revelation", SPOILERS),
-                                  ("superseded_coach_service", COACH)):
+            for name, pattern in rules:
                 if pattern.search(line):
                     result["hits"].append({"file": path.relative_to(root).as_posix(),
                                            "pointer": pointer, "rule": name,
