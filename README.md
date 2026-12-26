@@ -17,7 +17,8 @@ verified; [decisions](docs/DECISIONS.md) record the adopted direction.
 | Project | Purpose |
 | --- | --- |
 | [theia-story — README](https://github.com/code-studio-au/theia-story#readme) | The narrative home for the world bible, lore, campaigns, quests, zone briefs and NPC/character writing. It records canon decisions and approval states; narrative plans do not establish implemented gameplay. |
-| [theia-launcher — guide](docs/operations/GAME_LAUNCHER.md) | The Linux desktop launcher installs and updates the game, verifies release files, displays news and realm status, and starts hosted tester sign-in. Its source currently lives in [`apps/launcher/`](apps/launcher) in this repository. |
+| [theia-launcher — guide](docs/operations/GAME_LAUNCHER.md) | The Linux desktop launcher installs and updates the game, verifies release files, displays news and realm status, and starts hosted tester sign-in. The source and installer tooling live in the private [theia-launcher](https://github.com/code-studio-au/theia-launcher) project. |
+| [theia-releases](https://github.com/code-studio-au/theia-releases) | Public Linux installers, signed updates and game archives. |
 | [theia-website — README](https://github.com/code-studio-au/theia-website#readme) | The public Theia Online website, built with Astro and TypeScript and published through GitHub Pages. It contains game and world information, artwork, Markdown news articles, an RSS feed and download links. |
 
 Keep `theia-story` beside this checkout for local cross-repository documentation

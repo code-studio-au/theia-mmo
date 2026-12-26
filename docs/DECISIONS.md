@@ -4,6 +4,14 @@ Adopted decisions, with later explicit supersessions taking precedence. Historic
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+27 December 2026 — Separate launcher and public distribution
+
+Keep the game client and server here. Build and test the desktop launcher
+in the private launcher project. Serve public installers, signed feeds and
+client archives through the releases project. Keep licensed build inputs
+in the private asset repository. The protected game workflow signs one
+reviewed combination of client export, launcher commit and realm profile.
+
 18 December 2026 — Movement, melee outcomes and Covenant admission
 
 Remove both active dodge and passive melee dodge. Keep character-relative

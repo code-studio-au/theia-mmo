@@ -1,4 +1,4 @@
-name: Publish Linux downloads to GitHub Pages
+name: Sign Linux distribution for Theia releases
 
 on:
   workflow_dispatch:
@@ -17,6 +17,10 @@ on:
         type: string
       client_version:
         description: Approved client version in that export
+        required: true
+        type: string
+      launcher_commit:
+        description: Reviewed full commit at the tip of the private launcher main branch
         required: true
         type: string
       launcher_version:
@@ -43,20 +47,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: game-downloads-release
-    outputs:
-      feed_sha256: ${{ steps.stage.outputs.feed_sha256 }}
-      launcher_sha256: ${{ steps.stage.outputs.launcher_sha256 }}
-      launcher_feed_sha256: ${{ steps.stage.outputs.launcher_feed_sha256 }}
-      realm_feed_sha256: ${{ steps.stage.outputs.realm_feed_sha256 }}
-      news_sha256: ${{ steps.stage.outputs.news_sha256 }}
-      bundle_checksums: ${{ steps.stage.outputs.bundle_checksums }}
     permissions:
-      contents: write
+      contents: read
       actions: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
       - name: Verify candidate run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,16 +67,29 @@ jobs:
           run-id: ${{ inputs.candidate_run }}
           name: theia-linux-client-release
           path: ${{ runner.temp }}/client-export
+      - name: Get the private launcher using its read-only deploy key
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: code-studio-au/theia-launcher
+          ref: main
+          ssh-key: ${{ secrets.THEIA_LAUNCHER_SSH_KEY }}
+          persist-credentials: false
+      - name: Check launcher revision and version before building
+        env:
+          EXPECTED: ${{ inputs.launcher_commit }}
+          VERSION: ${{ inputs.launcher_version }}
+        run: |
+          [[ "$EXPECTED" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(cat apps/launcher/VERSION)" = "$VERSION"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: apps/launcher/native-auth/package-lock.json
+          package-manager-cache: false
       - name: Build the pinned Cognito SRP client
         working-directory: apps/launcher/native-auth
         run: npm ci --no-audit && npm run build && npm test
       - name: Sign and stage approved Linux downloads
-        id: stage
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.THEIA_RELEASE_SIGNING_KEY }}
           PUBLIC_REALM_PROFILE: ${{ vars.THEIA_PUBLIC_REALM_PROFILE }}
@@ -107,112 +114,25 @@ jobs:
           if [[ "$RELEASE_MODE" == update ]]; then
             test -n "$EXPECTED_PREVIOUS"
             release_args+=(--expected-previous "$EXPECTED_PREVIOUS")
+          elif [[ "$RELEASE_MODE" == first ]]; then
+            release_args+=(--initial-news release/previous-news.json)
+          else
+            exit 1
           fi
-          python3 tools/stage_hosted_release.py "$RUNNER_TEMP/client-export" "$RUNNER_TEMP/game-pages" \
+          mkdir "$RUNNER_TEMP/distribution"
+          python3 tools/stage_hosted_release.py "$RUNNER_TEMP/client-export" "$RUNNER_TEMP/distribution/pages" \
             --launcher-version "$LAUNCHER_VERSION" --signing-key "$key" \
             --native-auth-bundle apps/launcher/native-auth/dist/cognito-sign-in.cjs \
             --public-realm-profile "$RUNNER_TEMP/public-realm.json" \
             --launcher-notes="$LAUNCHER_NOTES" --client-notes="$CLIENT_NOTES" \
-            --github-bundles "$RUNNER_TEMP/archives" "${release_args[@]}"
-          cd "$RUNNER_TEMP/game-pages/downloads"
-          printf 'news_sha256=%s\n' "$(sha256sum release-news.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
-          printf 'feed_sha256=%s\n' "$(sha256sum development.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
-          printf 'launcher_sha256=%s\n' "$(sha256sum theia-launcher_amd64.deb | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
-          printf 'launcher_feed_sha256=%s\n' "$(sha256sum launcher.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
-          printf 'realm_feed_sha256=%s\n' "$(sha256sum realm.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
-          bundle_index="bundles/$CLIENT_VERSION.json"
-          {
-            printf 'bundle_checksums<<BUNDLE_CHECKSUMS\n'
-            sha256sum "$bundle_index"
-            printf 'BUNDLE_CHECKSUMS\n'
-          } >> "$GITHUB_OUTPUT"
-      - name: Publish and verify both immutable game archives before changing the feed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CLIENT_VERSION: ${{ inputs.client_version }}
-        run: |
-          set -euo pipefail
-          tag="client-$CLIENT_VERSION"
-          head=$(jq -er .head_sha "$RUNNER_TEMP/build.json")
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --target "$head" --prerelease --latest=false \
-              --title "Theia Online Linux client $CLIENT_VERSION" \
-              --notes "Install this development build through the signed Theia Online launcher." \
-              "$RUNNER_TEMP/archives/"*.zip
-          fi
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$head"
-          cd "$RUNNER_TEMP/archives"
-          for archive in *.zip; do
-            expected=${archive%.zip}
-            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
-            actual=$(curl --fail --silent --show-error --location --retry 4 --max-time 420 \
-              --proto '=https' --proto-redir '=https' \
-              "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$archive" | sha256sum)
-            test "${actual%% *}" = "$expected"
-          done
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+            --github-bundles "$RUNNER_TEMP/distribution/archives" "${release_args[@]}"
+          cd "$RUNNER_TEMP/distribution/pages/downloads"
+          sha256sum --check SHA256SUMS
+      - name: Export only signed downloads and the two game archives
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          path: ${{ runner.temp }}/game-pages
-
-  deploy:
-    needs: stage
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
-    steps:
-      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
-        id: pages
-      - name: Verify live feed, launcher and install bundles
-        env:
-          FEED_SHA256: ${{ needs.stage.outputs.feed_sha256 }}
-          LAUNCHER_SHA256: ${{ needs.stage.outputs.launcher_sha256 }}
-          LAUNCHER_FEED_SHA256: ${{ needs.stage.outputs.launcher_feed_sha256 }}
-          REALM_FEED_SHA256: ${{ needs.stage.outputs.realm_feed_sha256 }}
-          LAUNCHER_VERSION: ${{ inputs.launcher_version }}
-          NEWS_SHA256: ${{ needs.stage.outputs.news_sha256 }}
-          BUNDLE_CHECKSUMS: ${{ needs.stage.outputs.bundle_checksums }}
-        run: |
-          set -o pipefail
-          base=https://code-studio-au.github.io/theia-mmo/downloads
-          verify() {
-            local path="$1" expected="$2" actual
-            actual=$(curl --fail --silent --show-error --max-time 45 \
-              --header 'Cache-Control: no-cache' "$base/$path?build=$GITHUB_RUN_ID" | sha256sum) || return 1
-            [[ "${actual%% *}" == "$expected" ]]
-          }
-          verify_bundles() {
-            local digest path
-            while read -r digest path; do
-              verify "$path" "$digest" || return 1
-            done <<< "$BUNDLE_CHECKSUMS"
-          }
-          for attempt in {1..12}; do
-            if verify development.json "$FEED_SHA256" \
-              && verify launcher.json "$LAUNCHER_FEED_SHA256" \
-              && verify realm.json "$REALM_FEED_SHA256" \
-              && verify theia-launcher_amd64.deb "$LAUNCHER_SHA256" \
-              && verify "theia-launcher_${LAUNCHER_VERSION}_amd64.deb" "$LAUNCHER_SHA256" \
-              && verify release-news.json "$NEWS_SHA256" \
-              && verify_bundles; then
-              exit 0
-            fi
-            sleep 10
-          done
-          echo 'The live release does not yet match the approved artifact.' >&2
-          exit 1
-
-      - name: Rebuild the website with the verified release news
-        if: vars.ENABLE_WEBSITE_RELEASE_NEWS == 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.THEIA_WEBSITE_NEWS_TOKEN }}
-        run: |
-          if [[ -z "$GH_TOKEN" ]] || ! gh workflow run deploy.yml --repo code-studio-au/theia-website --ref main; then
-            echo '::warning::Game downloads are live. Dispatch the website workflow manually to import the signed release notes.'
-            exit 1
-          fi
+          name: theia-linux-distribution
+          path: ${{ runner.temp }}/distribution/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

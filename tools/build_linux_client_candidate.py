@@ -3,14 +3,14 @@ import argparse
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tarfile
 import tempfile
 
 from client_install import InstallError, copy_file, export, read_json, relative, version
 from linux_client_asset_bundle import unpack
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'apps' / 'launcher'))
-from hosted_release import MAX_RELEASE_BYTES
+
+# Public GitHub delivery accepts at most 4 GiB of installed payload.
+MAX_RELEASE_BYTES = 4 * 1024**3
 
 
 def build(repo, client, approval, output, release_version, *, asset_bundle=None):

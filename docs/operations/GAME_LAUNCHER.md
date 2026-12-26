@@ -6,9 +6,23 @@ artwork. The launcher then installs the game into a separate directory.
 **Play** opens hosted tester sign-in when a realm configuration is supplied.
 The game owns character selection and any enabled account registration.
 
+## Source and downloads
+
+The [private launcher project](https://github.com/code-studio-au/theia-launcher)
+owns the desktop application, authentication helper, Debian packaging, update
+tests and signed staging tools. [Theia releases](https://github.com/code-studio-au/theia-releases)
+hosts the public downloads. The game repository builds the client and holds
+the protected signing environment. Use the launcher repository for the
+packaging, sign-in and staging examples below. Use the game repository for
+client export, map preparation and server work.
+
+For the first installation after the move, install the
+[Linux package](https://code-studio-au.github.io/theia-releases/downloads/theia-launcher_amd64.deb)
+manually. Earlier launchers used the retired game-repository feed.
+
 ## Local development use
 
-Build the standalone launcher package with `dpkg-deb` available on the build
+From the launcher repository, build the standalone launcher package with `dpkg-deb` available on the build
 machine.
 
 ```sh
@@ -132,7 +146,12 @@ isolated Debian install for the live desktop administrator prompt.
 
 ## Covenant Linux releases
 
-The full realm client 0.1.0.17 requires launcher 0.1.21. Its 42,781 files
+The Ashen Reach client 0.1.0.18 uses launcher 0.1.23, the R17 map and
+gameplay catalogues, 606 contacts and 67,944 actors. The pre-migration R16
+asset bundle has incompatible melee data. Check the client configuration,
+world ID, gateway release and saved-state compatibility together.
+
+The previous full realm client 0.1.0.17 required launcher 0.1.21. Its 42,781 files
 exceed the previous file count and metadata limits. Allow up to 50,000 files,
 12 MiB of decoded metadata, a 16 MiB signed envelope and 4 GiB of installed
 content for GitHub delivery. The Pages budget is unchanged. Check the launcher
@@ -143,7 +162,7 @@ Older launchers discover the launcher update first through the existing
 Pages feed. The R9 runtime contains over 16,000 files. Its installed size
 exceeds the Pages quota. Pages still serves the signing metadata, installer,
 news, realm profile and bundle index. The two game archives live on the
-public `client-<version>` release of this repository. The launcher checks
+public `client-<version>` release of `theia-releases`. The launcher checks
 both SHA-256 hashes and each individual file against the signed manifest
 before activation. A cancelled or corrupt update keeps the previous installation.
 
@@ -174,7 +193,7 @@ archive hashes. Choose a new version to change any package bytes.
 ## Development downloads on GitHub Pages
 
 P6-09 adds an online release source for Linux AMD64. A launcher package built
-with an Ed25519 public key checks the Development feed on the game repository's
+with an Ed25519 public key checks the Development feed on the releases repository's
 GitHub Pages project. It verifies the signed metadata before offering **Install
 Game** or **Update Game**. The feed versions the executable, UI, character,
 equipment, animation, objects, audio, gameplay and each terrain zone independently
@@ -261,42 +280,29 @@ repository. Pass the exact Git commit as
 `asset_commit` when building. The workflow verifies the pinned archive and
 exports separate files. The launcher still downloads individual content blobs.
 
-Deliver client builds for playtesting through the signed GitHub Pages feed so
-testers can install and update from the launcher. A client release is ready
-when the public update is verified and the hosted realm accepts its version.
+### Publish a Linux build
 
-Theia's public playtest uses the full authored gameplay export. Generate the
-client and server arguments with `python3 tools/theia_playtest_profile.py
-<client|server> <payload>`. Launch uses the signed profile automatically.
-The release check verifies NPC contacts, loot, inventory, journal, progression,
-combat abilities and effects, chat, parties, and the terrain-matched Covenant
-map, which covers seven zones including Millhaven. Keep the approved map and
-spell feedback data in `release/theia/`.
-
-1. Enable GitHub Actions as the Pages source on `theia-mmo`. Protect the
-   `game-downloads-release` environment and configure its Ed25519
-   `THEIA_RELEASE_SIGNING_KEY` secret.
-2. Dispatch **Build Linux client release candidate** on `main`. It verifies
-   the approved files and optional asset bundle by size and hash and uploads
-   `theia-linux-client-release`.
-   Smoke-test the exact export on a clean Linux install before approving it.
-3. Dispatch **Publish Linux downloads to GitHub Pages** with the candidate run
-   and versions. Choose `first` only when the feed does not exist. For an
-   `update`, enter the exact previous client version. The publisher verifies
-   it and carries its live files forward before replacing the Pages artifact.
-   Set `THEIA_PUBLIC_REALM_PROFILE` on the `game-downloads-release` environment
-   to the reviewed public Theia profile. Include the deployed client's version,
-   its runtime arguments, the public Cognito and gateway details, and the
-   public TLS certificate in PEM form as `certificate`. The signed profile is
-   published with the client. Keep tester credentials and private keys outside
-   this profile. Staging requires a version match and checks the referenced
-   runtime paths against the approved payload.
-   Check the archive sizes and the installed client hash against the reviewed
-   export. Previous per-file delivery builds support local patch rehearsal.
-4. After post-deploy verification passes for the live feed, stable installer
-   and executable, set `ENABLE_LINUX_DOWNLOADS=true` in `theia-website` and
-   dispatch the website deployment. The site build verifies the live links.
-   Future releases use the same website link.
+1. Verify the reviewed exports and pins on `theia-mmo/main`. Use the
+   `game-downloads-release` environment on main. It holds the signing key,
+   the public realm profile, and separate read-only deploy keys for the
+   assets and launcher repositories. Register the launcher's key as
+   `THEIA_LAUNCHER_SSH_KEY`. Keep the launcher source out of the game tree.
+2. Dispatch **Build Linux client release candidate** with the new client
+   version and exact private asset commit. Verify the report, world digest,
+   and package contents. Match the server and the public realm profile to
+   this client. Rehearse any save migration before changing live admission.
+3. Dispatch **Sign Linux distribution for Theia releases** on main. Supply
+   the successful candidate run, client and launcher versions, reviewed
+   launcher main commit, and notes for changed products. Check the two
+   commits before approving. Choose `first` only to initialise the new
+   downloads feed with the previous signed news history. For updates,
+   supply the exact prior client version. The job produces
+   `theia-linux-distribution` with just the Pages tree and game archives.
+4. Follow the [release publishing steps](https://github.com/code-studio-au/theia-releases#publishing)
+   with the signing run ID. Check the public signatures, installer,
+   archives and clean installation. Then deploy `theia-website` with
+   downloads and release news enabled. Confirm matching gateway admission
+   separately from package delivery.
 
 The candidate workflow builds the client with `public-client`. Bare starts and
 development preview modes require a development build. The public build allows
@@ -324,21 +330,9 @@ One-time setup after the first verified publish:
    signing **public** key as base64-encoded Ed25519 DER (SPKI). Dispatch
    the normal website workflow once to backfill the posts. The website uses
    the public key only.
-2. To dispatch future website builds automatically, set
-   `ENABLE_WEBSITE_RELEASE_NEWS=true` on the game publisher's `github-pages`
-   environment. Add the `THEIA_WEBSITE_NEWS_TOKEN` secret there. Use a
-   fine-grained token authorized for `code-studio-au/theia-website` with
-   **Actions: write** only (plus required Metadata read). This token runs
-   the existing website workflow on main after the game files and news are
-   verified live. It does not need Contents write or access to AWS.
-
-If the automatic dispatch fails, the game release is already live. Retry
-the website workflow manually; it reimports the same archive and produces the
-same articles and RSS entries. Do not republish the same game versions. A
-hand-written article with the matching version takes precedence in the
-website build. No per-release edit to the website or the download manifest
-is required.
-
+2. Run the website deployment on main after the downloads are verified.
+   Retrying the site build imports the same signed archive. Hand-written
+   posts take precedence over automatic notes for matching versions.
 
 Local HTTPS tests cover install, partial transfer resume, executable-only and
 single-zone updates, corruption rejection and rollback. The update tests assert
@@ -354,10 +348,10 @@ a loopback callback. The provider confirms the account using the access token.
 The launcher reports success without retaining the token, waking a realm or
 launching a game session.
 
-Run the two-account check against the existing owned Keycloak SDK:
+In the launcher checkout, run the two-account check with the local Keycloak SDK:
 
 ```sh
-python3 tools/qualify_launcher_test_sign_in.py
+python3 tools/qualify_launcher_test_sign_in.py --identity-sdk /path/to/identity-sdk
 ```
 
 Add `--desktop` to open the launcher and select **Settings → Test Sign-in**.
@@ -406,8 +400,8 @@ Click outside the sign-in panel or press Escape to cancel. Passwords and Cognito
 tokens stay in process memory. The
 gateway and game server still validate the tester group and play scope.
 
-The Pages workflow builds and includes the native helper in the signed launcher
-package. For local source testing, run the following from the repository root.
+The signing workflow builds and includes the native helper in the signed launcher
+package. For local source testing, run the following from the launcher repository root.
 Public launcher packages with the native helper require `/usr/bin/node` version
 18 or later.
 
@@ -444,48 +438,3 @@ address and preserve `Origin` and `Authorization`. Set the website Actions
 variable `THEIA_CHARACTER_API_ORIGIN` to the HTTPS origin after verifying the
 route and then rebuild GitHub Pages. The profile remains available with its
 offline message while the host is stopped.
-
-## Launcher artwork
-
-The launcher uses a graded [harbour](../../content/ui/frontend/launcher-harbour-v2.png)
-and [adventurer portrait](../../content/ui/frontend/launcher-adventurer-v2.png).
-Both were edited with the built-in ImageGen tool using the website's homepage
-art as the lighting and colour reference.
-
-**Harbour prompt**
-
-```text
-Use case: style-transfer.
-Asset type: wide fantasy harbour background for the Theia launcher.
-Image 1 is the exact edit target. Image 2 is a lighting and color reference
-from the website only.
-Apply an extremely subtle grade to image 1. Soften the brightest sky, pale
-stone and lake reflections, pull vivid electric blue and cyan back slightly
-toward the website's quieter blue and slate, and give the light the
-reference's warm natural daylight. Keep the image luminous and readable with
-open shadows and crisp details. Preserve the original very wide 2.1:1
-framing, left tree and arch, bridges, mountains, city, banners, lake and
-crop as precisely as possible. Preserve the whole composition and all
-existing content. Add no people, words, overlays, or new objects. Output
-only the edited opaque landscape, as close to the original dimensions as
-possible.
-```
-
-**Adventurer prompt**
-
-```text
-Use case: identity-preserve.
-Asset type: existing foreground character overlay for the Theia launcher.
-Image 1 is the exact edit target, the brunette woman in navy-and-gold
-Covenant armour. Image 2 is the website's reference for lighting and colour
-only.
-Give image 1 the same extremely subtle softer grade as the website: pull
-back shiny gold highlights a little, slightly quiet the bright blue, and
-keep the face naturally warm and clearly legible. This is a colour and
-contrast pass, not a redesign. Keep the exact woman, face, hair, expression,
-proportions, profile pose looking right, blue cape and tree emblems,
-clothing and silhouette. Keep her in the same place and the same tall 2:3
-crop, with the same soft edge treatment and transparent surround fit for
-layering over the harbour. Output a genuinely transparent PNG. Do not add a
-scene, extra characters, or text.
-```

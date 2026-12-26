@@ -5,8 +5,6 @@ on:
     paths:
       - infrastructure/gateway/**
       - infrastructure/aws/**
-      - apps/launcher/realm_gateway.py
-      - tools/test_realm_gateway.py
       - .github/workflows/theia-realm-gateway.yml
   workflow_dispatch:
     inputs:
@@ -50,7 +48,6 @@ jobs:
       - run: cargo fmt --manifest-path infrastructure/gateway/Cargo.toml --check
       - run: cargo clippy --locked --manifest-path infrastructure/gateway/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path infrastructure/gateway/Cargo.toml
-      - run: python3 -m unittest discover -s tools -p test_realm_gateway.py
       - run: bash infrastructure/gateway/package.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

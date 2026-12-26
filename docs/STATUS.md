@@ -4,6 +4,18 @@ Dated implementation and verification evidence. Historical next steps and permis
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+27 December 2026 — P6-09 launcher and client distribution
+
+Desktop launcher development moved to the separate launcher repository. The
+[distribution runbook](operations/GAME_LAUNCHER.md) documents the handoff
+from the protected game build and signing jobs to the public downloads project.
+Client 0.1.0.18 uses the R17 Ashen Reach export and the reviewed player runtime.
+The previous R16 payload fails the updated ordinary melee schema check.
+Local Linux configuration for R17 verified collision, 606 contacts and 67,944
+actors. The R17 export text audit passed for 115,738 string values. Its quest
+and dialogue checks used the matching 18 December Story snapshot. Later Story
+drafts require separate review. These checks do not establish hosted admission.
+
 18 December 2026 — P2-11, P3-12 NPC mouse interaction
 
 At the [Ashen Reach pier](../content/zones/covenant/CONTINENT.md#visit-ashen-reach),

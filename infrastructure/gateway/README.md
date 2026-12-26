@@ -14,12 +14,12 @@ Use Rust 1.99, Node 26, the Rust x86_64 Linux musl target, musl-gcc and zip.
 
 ```sh
 cargo test --locked --manifest-path infrastructure/gateway/Cargo.toml
-python3 -m unittest discover -s tools -p test_realm_gateway.py
 bash infrastructure/gateway/package.sh
 (cd infrastructure/aws && npm ci --ignore-scripts && npm run check && npm test &&
   npm run synth -- --app 'node bin/theia-realm-gateway.ts' --quiet)
 ```
 
+The launcher repository tests its gateway client in its own Linux workflow.
 The package builds a static AL2023 Lambda bootstrap and the Linux host
 controller. The CDK template can be synthesized without AWS credentials. The
 workflow uploads the artifacts and the template even when deployment is disabled.

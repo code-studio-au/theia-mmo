@@ -115,8 +115,8 @@ jobs:
                                            cwd=payload, text=True, timeout=480)
           report = json.loads(output[output.rfind('\n{') + 1:])
           verify_report(report)
-          if report['population']['count'] != 67944 or report['contacts'] != 584:
-              raise SystemExit('The candidate does not contain the reviewed Covenant R16 population')
+          if report['population']['count'] != 67944 or report['contacts'] != 606:
+              raise SystemExit('The candidate does not contain the reviewed Covenant R17 population')
           if bytes(report['world']).hex() != profile['gateway']['content']:
               raise SystemExit('The exported client and signed realm profile disagree on gameplay identity')
           print('Verified the full Theia playtest with the public realm’s runtime configuration')

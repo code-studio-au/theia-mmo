@@ -1,37 +1,23 @@
-name: Linux launcher release checks
+name: Linux client release checks
 
 on:
   pull_request:
     paths:
       - .github/workflows/*linux*release*.yml
       - .github/workflows/publish-pages-downloads.yml
-      - apps/launcher/**
       - tools/client_install.py
-      - tools/package_client_launcher.py
-      - tools/stage_hosted_release.py
       - tools/build_linux_client_candidate.py
       - tools/linux_client_asset_bundle.py
-      - tools/retain_pages_release.py
-      - tools/release_news.py
       - tools/test_*client*.py
-      - tools/test_hosted_release.py
-      - tools/test_cognito_native.py
   push:
     branches: [main]
     paths:
       - .github/workflows/*linux*release*.yml
       - .github/workflows/publish-pages-downloads.yml
-      - apps/launcher/**
       - tools/client_install.py
-      - tools/package_client_launcher.py
-      - tools/stage_hosted_release.py
       - tools/build_linux_client_candidate.py
       - tools/linux_client_asset_bundle.py
-      - tools/retain_pages_release.py
-      - tools/release_news.py
       - tools/test_*client*.py
-      - tools/test_hosted_release.py
-      - tools/test_cognito_native.py
 
 permissions:
   contents: read
@@ -45,17 +31,7 @@ jobs:
         with:
           persist-credentials: false
       - run: test -x /usr/bin/dpkg-deb && test -x /usr/bin/openssl && test -x /usr/bin/zstd && test -x /usr/bin/strip && test -x /usr/bin/readelf && test -x /usr/bin/cc
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: apps/launcher/native-auth/package-lock.json
-      - name: Test native Cognito sign-in
-        working-directory: apps/launcher/native-auth
-        run: npm ci --no-audit && npm run build && npm test
-      - name: Verify candidate packaging, signed updates and Pages retention
+      - name: Check the approved export and client install format
         run: |
-          umask 022
-          for suite in test_linux_client_candidate.py test_client_install.py test_client_launcher.py test_hosted_release.py; do
-            python3 -m unittest discover -s tools -p "$suite"
-          done
+          python3 -m unittest discover -s tools -p test_linux_client_candidate.py
+          python3 -m unittest discover -s tools -p test_client_install.py
