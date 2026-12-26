@@ -184,11 +184,28 @@ archive size and SHA-256 pinned in `release/linux-client-files.json`.
 Use the four matching chart files under `release/theia/zone-map` and check
 feedback cue coverage against the exported abilities.
 
+Prepare patrols in a separate server copy after staging the shared runtime.
+The exporter replaces the editor's local heightfield path in `zone.json`,
+which changes the population input hash. A cache from the original playtest
+will fail server startup. Choose a fresh destination for the server copy.
+
+```sh
+cp -a SHARED SERVER
+target/release/theia-server --prepare-field-routes SERVER
+```
+
+Keep `SERVER/field-routes.bin` on the server only. Pin the reported
+`THEIA_FIELD_ROUTES_SHA256` in the deployment. Check the account server's
+`account_game_ready` world ID against the packaged client's configuration
+report before opening admission. For R17, also expect 66,726 verified field
+homes, 67,944 actors and 606 contacts.
+
 Use the signed publication steps below with a successful main build and its
-exact profile. The protected publisher creates the versioned prerelease and
+exact profile. The public releases workflow creates the versioned prerelease and
 verifies public archive downloads before deploying Pages. It leaves the last
-release available. An existing tag must match the candidate commit and the
-archive hashes. Choose a new version to change any package bytes.
+release available. The release tag identifies the distribution repository
+revision. Record the game commit and candidate run separately. Existing archive
+hashes must match. Choose a new version to change any package bytes.
 
 ## Development downloads on GitHub Pages
 

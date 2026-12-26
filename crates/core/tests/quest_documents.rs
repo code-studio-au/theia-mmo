@@ -60,7 +60,11 @@ fn explicit_read_kind_requires_schema_four_known_document_and_count_one() {
         1
     );
     documents.validate_quests(&catalog).unwrap();
-    for schema in [1, 2, 3, 7] {
+    let mut compatible = value.clone();
+    compatible["schema"] = json!(7);
+    let current = Catalog::from_json(&serde_json::to_vec(&compatible).unwrap()).unwrap();
+    documents.validate_quests(&current).unwrap();
+    for schema in [1, 2, 3, 8] {
         let mut bad = value.clone();
         bad["schema"] = json!(schema);
         assert!(Catalog::from_json(&serde_json::to_vec(&bad).unwrap()).is_err());

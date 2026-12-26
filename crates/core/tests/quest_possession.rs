@@ -63,7 +63,10 @@ fn schema_consume_flag_final_stage_and_all_completion_are_explicit() {
             .objectives()[0]
             .consume_on_turn_in()
     );
-    for schema in [1, 2, 7] {
+    let mut compatible = v.clone();
+    compatible["schema"] = json!(7);
+    assert_eq!(parse(&compatible).unwrap().schema(), 7);
+    for schema in [1, 2, 8] {
         let mut bad = v.clone();
         bad["schema"] = json!(schema);
         assert!(parse(&bad).is_err());
