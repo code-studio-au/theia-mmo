@@ -4,6 +4,87 @@ Dated implementation and verification evidence. Historical next steps and permis
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+18 December 2026 — P2-11, P3-12 NPC mouse interaction
+
+At the [Ashen Reach pier](../content/zones/covenant/CONTINENT.md#visit-ashen-reach),
+clicks on the Expedition Purser missed after the animated character
+loaded. The client now keeps the invisible, nonblocking capsule for
+picking. The name and quest marker also select the same observed contact.
+Left-click shows an interaction or distance prompt. Right-click and **F**
+use the existing server dialogue checks.
+
+The Linux release client suite passed 407 tests with eight ignored.
+Formatting and workspace Clippy with warnings denied passed. An isolated Orc session on X11 at
+1280×800 with Mesa 26.3.2 llvmpipe Vulkan verified selection on the body
+and name. Right-click on the body, head, name and quest marker opened the
+purser's dialogue, as did **F**. The server accepted all ten dialogue
+requests. After opening the offer from the marker, a mouse click on
+**Accept** put **A Watch Without Wagons** in the journal at revision 1
+with status **Active**. This covers one contact on the full realm with
+software rendering. Hardware GPU and Windows checks remain open.
+
+18 December 2026 — P1-10, P3-07/11/12/13/15, P4-02, P5-08/09/17/19
+
+[Ashen Reach](../content/zones/covenant/CONTINENT.md#visit-ashen-reach) is
+part of the local R17 full Covenant realm. Grading stayed within 3.47 km²
+of previously unassigned land. The export contains 606 contacts, 194 quests,
+198 landmarks and 66,726 admitted field homes. A direct comparison with
+the reviewed R16 export found all 192 prior quest definitions and all 584
+prior dialogue profiles and placements unchanged. The expedition quests are provisional gameplay
+bindings outside the 150 registered Covenant and 42 local quests.
+
+The Linux server completed both visits with Orc, Halfling, Vaelari and
+Vorrath characters. After simulated pier arrival each run used movement
+commands, four operator rides, the lookout and the quarry. All four
+backpacks and journals matched after a database restart. The second quest
+required the first turn-in, reading the haul slip and returning it to the
+captain. Both visits award zero XP. The 20–25 and 25–30 story chapters
+still need mainland departures, level gates and progression tuning.
+
+The mandatory Human, Dwarf, Aelari and Korrath regression runs recovered
+21, 26, 20 and 26 completions respectively, including Q035 and Q036. All
+four reached level 20 with 9,650 XP. Those runs skipped travel. All five
+`covenant_travel` checks passed separately, covering 283 roads in both
+directions (105,574 m each way), 118 interior and public routes, 606
+contact approaches, ten quest markers and five escort paths.
+
+The R17 text audit passed across 115,738 exported string values. It excludes
+image text, runtime-only prompts and dialogue timing. Linux client tests
+used isolated X11 displays, 1280×800 and software Vulkan on Mesa 26.3.2
+llvmpipe. At the same pier an Orc saw 198 landmarks and 21 pins and
+accepted **A Watch Without Wagons**. A Human saw the same coast with
+192 landmarks, 20 pins, the public realm title and no expedition offer.
+Checks also opened dialogue with the expedition captain, dockhand,
+quarry forewoman and Covenant gate sentry. The tests used local entry
+coordinates. One garrison entry by a tower disconnected. Entry in the
+open gate lane passed. The client now publishes complete frame reports
+by rename after a reader observed a partial write during this check.
+In a separate packaged-client run, a fresh Orc used the saved pier
+arrival at X 9344, Z 14816 with no checkpoint override and accepted
+the first quest from the purser. All nine alternate starts retained
+the full world and gameplay catalogue.
+
+The ore lift uses two dialogue buttons and a server transfer between
+static aprons 202 m apart vertically. The client rode both ways and
+landed beside the operator within interaction range. These checks leave
+full client quest runs, native hardware performance, Windows and
+hosted multiplayer open. Northwatch can reuse the same map filter with
+the alliances reversed when its continent is built.
+
+Formatting and denied-warning workspace Clippy passed on Linux. The
+targeted Rust run passed 862 tests, including 22 PostgreSQL journal
+contracts, 17 client map tests and 11 editor inspector tests. It left
+25 tests ignored. The five travel checks above ran separately. All 156
+Covenant Python tests and ten audit tests passed with the Seven Roads
+fixtures and the R17 continental draft selected for their respective tests.
+
+Applying the older Seven Roads spacing checks to the continental export
+also identified two existing differences outside Ashen Reach. Group
+102013 has a home 14.11 m from a road centreline against a 15 m buffer.
+Group 103055 has 0.31 m trunk clearance against a 0.41 m buffer. Both
+first failures reproduced at the same positions on the reviewed R16
+export. This change preserves those placements and the original tests.
+
 18 December 2026 — P3-11/12
 
 The [Covenant export and playthrough report](gameplay/evidence/covenant-alpha-2026-12-18/README.md)

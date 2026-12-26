@@ -214,8 +214,22 @@ def verify(realm, story):
     links = plan["campaign"]
     campaign = {b["id"] for b in links.values()}
     local = set(plan["local"])
+    visits = set()
+    if catalogue["schema"] >= 7:
+        order = ["theia.ashen.watch", "theia.ashen.quarry"]
+        require(set(plan["expeditions"]) == {"orc", "halfling", "vaelari", "vorrath"} and
+                all(route["order"] == order for route in plan["expeditions"].values()),
+                "Wrong Dominion itinerary")
+        visits = set(order)
+        require({q["id"] for q in quests.values() if "alliance" in q} == visits
+                and all(quests[key]["alliance"] == "dominion" and quests[key]["experience"] == 0 and
+                        quests[key]["prerequisites"] == order[:i] for i, key in enumerate(order)),
+                "Ashen Reach admission or progression differs")
+        require(not any(visits.intersection(quests[key]["prerequisites"]) for key in campaign | local),
+                "Covenant quest depends on a Dominion expedition")
     require(len(campaign) == len(links) == 150 and len(local) == len(plan["local"]) == 42 and
-            campaign.isdisjoint(local) and campaign | local == quests.keys(), "Campaign/local overlap or gap")
+            campaign.isdisjoint(local) and visits.isdisjoint(campaign | local)
+            and campaign | local | visits == quests.keys(), "Campaign, local or expedition overlap or gap")
     routes = {}
     for race, name in HOMELANDS.items():
         rows = register(story / f"Theia/Characters/{name}_1_20_Zone_NPC_Register.md")
@@ -229,6 +243,8 @@ def verify(realm, story):
                   quest_sha256=sha256(path.read_bytes()).hexdigest(), catalogue_revision=catalogue["revision"],
                   campaign=len(campaign), local=len(local), speakers=len(contacts), routes=routes,
                   dialogue_objectives=verify_dialogue((quests[k] for k in campaign), contacts, placements),
+                  expedition_quests=len(visits),
+                  expedition_dialogue=verify_dialogue((quests[k] for k in visits), contacts, placements),
                   human=human, beta_planning=beta)
     return report, catalogue, plan
 
@@ -361,7 +377,7 @@ def verify_runs(root, realm, report, catalogue, plan):
             checks[f"{folder}/{race}"], _ = verify_run(root/folder/race, catalogue, ids, race, grants, digest,
                                                         progression, epochs)
     required = [plan["campaign"][ref]["id"] for ref in plan["main"]]
-    ids = [q["id"] for q in catalogue["quests"]]
+    ids = [q["id"] for q in catalogue["quests"] if q.get("alliance") != "dominion"]
     selected = set()
     for mode in ("main", "all", "alternate"):
         checks[mode], choices = verify_run(root/"catalogues"/mode, catalogue, required if mode == "main" else ids,

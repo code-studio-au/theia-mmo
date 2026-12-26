@@ -34,7 +34,16 @@ def relief(g):
     return Image.fromarray(np.clip(rgb,0,255).astype('uint8')).convert('RGBA')
 
 
-def chart(dest,zone,g,layer,landmarks):
+def chart(dest,zone,g,layer,landmarks, *, label_alliances=None):
+    # The world geometry and relief are shared. Put restricted names and pins
+    # in the live UI only, including the major destination's gold diamond.
+    rules = label_alliances or {}
+    def label(row, region):
+        return dict(row, alliance=rules[region]) if region in rules else row
+    names = zone['imported_terrain']['regions']['map']['names']
+    regions = [label(row, row['id']) for row in names]
+    landmarks = [label(row, int(g.mask[int(row['xz'][1]//8), int(row['xz'][0]//8)]))
+                 for row in landmarks]
     dest.mkdir()
     image = relief(g)
     x0,_,z0 = zone['origin']
@@ -70,7 +79,7 @@ def chart(dest,zone,g,layer,landmarks):
     local = dest/'local.png'
     image.save(local)
     for mark in landmarks:
-        if mark['major']:
+        if mark['major'] and 'alliance' not in mark:
             x,y = [v/8 for v in mark['xz']]
             draw.polygon([(x,y-7),(x+6,y),(x,y+7),(x-6,y)],(251,210,101),outline=(71,45,33),width=2)
             draw.ellipse((x-2,y-2,x+2,y+2),fill=(160,64,32))
@@ -81,4 +90,4 @@ def chart(dest,zone,g,layer,landmarks):
     write(dest/'overview.json',dict(schema=2,title='The Covenant Realm',bounds=BOUNDS,
           entry_pitch_degrees=12,north_positive_z=False,landmarks=landmarks,
           local_chart_sha256=list(hashlib.sha256(local.read_bytes()).digest()),
-          regions=source['regions']['map']['names'],terrain_identity=source['identity']))
+          regions=regions,terrain_identity=source['identity']))

@@ -291,6 +291,9 @@ class ContactWardrobe(unittest.TestCase):
         for pack in covenant_quests_aelari, covenant_quests_dwarf, covenant_quests_korrath:
             planned.update(pack.CONTACTS)
         planned.update(SHARED_CAST)
+        planned.update('ashen-'+key for key in ('purser','lower','upper','captain','watch','scout',
+                                                'surveyor','north','south','smith','pier','dockhand',
+                                                'stevedore','foreman','miner','stonecut','hauler','gate','relief','warden','stores','patrol'))
         planned.update('road-stop-'+code.lower() for code in STOPS)
         planned.update(f'road-traveller-{i}' for i in range(len(TRAVELLERS)))
         planned.update(guide[0] for guide in GUIDES)

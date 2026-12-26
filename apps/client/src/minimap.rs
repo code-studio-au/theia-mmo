@@ -512,6 +512,15 @@ pub(crate) fn player_heading(world: &mut World, state: &theia_network::client::S
         .map_or(0., |t| t.rotation.to_euler(EulerRot::YXZ).0)
 }
 
+pub(crate) fn heading_text(world: &mut World) -> Option<String> {
+    world
+        .query::<(&MapCaption, &Text)>()
+        .iter(world)
+        .find_map(|(caption, label)| {
+            matches!(caption, MapCaption::Heading).then(|| label.0.clone())
+        })
+}
+
 fn present(world: &mut World) {
     let started = Instant::now();
     present_inner(world);
@@ -575,16 +584,24 @@ fn present_inner(world: &mut World) {
     let update = map.epoch != Some(epoch) || now - map.updated >= 0.25;
     if update {
         let started = Instant::now();
-        let title = crate::zone_map::area_title(world, position)
+        let title = crate::zone_map::area_title(world, position, crate::zone_map::viewer(&state))
             .unwrap_or("Local Area")
             .to_owned();
         let coords = coordinates(position);
-        for (caption, mut label) in world.query::<(&MapCaption, &mut Text)>().iter_mut(world) {
+        for (caption, mut label, mut font) in world
+            .query::<(&MapCaption, &mut Text, &mut TextFont)>()
+            .iter_mut(world)
+        {
             let value = match caption {
                 MapCaption::Heading => &title,
                 MapCaption::Coordinates => &coords,
             };
             if label.0 != *value {
+                // Leave room for the plate ornaments around longer realm titles.
+                if matches!(caption, MapCaption::Heading) {
+                    font.font_size =
+                        FontSize::Px(if value.chars().count() > 15 { 12. } else { 15. });
+                }
                 label.0.clone_from(value);
             }
         }
@@ -668,7 +685,7 @@ fn present_inner(world: &mut World) {
             .map(|d| d.0.as_ref()),
     )
     .into_iter()
-    .filter_map(|(phase, position, _)| Some((phase, view.project(position)?)))
+    .filter_map(|(phase, guide, _)| Some((phase, view.project(guide.position)?)))
     .filter(|(_, point)| {
         !world.contains_resource::<crate::fantasy_ui::Skin>()
             || projection::circle_contains(*point, 15.)

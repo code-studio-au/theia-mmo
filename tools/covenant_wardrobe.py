@@ -1,4 +1,4 @@
-"""Dress Covenant residents and human adversaries in Sidekick V1.
+"""Dress Covenant residents, Dominion visitors and human adversaries in Sidekick V1.
 
 The authoring catalogue gives the meshes readable names. Only the checked-in
 player wardrobe supplies wire indices. Nothing here adds a new body or mesh.
@@ -109,8 +109,6 @@ def _wardrobes():
     presets = {p['id']: p['pack'] for p in source['presets']}
     wardrobes = {}
     for race, row in enumerate(WIRE['races']):
-        if row['id'] not in RACES.values() and row['id'] != 'human':
-            continue
         table = WIRE['parts'][row['parts']]
         choices = {}
         for slot, ids in table.items():
@@ -143,6 +141,24 @@ def _swatches(skin, hair, eye, livery):
     for i, prop in enumerate(WIRE['palette']):
         packed[i//2] |= cells.get(prop, 0) << (4 * (i % 2))
     return packed
+
+
+def expedition_appearance(race_id, outfit, hair, female, armoured=False):
+    """Use the expedition's livery over each Dominion preset's own face and skin."""
+    race, slots, choices = _wardrobes()[race_id]
+    body = {slot: outfit for slot in BODY}
+    if armoured:
+        body.update({slot: outfit for slot in ARMOUR})
+    body[2] = hair
+    parts = [choices[slot, body[slot]] if slot in body else 0 for slot in slots]
+    livery = (WINE, CHARCOAL, BRASS) if armoured else (LEATHER, WINE, COPPER)
+    colours = _swatches(0, 0, 0, livery)
+    # The ordinary resident palette lightens two hair highlights. Keep the
+    # entire preset palette for faces and hair on the visiting races.
+    for i, prop in enumerate(WIRE['palette']):
+        if prop < 42:
+            colours[i//2] &= ~(15 << (4 * (i % 2)))
+    return validate(dict(schema=4, race=race, female=female, parts=parts, colours=colours))
 
 
 def appearance(code, slug, name, role):

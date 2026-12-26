@@ -123,7 +123,9 @@ impl Game {
             .clone();
         let p = &loot["ground"]["position"];
         let [x, z] = point(p);
-        self.go_to_feet([x, p[1].as_f64().unwrap(), z]).await?;
+        if self.data["walking"] != true {
+            self.go_to_feet([x, p[1].as_f64().unwrap(), z]).await?;
+        }
         let pos =
             theia_core::coordinates::GlobalPosition::new([x, p[1].as_f64().unwrap(), z]).unwrap();
         if !self.world.ground_pickup_eligible(self.actor, pos) {
@@ -431,19 +433,23 @@ impl Game {
         Ok(())
     }
     pub(super) async fn read_document(&mut self, o: &V) -> Result<()> {
+        let document = id(s(&o["document"]));
+        let item = self
+            .documents
+            .catalog()
+            .document(&document)
+            .ok_or("Unknown document")?
+            .item();
         let slot = self
             .bag
             .slots()
             .iter()
-            .position(|s| {
-                s.as_ref()
-                    .is_some_and(|x| x.item().as_str() == "theia.dev.roadside-orders")
-            })
-            .ok_or("no orders")? as u8;
+            .position(|slot| slot.as_ref().is_some_and(|stack| stack.item() == item))
+            .ok_or("Document missing from backpack")? as u8;
         let cmd = db::DocumentOpenCommand {
-            request_id: NonZeroU128::new(1 << 90).unwrap(),
+            request_id: NonZeroU128::new((1 << 90) + u128::from(self.head)).unwrap(),
             profile_hash: self.documents.hash(),
-            document: id(s(&o["document"])),
+            document,
             expected_revision: self.bag.revision(),
             slot,
         };

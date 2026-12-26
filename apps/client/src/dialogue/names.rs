@@ -1,5 +1,6 @@
 //! Friendly NPC overhead names and roles, anchored to the rendered contact.
 use super::*;
+use crate::world_input::{ContactLabel, Selection};
 use theia_core::{content::ContentId, identity::EntityKey};
 
 pub(crate) const ANCHOR_HEIGHT: f32 = 1.15;
@@ -7,6 +8,8 @@ pub(crate) const HEIGHT: f32 = 48.;
 const WIDTH: f32 = 232.;
 #[derive(Component)]
 struct Nameplate(ContentId);
+#[derive(Component)]
+struct Role(String);
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct LayoutReady;
 #[derive(Resource, Default)]
@@ -47,7 +50,8 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Startup, setup.after(super::setup));
     app.add_systems(
         PostUpdate,
-        present
+        (present, interaction_hint)
+            .chain()
             .in_set(LayoutReady)
             .after(crate::camera::sync_camera_global)
             .before(bevy::ui::UiSystems::Layout),
@@ -101,7 +105,8 @@ fn label(commands: &mut Commands, marker: Nameplate, name: &str, role: &str) {
                         align_items: AlignItems::Center,
                         ..default()
                     },
-                    Pickable::IGNORE,
+                    ContactLabel::default(),
+                    Pickable::default(),
                 ))
                 .with_children(|plate| {
                     plate.spawn((
@@ -117,6 +122,7 @@ fn label(commands: &mut Commands, marker: Nameplate, name: &str, role: &str) {
                         Pickable::IGNORE,
                     ));
                     plate.spawn((
+                        Role(role.to_owned()),
                         Text::new(role),
                         TextFont::from_font_size(16.)
                             .with_font_weight(bevy::text::FontWeight::BOLD),
@@ -145,6 +151,7 @@ fn present(
     contacts: Query<Contact<'_>, With<GuideVisual>>,
     spatial: avian3d::prelude::SpatialQuery,
     mut names: Query<(Entity, &Nameplate, &Children, &mut Node)>,
+    mut labels: Query<&mut ContactLabel>,
     computed: Query<&ComputedNode>,
     mut layout: ResMut<Layout>,
 ) {
@@ -152,6 +159,12 @@ fn present(
     let camera = cameras.single().ok().filter(|_| network.connected());
     let mut anchors = Vec::new();
     for (entity, name, children, mut node) in &mut names {
+        let Some(&plate) = children.first() else {
+            continue;
+        };
+        if let Ok(mut label) = labels.get_mut(plate) {
+            label.0 = None;
+        }
         let anchor = camera.and_then(|(camera, transform)| {
             let (_, key, npc, visibility) = contacts.iter().find(|(d, _, _, _)| d.0 == name.0)?;
             let key = key.0?;
@@ -171,12 +184,9 @@ fn present(
             {
                 return None;
             }
-            let width = children
-                .first()
-                .and_then(|e| computed.get(*e).ok())
-                .map_or(160., |node| {
-                    (node.size().x * node.inverse_scale_factor()).clamp(100., WIDTH)
-                });
+            let width = computed.get(plate).ok().map_or(160., |node| {
+                (node.size().x * node.inverse_scale_factor()).clamp(100., WIDTH)
+            });
             let ideal = Rect::from_corners(
                 screen - Vec2::new(width * 0.5, HEIGHT),
                 screen + Vec2::X * width * 0.5,
@@ -189,13 +199,13 @@ fn present(
             ))
         });
         if let Some((key, ideal, viewport, distance)) = anchor {
-            anchors.push((entity, key, ideal, viewport, distance));
+            anchors.push((entity, key, ideal, viewport, distance, plate));
         } else if node.display != Display::None {
             node.display = Display::None;
         }
     }
     anchors.sort_by(|a, b| a.4.total_cmp(&b.4));
-    for (entity, key, ideal, viewport, _) in anchors {
+    for (entity, key, ideal, viewport, _, plate) in anchors {
         let rect = clear_rect(ideal, viewport, |rect| {
             layout.0.iter().any(|(_, other)| overlaps(rect, *other))
         });
@@ -203,12 +213,47 @@ fn present(
             continue;
         };
         if let Some(rect) = rect {
+            if let Ok(mut label) = labels.get_mut(plate) {
+                label.0 = Some(key);
+            }
             layout.0.push((key, rect));
             node.display = Display::Flex;
             node.left = px(rect.center().x - WIDTH * 0.5);
             node.top = px(rect.min.y);
         } else {
             node.display = Display::None;
+        }
+    }
+}
+
+fn interaction_hint(
+    network: Res<Network>,
+    selection: Option<Res<Selection>>,
+    labels: Query<&ContactLabel>,
+    mut roles: Query<(&ChildOf, &Role, &mut Text)>,
+) {
+    let state = network.state();
+    let selected = selection.and_then(|s| s.friendly).and_then(|key| {
+        if state.dialogue.as_ref()?.open.is_some() {
+            return None;
+        }
+        let guide = state.guide.as_ref()?.find(key)?;
+        let close = theia_network::dialogue::in_range(state.authority_focus()?, guide.position);
+        Some((key, close))
+    });
+    for (parent, role, mut text) in &mut roles {
+        let hint = match selected {
+            Some((key, close)) if labels.get(parent.parent()).is_ok_and(|l| l.0 == Some(key)) => {
+                if close {
+                    "Right-click or F to talk"
+                } else {
+                    "Move closer to talk"
+                }
+            }
+            _ => &role.0,
+        };
+        if text.0 != hint {
+            text.0 = hint.to_owned();
         }
     }
 }

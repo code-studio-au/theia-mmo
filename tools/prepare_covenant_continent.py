@@ -30,7 +30,7 @@ from covenant_library import LOCAL, read
 from covenant_models import bind, lookup, stage
 from covenant_streets import Streets, samples
 
-REVISION = 16
+REVISION = 17
 ROLES = dict(guard='ranger', merchant='weapon-merchant', noble='arden', worker='evin',
              soldier='quarry-watch', dwarf='borin', dwarven='borin', aelari='nivelle',
              elf='talan', sylvari='maerin', scribe='lysa', sailor='torren', hunter='ranger',
@@ -418,7 +418,8 @@ def paint_strokes(zone, strokes):
     return accepted
 
 
-def build(root,folder,exclude=(),campaign=CAMPAIGN):
+def build(root,folder,exclude=(),campaign=CAMPAIGN,archive=ARCHIVE):
+    import covenant_ashen_reach as ashen
     from covenant_hostiles import stage as stage_hostiles
     from covenant_escarpments import scatter as dress_cliffs
     from covenant_homelands import install as install_homelands
@@ -459,7 +460,7 @@ def build(root,folder,exclude=(),campaign=CAMPAIGN):
         survey[code] = dict(sizes()-before,residents=len(plan['people']))
         print(code,survey[code],flush=True)
     markers,walks = populate(zone,r,folder/'gameplay',plans)
-    write(folder/'walks.json', [*walks, *yard_walks(SITES)])
+    walks.extend(yard_walks(SITES))
     verges = decorate(r,saved)
     habitat = habitats.scatter(r)
     covenant_waystations.build(r,markers)
@@ -469,6 +470,13 @@ def build(root,folder,exclude=(),campaign=CAMPAIGN):
     rows,counts = habitats.field(zone,ground,obstacles,exclude,campaign)
     install_homelands(folder,zone,ground,obstacles)
     escarpments = dress_cliffs(r,rows)
+    # Keep the R16 procedural passes on their original inputs. Only the
+    # unclaimed peninsula receives new earthworks and placements.
+    terrain_data = ashen.terrain(ground,root,folder,archive)
+    zone['imported_terrain'].update(terrain_data)
+    r.layer['terrain_identity'] = terrain_data['identity']
+    survey['AR'] = ashen.install(r,folder,markers,walks,roads)
+    write(folder/'walks.json', walks)
     stage_layer(folder/'scenery',r,saved)
     stage_hostiles(folder/'scenery/enemies')
     write(folder/'scenery/field-enemies.json',rows)
@@ -476,7 +484,7 @@ def build(root,folder,exclude=(),campaign=CAMPAIGN):
                                        verges=verges,field_candidates=counts))
     print('Field proposals',len(rows),'landmarks',len(markers),'brush stamps',len(r.strokes),flush=True)
     from covenant_realm_chart import chart
-    chart(folder/'map',zone,ground,r.layer,markers)
+    chart(folder/'map',zone,ground,r.layer,markers, label_alliances={ashen.REGION: 'dominion'})
     # Carry out all new paint operations as actual Bevy editor transactions.
     write(folder/'source.zone.json',zone)
     commands = paint_strokes(zone,r.strokes)
@@ -486,9 +494,11 @@ def build(root,folder,exclude=(),campaign=CAMPAIGN):
 
 def export(folder, arrival=None):
     source = arrival or folder
+    revision = (read(folder/'playtest/world/world.manifest.json')['revision']
+                if arrival else REVISION)
     args = [BIN/'theia-zone-editor','--headless','--zone',source/'realm.zone.json',
         '--scenery-library',folder/'scenery/catalog.json','--export',source/'playtest',
-        '--content-id','theia.zone.covenant-full','--revision',str(REVISION),
+        '--content-id','theia.zone.covenant-full','--revision',str(revision),
         '--gameplay-template',folder/'gameplay/gameplay.manifest.json',
         '--population','--population-creature',folder/'gameplay/creature.json',
         '--navigation-baker',BIN/'theia-nav-bake','--creature-asset',OLD/'creature.glb',
@@ -498,7 +508,8 @@ def export(folder, arrival=None):
 
 def arrival_points():
     # All starts are on public lanes, outside the royal and embassy doors.
-    return {'valecrown':(ROYAL[0],ROYAL[1]-8), 'tidehold':(PORT[0]-296,PORT[1]),
+    from covenant_ashen_reach import PIER
+    return {'ashen-reach':PIER, 'valecrown':(ROYAL[0],ROYAL[1]-8), 'tidehold':(PORT[0]-296,PORT[1]),
             'stoneford':translated((3484,4678)), 'orndal':translated((1568,1732)),
             'boughstead':translated((1626,6536)), 'ridgewatch':translated((3228,6804)),
             'border-pass':translated((3746,3150)), 'old-mine':translated((1968,1932)),
@@ -535,12 +546,22 @@ def arrival(folder,key):
     baseline = read(source)
     if baseline['origin']!=ORIGIN or not (folder/'playtest/population-export.json').is_file():
         raise ValueError('Complete the main continental export first')
+    if key=='ashen-reach' and 'AR' not in read(folder/'districts.json')['districts']:
+        raise ValueError('Ashen Reach requires the R17 full realm')
     x,z = arrival_points()[key]
-    sample = surface_sampler(Path(baseline['imported_terrain']['package']))
+    # A frozen export retains its original paths in the population digest.
+    # Resolve a moved heightfield for editing without rewriting those bytes.
+    heights = folder/'terrain/heights'
+    original = Path(baseline['imported_terrain']['package'])
+    relocated = heights.is_dir() and original != heights
+    sample = surface_sampler(heights if relocated else original)
     position = [x,sample(x,z),z]
     dest = folder/'starts'/key
     if dest.exists():
-        if (read(dest/'realm.zone.json')!=dict(baseline,spawn=position)
+        alternate = read(dest/'realm.zone.json')
+        if relocated and alternate['imported_terrain']['package'] == str(heights):
+            alternate['imported_terrain']['package'] = str(original)
+        if (alternate!=dict(baseline,spawn=position)
                 or not (dest/'playtest/population-export.json').is_file()):
             raise ValueError('Incomplete or stale alternate arrival')
         return
@@ -548,8 +569,14 @@ def arrival(folder,key):
     with TemporaryDirectory(dir=dest.parent) as tmp:
         print('Baking a separate starting position in',key,flush=True)
         start = Path(tmp)
+        if relocated:
+            baseline['imported_terrain']['package'] = str(heights)
+            source = start/'working-input.zone.json'
+            write(source, baseline)
         editor(source,[dict(op='set_spawn',position=position)],start/'realm.zone.json',
                folder/'scenery/catalog.json')
+        if relocated:
+            source.unlink()
         if read(start/'realm.zone.json')!=dict(baseline,spawn=position):
             raise ValueError('An arrival should change only the spawn')
         export(folder,start)
@@ -583,8 +610,14 @@ def main():
         if read(root/'terrain/survey.json').get('district_radii')!={k:radius(k) for k in SITES}:
             parser.error('The terrain predates the capital gates. Choose a fresh --root.')
         with TemporaryDirectory(dir=root) as tmp:
-            build(root/'terrain',Path(tmp),campaign=args.campaign.resolve())
-            Path(tmp).rename(dest)
+            draft = Path(tmp)
+            build(root/'terrain',draft,campaign=args.campaign.resolve(),archive=args.archive)
+            # Both authoring files must point at the final immutable package.
+            for path in (draft/'realm.zone.json', draft/'source.zone.json'):
+                data = read(path)
+                data['imported_terrain']['package'] = str(dest/'terrain/heights')
+                write(path, data)
+            draft.rename(dest)
     if not args.draft_only and not args.start:
         export(dest)
     for key in args.start:

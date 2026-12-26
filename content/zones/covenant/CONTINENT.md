@@ -32,7 +32,7 @@ override the appearance. The four itineraries share a journal catalogue.
 Players can visit other homelands and help with their quests. Starting
 in a capital leaves earlier quest prerequisites intact.
 
-In a quest schema 6 export, receive Q035 from the contact who closes your
+In quest schemas 6 and 7, receive Q035 from the contact who closes your
 own homeland's main story. Human characters can follow the Crownway to
 Valecrown, leave by the east gate and take
 the Embassy Highway towards Tidehold. Present the summons at the High Ruler’s
@@ -47,6 +47,53 @@ straight ahead on the central aisle.
 Omit `--full` to return to [Seven Roads](README.md). Both drafts have their
 own world identity and start packages. The launcher release and hosted
 characters are independent of this local build.
+
+## Visit Ashen Reach
+
+The Dominion expedition lands on the **southeastern peninsula** east of
+Sylvaren and south of Anchor Marches. Region 21 occupies about 3.47 km²
+of formerly unassigned land on the same 16 km map. Start a local visit with
+
+```sh
+build/blender-tools/bin/python tools/play_covenant.py --full --start ashen-reach
+```
+
+The landing defaults to an Orc. Other visiting presets are `--race halfling`,
+`--race vaelari` and `--race vorrath`. The local start stands in for the
+crossing from the Dominion continent. The two visits have provisional
+playtest IDs and award zero XP. The 20–25 and 25–30 chapter bands guide
+the story. This build has a level 20 cap and applies no additional level
+gate to the two visits.
+
+Walk within **3 metres** of a contact. Right-click the character, overhead
+name or quest marker to talk. Left-click selects the contact and shows a
+prompt. **F** talks to the selected contact or, with no selection, the
+nearest one. **Esc** closes dialogue and a second press clears selection.
+
+1. **A Watch Without Wagons** begins with the purser at **9346, 14816**.
+   Follow the beach northeast to the winch keeper at **9384, 14778**.
+   Choose the lift ride, then follow the plateau road into the south gate.
+   Speak to the captain at **9542, 14484**. Follow the lanterns east from
+   the fork to the spotter at **10266, 14170**. The spotter describes the
+   change of watch at the Covenant garrison. Report to the captain and
+   return to the purser using the upper winch keeper.
+2. **The Second Haul** unlocks after the first turn-in. Follow the ore
+   carts at the north fork to the Dominion-owned ancient quarry. Copy the
+   tally from the surveyor at **10252, 13770**, recover the slip by the
+   broken cart to the northeast and read it in the backpack. The captain
+   collects the slip on turn-in.
+
+The Dominion staffs the landing, lift, camp, lookout and quarry. Its
+guards, dockhands, smith and quarry crew offer local dialogue. The
+Covenant garrison at **10018, 13308** has five Human NPCs and no required
+player presence. The server uses the saved character race for both
+expedition offers. Covenant visitors can explore and talk to residents.
+The coastline remains visible to everyone. Only Dominion characters see
+the six expedition landmarks, hover boundary and Ashen Reach minimap title.
+Until the journal identifies the character, the map shows public labels.
+The lift transfers passengers between static stations. The watch change
+is narrated. Guard combat, territorial capture, an escort and a voyage
+between continents are outside this slice.
 
 ## Explore the capitals
 
@@ -92,7 +139,8 @@ and the chamberlain on the cross aisle. The district uses 6,826 placements.
 
 ## Realm coverage
 
-Revision 16 has 192 landmarks across 20 regions. See the [walkthrough
+Revision 17 adds six landmarks to revision 16's 192, bringing the realm
+to 198 landmarks across 21 regions. See the [walkthrough
 and zone-by-zone findings](REVIEW.md) for what changed, how to find
 the new jobs and where the world still needs attention. The nine outlying
 districts are Karvek, Village Commons, Forward Camp and the six shared
@@ -103,8 +151,9 @@ Of 67,494 proposed independent field homes, the editor admitted 66,726.
 It assigned patrols to 57,119 of 57,142 enemies and 9,576 of 9,584 animals.
 These figures exclude authored encounter groups.
 
-The 584 speaking posts use the animated Sidekick player rigs. They include
-270 Human, 126 Aelari, 103 Dwarf and 85 Korrath appearances. Travelling
+The original 584 speaking posts use the animated Sidekick player rigs. They
+include 270 Human, 126 Aelari, 103 Dwarf and 85 Korrath appearances. Ashen
+Reach adds 17 Dominion and five Covenant posts for 606 total. Travelling
 characters can appear at successive posts. Animals and nonhumanoid
 creatures keep species-specific art. Later shared regions still use
 playtest encounter levels.
@@ -112,11 +161,11 @@ playtest encounter levels.
 ## Quest scope
 
 The story registers in the sibling theia-story repository supply titles,
-order and speakers. The level 1–20 itineraries cover 148 of 192 quests,
+order and speakers. The level 1–20 itineraries cover 148 of the 192 Covenant quests,
 including the seven regional prototypes updated in place. Q035 and Q036
 are [shared by all four races](../../../docs/gameplay/COVENANT_SHARED_SUMMONS_ADMISSION.md)
-in the updated export. The historical revision 16 package retains its original
-Human-only gate. The remaining entries
+in both R17 and the reviewed R16 gameplay revision 8. The older `frontier`
+source export with gameplay revision 5 retains its Human-only gate. The remaining entries
 include local jobs from Seven Roads and ten new optional jobs. Main quests alone award enough XP
 to reach the local level 20 cap of 9,650. Encounter and optional quest
 XP can bring a character to the cap earlier.
@@ -207,7 +256,8 @@ python3 tools/prepare_covenant_continent.py --name review1 --start tidehold --st
 python3 tools/play_covenant.py --realm build/covenant-realm/covenant-crowns/review1 --start tidehold
 ```
 
-The default name is `frontier`. An existing terrain directory is reused.
+The default name is `covenant_r17`. The existing terrain directory supplies
+the baseline. Each new realm stores its own peninsula edits in `terrain/`.
 For a terrain revision use a fresh `--root` throughout the build. Use
 `--draft-only` and later `--export-only` for a separate editor review.
 Alternate starts are exported through the editor and checked against the
@@ -224,19 +274,27 @@ the original mask outside the harbour works. `terrain/survey.json` records
 the height and mask checks. Each draft includes a chart, `walks.json`,
 `districts.json`, the editor command log and `playtest/population-export.json`.
 
-For controller tests, set `THEIA_COVENANT_PACKAGE` to the absolute
+For Rust controller tests, set `THEIA_COVENANT_PACKAGE` to the absolute
 `playtest` directory and run the ignored `covenant_road` and
-`covenant_travel` integration tests in `theia-nav-bake`. For journal and
+`covenant_travel` integration tests in `theia-nav-bake`. Scope that variable
+to the Cargo command. The Python Seven Roads tests use the same variable
+for their R9 export, which has its own coordinates and encounter reports.
+Run Python discovery with its default Seven Roads path and use
+`THEIA_COVENANT_DRAFT` for the continental homeland checks.
+
+For journal and
 restart checks, build the `covenant_quests` example of `theia-server` with
 `quest-playthrough`, then run `tools/qualify_covenant_quests.py` with
 `--realm` pointing at the draft and `--output` pointing at a fresh report
-directory. This test uses temporary private PostgreSQL databases and skips
-travel between objectives. The movement tests exercise the actual controller.
+directory. The homeland tests use temporary private PostgreSQL databases
+and skip travel between objectives. The expedition tests enter at the pier,
+then use server movement, dialogue, lift trips, pickup, reading and turn-in.
 
 ```sh
-realm=build/covenant-realm/covenant-crowns/frontier
+realm=build/covenant-realm/covenant-crowns/covenant_r17
 python3 tools/covenant_zone_review.py --realm "$realm" --output build/zone-review.json
 python3 tools/qualify_covenant_quests.py --realm "$realm" --homelands --output build/homeland-check
+python3 tools/qualify_covenant_quests.py --realm "$realm" --expeditions --output build/expedition-check
 ```
 
 The review counts named tree and cliff meshes by origin in the 8 m mask.

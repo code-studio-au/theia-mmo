@@ -10,9 +10,10 @@ use std::{
 };
 use theia_core::quests::catalog::{Catalog, MAX_CATALOG_BYTES};
 use theia_network::{Result, terrain::sha256};
-// Two disjoint full catalogues can contribute 384 maximum-length IDs.
+// Two disjoint full catalogues can contribute 400 maximum-length IDs.
 const MAX_REPORT_BYTES: usize = 256 * 1024;
-const GAMEPLAY_FIELDS: [&str; 9] = [
+const GAMEPLAY_FIELDS: [&str; 10] = [
+    "alliance",
     "prerequisites",
     "race_finales",
     "giver",

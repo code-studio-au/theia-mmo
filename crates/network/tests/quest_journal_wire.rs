@@ -240,8 +240,8 @@ fn maximum_history_roundtrips_persistent_snapshots_and_reliable_renet_event() {
     );
 
     let frame = s.encode(&p).unwrap();
-    assert_eq!(frame.len(), 2941);
-    assert_eq!(MAX_STATE_BYTES, 2942);
+    assert_eq!(frame.len(), MAX_STATE_BYTES - 1);
+    assert_eq!(MAX_STATE_BYTES, 3030);
     // A maximum journal exceeds the 2400-byte tick allowance. Reverse the
     // fragments within each tick and verify that no partial state is delivered.
     let mut server = renet::RenetServer::new(connection_config());
@@ -602,7 +602,7 @@ fn homeland_is_owner_state_only_and_the_accept_packet_cannot_select_it() {
     let c = p.catalog();
     let mut old = None;
     let mut frame = None;
-    for race in Homeland::ALL {
+    for race in Homeland::COVENANT {
         let view = state(
             &p,
             0,
@@ -653,5 +653,30 @@ fn homeland_is_owner_state_only_and_the_accept_packet_cannot_select_it() {
         assert!(Request::decode(&bytes, &p).is_err());
         bytes.push(race as u8);
         assert!(Request::decode_for(&bytes, &p, Some(race)).is_err());
+    }
+}
+
+#[test]
+fn alliance_journal_round_trips_eight_races_and_rejects_unknown_codes() {
+    use theia_core::quests::catalog::Homeland;
+    let mut raw: serde_json::Value = serde_json::from_slice(DATA).unwrap();
+    raw["schema"] = json!(7);
+    raw["quests"][0]["alliance"] = json!("dominion");
+    let p = Profile::from_json(
+        &serde_json::to_vec(&raw).unwrap(),
+        &theia_network::progression_wire::Profile::from_json(XP).unwrap(),
+    )
+    .unwrap();
+    for race in Homeland::COVENANT.into_iter().chain(Homeland::DOMINION) {
+        let j = Journal::from_progress_for(p.catalog(), vec![], Some(race)).unwrap();
+        let view = state(&p, 0, j);
+        let mut bytes = view.encode(&p).unwrap();
+        assert_eq!(&bytes[..4], b"QJ03");
+        assert_eq!(State::decode(&bytes, &p).unwrap(), view);
+        bytes[HEADER_BYTES - 1] = 9;
+        assert!(State::decode(&bytes, &p).is_err());
+        bytes[HEADER_BYTES - 1] = 1;
+        bytes[..4].copy_from_slice(b"QJ02");
+        assert!(State::decode(&bytes, &p).is_err());
     }
 }

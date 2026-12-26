@@ -21,6 +21,8 @@ struct Raw {
     id: String,
     revision: u32,
     contacts: Vec<super::Raw>,
+    #[serde(default)]
+    lift_pairs: Vec<[String; 2]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +31,8 @@ pub struct Catalog {
     revision: u32,
     contacts: BTreeMap<ContentId, Profile>,
     definitions: BTreeSet<ContentId>,
+    // Globally unique interaction ID to the opposite operator's NPC ID.
+    lifts: BTreeMap<ContentId, ContentId>,
 }
 
 impl Catalog {
@@ -37,7 +41,7 @@ impl Catalog {
             return Err("Dialogue contact catalogue exceeds byte budget");
         }
         let raw: Raw = serde_json::from_slice(bytes).map_err(|_| "Invalid contact catalogue")?;
-        if raw.schema != 2
+        if !matches!((raw.schema, raw.lift_pairs.len()), (2, 0) | (3, 1..=32))
             || raw.revision == 0
             || raw.contacts.is_empty()
             || raw.contacts.len() > MAX_CONTACTS
@@ -65,7 +69,31 @@ impl Catalog {
             }
             contacts.insert(profile.npc().clone(), profile);
         }
+        let mut lifts = BTreeMap::new();
+        let mut stations = BTreeSet::new();
+        for pair in raw.lift_pairs {
+            let station = |key: &str| {
+                contacts
+                    .values()
+                    .find_map(|p| {
+                        p.start()
+                            .choices()
+                            .iter()
+                            .find(|c| c.id().as_str() == key && c.requires_objective().is_none())
+                            .map(|c| (c.id().clone(), p.npc().clone()))
+                    })
+                    .ok_or("Lift requires a public boarding choice at each station")
+            };
+            let (up, lower) = station(&pair[0])?;
+            let (down, upper) = station(&pair[1])?;
+            if !stations.insert(lower.clone()) || !stations.insert(upper.clone()) {
+                return Err("Lift stations must be distinct");
+            }
+            lifts.insert(up, upper);
+            lifts.insert(down, lower);
+        }
         Ok(Self {
+            lifts,
             id,
             revision: raw.revision,
             contacts,
@@ -84,6 +112,12 @@ impl Catalog {
     }
     pub fn contact(&self, npc: &ContentId) -> Option<&Profile> {
         self.contacts.get(npc)
+    }
+    pub fn lift_destination(&self, choice: &ContentId) -> Option<&ContentId> {
+        self.lifts.get(choice)
+    }
+    pub fn is_lift_station(&self, npc: &ContentId) -> bool {
+        self.lifts.values().any(|id| id == npc)
     }
     pub fn defines(&self, id: &ContentId) -> bool {
         self.definitions.contains(id)
@@ -112,6 +146,11 @@ impl Catalog {
                 for objective in stage.objectives() {
                     if self.defines(objective.id()) {
                         return Err("Quest objective aliases dialogue content");
+                    }
+                    if let EventKey::NpcInteraction { interaction, .. } = objective.event()
+                        && self.lift_destination(interaction).is_some()
+                    {
+                        return Err("Boarding a lift cannot grant quest credit");
                     }
                     if let EventKey::NpcInteraction { npc, interaction } = objective.event()
                         && !self.contact(npc).is_some_and(|profile| {

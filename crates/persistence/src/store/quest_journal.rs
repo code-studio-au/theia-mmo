@@ -87,6 +87,7 @@ async fn load(
     }
     let homeland = if catalog.catalog().schema() >= 6 {
         Homeland::from_appearance(super::decode_appearance(row.get(4))?)
+            .filter(|h| catalog.catalog().schema() >= 7 || Homeland::COVENANT.contains(h))
     } else {
         None
     };

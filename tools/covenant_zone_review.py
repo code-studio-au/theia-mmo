@@ -50,13 +50,18 @@ def audit_routes(realm, zone, rows, region):
                 distance = math.sqrt(((sites[:,0]-a)**2+(sites[:,1]-b)**2).min())
                 row['furthest_road_sample_m'] = max(row['furthest_road_sample_m'],round(distance))
     for row in rows:
+        row.setdefault('enemies', 0)
+        row.setdefault('wildlife', 0)
         row['road_m'] = round(row['road_m'],1)
         row.setdefault('quest_starts',0)
     return objectives
 
 
 def review(realm):
-    ground = Continent(realm.parent/'terrain')
+    updated = (realm/'terrain/regions.npy').is_file()
+    ground = Continent((realm if updated else realm.parent)/'terrain')
+    codes = CODES+['AR'] if updated else CODES
+    region_names = NAMES+['Ashen Reach'] if updated else NAMES
     play = realm/'playtest'
     zone = read(play/'zone.json')
     export = read(play/'population-export.json')['population_export']
@@ -70,7 +75,7 @@ def review(realm):
     trees = {i for i,name in enumerate(names) if re.search(r'\btree\b',name)
              and not re.search(r'\b(log|branch|stump|house|base|fallen|trunk|roots?)\b',name)}
     cliffs = {i for i,name in enumerate(names) if re.search(r'\bcliff\b',name)}
-    rows = [Counter() for _ in range(len(CODES)+1)]
+    rows = [Counter() for _ in range(len(codes)+1)]
     def region(x,z):
         return int(ground.mask[int(z//8),int(x//8)])
     occupied = np.zeros((125,125),dtype=bool)
@@ -98,10 +103,10 @@ def review(realm):
         patch = ground.mask[j*16:j*16+16,i*16:i*16+16]
         k = int(patch[0,0])
         if k and np.all(patch==k) and ground.samples[j*64:j*64+64,i*64:i*64+64].min()>0:
-            gaps.append([CODES[k-1],i*128+64,j*128+64])
+            gaps.append([codes[k-1],i*128+64,j*128+64])
     return dict(zones={code:dict(name=name,**row) for code,name,row in
-                       zip(CODES,NAMES,rows[1:],strict=True)}, outside=rows[0], empty_chunks=gaps,
-                objectives_by_start=dict(zip(['outside',*CODES],objectives,strict=True)))
+                       zip(codes,region_names,rows[1:],strict=True)}, outside=rows[0], empty_chunks=gaps,
+                objectives_by_start=dict(zip(['outside',*codes],objectives,strict=True)))
 
 
 if __name__=='__main__':

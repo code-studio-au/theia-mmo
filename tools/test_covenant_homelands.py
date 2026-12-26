@@ -102,7 +102,7 @@ class Campaign(unittest.TestCase):
         index = read(REALM/'campaign-bindings.json')
         quests = {q['id']:q for q in read(data/'quest.json')['quests']}
         cap = read(data/'progression.json')['level_thresholds'][-1]
-        self.assertEqual(len(quests),192)
+        self.assertEqual(len(quests), 194 if "expeditions" in index else 192)
         done = set()
         for race,(main,extra) in EXPECTED.items():
             route = index['homelands'][race]
@@ -132,9 +132,9 @@ class Campaign(unittest.TestCase):
         # A retained v5 export is also a valid input to the isolated upgrade check.
         if catalog['schema'] == 5:
             install_shared_summons(catalog, dialogue, plan)
-        self.assertEqual(catalog['schema'], 6)
+        self.assertEqual(catalog['schema'], 7 if 'expeditions' in plan else 6)
         quests = {q['id']: q for q in catalog['quests']}
-        self.assertEqual(len(quests), 192)
+        self.assertEqual(len(quests), 194 if "expeditions" in plan else 192)
         shared = ['theia.quest.human.launch.0035', 'theia.quest.human.launch.0036']
         summons, briefing = (quests[key] for key in shared)
         self.assertEqual(summons['prerequisites'], [])
@@ -165,7 +165,7 @@ class Campaign(unittest.TestCase):
         source = REALM/'gameplay'
         actors = {c['npc']:c for c in read(source/'dialogue.json')['contacts']}
         self.assertEqual(markers.keys(),actors.keys())
-        self.assertEqual(len(markers),584)
+        self.assertEqual(sum(not k.startswith('theia.people.ashen-') for k in markers),584)
         for key,c in actors.items():
             self.assertEqual(c['name'],markers[key]['name'])
             self.assertEqual(markers[key]['npc']['appearance']['schema'],4)

@@ -115,3 +115,36 @@ fn quest_definition_aliases_are_not_contact_references() {
     let quests = Quests::from_json(&serde_json::to_vec(&value).unwrap()).unwrap();
     assert!(catalog.validate_quest_contacts(&quests).is_err());
 }
+
+#[test]
+fn stations_must_pair_distinct_operators_without_credit_or_objective_gates() {
+    let mut raw = fixture();
+    raw["lift_pairs"] = json!([["elder.report", "ranger.report"]]);
+    assert!(parse(&raw).is_err());
+    raw["schema"] = json!(3);
+    let catalog = parse(&raw).unwrap();
+    assert_eq!(
+        catalog
+            .lift_destination(&ContentId::new("elder.report").unwrap())
+            .unwrap()
+            .as_str(),
+        "ranger.npc"
+    );
+    let q = Quests::from_json(&serde_json::to_vec(&quests()).unwrap()).unwrap();
+    assert!(catalog.validate_quest_contacts(&q).is_err());
+    for pairs in [
+        json!([]),
+        json!([["elder.report", "unknown"]]),
+        json!([["elder.report", "elder.report"]]),
+        json!([
+            ["elder.report", "ranger.report"],
+            ["ranger.report", "elder.report"]
+        ]),
+    ] {
+        let mut bad = raw.clone();
+        bad["lift_pairs"] = pairs;
+        assert!(parse(&bad).is_err());
+    }
+    raw["contacts"][0]["nodes"][0]["choices"][0]["requires_objective"] = json!("delivery.report");
+    assert!(parse(&raw).is_err());
+}

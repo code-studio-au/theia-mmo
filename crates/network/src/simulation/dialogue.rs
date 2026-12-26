@@ -20,6 +20,7 @@ struct Contact {
     placement: Placement,
     guide: Guide,
     available: bool,
+    landing: Option<GlobalPosition>,
 }
 #[derive(Default)]
 struct Session {
@@ -101,7 +102,7 @@ impl Authority {
     }
     fn request(
         &mut self,
-        world: &World,
+        world: &mut World,
         actor: u64,
         request: &Request,
         quests: Option<theia_core::dialogue::QuestState<'_>>,
@@ -164,6 +165,38 @@ impl Authority {
                     .ok_or(Rejection::InvalidAction)?
                     .choose_for(&open.node, choice, quests)
                     .map_err(|_| Rejection::InvalidAction)?;
+                // Only an accepted choice on the currently open operator can
+                // select a destination. Clients never submit coordinates.
+                if let Some(destination) = self
+                    .profile
+                    .catalog()
+                    .and_then(|c| c.lift_destination(choice))
+                {
+                    let landing = self
+                        .contacts
+                        .get(destination)
+                        .filter(|c| c.available)
+                        .and_then(|c| c.landing)
+                        .ok_or(Rejection::Unavailable)?;
+                    if world.terrain_teleport.is_some_and(|(id, _)| id == actor)
+                        || world
+                            .combat_membership(actor)
+                            .is_some_and(|m| m.in_combat())
+                    {
+                        return Err(Rejection::Unavailable);
+                    }
+                    let passenger = world
+                        .players
+                        .get_mut(&actor)
+                        .ok_or(Rejection::Unavailable)?;
+                    state.replace(None)?;
+                    passenger.relocate(landing, world.rate, world.tick);
+                    passenger.intent = Default::default();
+                    if let Some(combat) = &mut world.combat {
+                        combat.interrupt(actor);
+                    }
+                    return Ok(());
+                }
                 Some(Open {
                     guide: open.guide,
                     node: node.id().clone(),
@@ -291,15 +324,34 @@ impl World {
             }
             .ok_or("Contact unsupported at requested position")?
             .metres();
+            // Keep the operator visible beside the passenger at the default
+            // camera angle. Check both static aprons before admitting players.
+            let landing = if profile.catalog().is_some_and(|c| c.is_lift_station(&npc)) {
+                let [x, y, z] = position;
+                let mut feet = patch
+                    .try_spawn_near(
+                        GlobalPosition::new([x - 1.4, y, z + 1.5]).ok_or("Invalid lift landing")?,
+                    )
+                    .ok_or("Lift landing is obstructed")?
+                    .metres();
+                feet[1] += f64::from(crate::world::PAWN_Y);
+                Some(GlobalPosition::new(feet).ok_or("Invalid lift landing")?)
+            } else {
+                None
+            };
             position[1] += f64::from(crate::world::PAWN_Y);
             let position =
                 GlobalPosition::new(position).ok_or("Invalid supported contact position")?;
+            if landing.is_some_and(|point| !in_range(point, position)) {
+                return Err("Lift landing out of reach of operator".into());
+            }
             next = next.checked_add(1).ok_or("Entity identity exhausted")?;
             contacts.insert(
                 npc,
                 Contact {
                     placement,
                     available: true,
+                    landing,
                     guide: Guide {
                         key: EntityKey {
                             epoch: self.epoch,

@@ -2,6 +2,29 @@
 use super::*;
 use std::path::PathBuf;
 
+/// Inspect the presented controls, independently of the map admission rule.
+pub(crate) fn label_evidence(world: &mut World) -> serde_json::Value {
+    if !world.get_resource::<Ui>().is_some_and(|ui| ui.open) {
+        return serde_json::Value::Null;
+    }
+    let mut rows: Vec<_> = world
+        .query::<(&Control, &Node)>()
+        .iter(world)
+        .filter_map(|(control, node)| match control {
+            Control::Landmark(i) if node.display != Display::None => Some(*i),
+            _ => None,
+        })
+        .collect();
+    let mut pins: Vec<_> = world
+        .query::<(&Pin, &Node)>()
+        .iter(world)
+        .filter_map(|(pin, node)| (node.display != Display::None).then_some(pin.0))
+        .collect();
+    rows.sort_unstable();
+    pins.sort_unstable();
+    serde_json::json!({"rows": rows, "pins": pins, "title": crate::minimap::heading_text(world)})
+}
+
 #[derive(Resource)]
 struct Run {
     output: PathBuf,

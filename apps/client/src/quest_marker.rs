@@ -6,6 +6,7 @@ use bevy::{
     text::{FontSize, FontWeight},
 };
 use theia_core::{coordinates::GlobalPosition, quests::lifecycle::Phase};
+use theia_network::dialogue::Guide;
 
 const MAX_DISTANCE: f64 = 60.;
 const WIDTH: f32 = 224.;
@@ -61,7 +62,8 @@ fn setup(mut commands: Commands) {
                 ..default()
             },
             Visibility::Hidden,
-            bevy::picking::Pickable::IGNORE,
+            crate::world_input::ContactLabel::default(),
+            Pickable::default(),
         ));
     }
 }
@@ -77,7 +79,7 @@ fn appearance(phase: Phase) -> Option<(usize, &'static str, Color)> {
 fn observed_context(
     state: &theia_network::client::State,
     actor: theia_core::identity::EntityKey,
-) -> Option<(GlobalPosition, f64)> {
+) -> Option<(Guide, f64)> {
     if state.error.is_some() {
         return None;
     }
@@ -88,8 +90,8 @@ fn observed_context(
 fn observed_contact_context(
     state: &theia_network::client::State,
     actor: theia_core::identity::EntityKey,
-    guide: theia_network::dialogue::Guide,
-) -> Option<(GlobalPosition, f64)> {
+    guide: Guide,
+) -> Option<(Guide, f64)> {
     if state.error.is_some() {
         return None;
     }
@@ -122,31 +124,31 @@ fn observed_contact_context(
     if distance > MAX_DISTANCE {
         return None;
     }
-    Some((guide.position, distance))
+    Some((guide, distance))
 }
 fn observed(
     state: &theia_network::client::State,
     profile: &theia_network::quest_lifecycle_wire::Profile,
-) -> Option<(Phase, GlobalPosition, f64)> {
+) -> Option<(Phase, Guide, f64)> {
     let journal = state
         .quest_lifecycle
         .as_ref()
         .filter(|j| j.profile_hash == profile.hash())?;
-    let (position, distance) = observed_context(state, journal.actor)?;
+    let (guide, distance) = observed_context(state, journal.actor)?;
     let phase = journal.progress.progress(profile.profile()).ok()?.phase;
-    Some((phase, position, distance))
+    Some((phase, guide, distance))
 }
 fn observed_journal(
     state: &theia_network::client::State,
     profile: &theia_network::quest_journal::Profile,
-) -> Option<(Phase, GlobalPosition, f64)> {
+) -> Option<(Phase, Guide, f64)> {
     observed_journal_contact(state, profile, None)
 }
 fn observed_journal_contact(
     state: &theia_network::client::State,
     profile: &theia_network::quest_journal::Profile,
     contact: Option<&theia_network::dialogue::ContactPresence>,
-) -> Option<(Phase, GlobalPosition, f64)> {
+) -> Option<(Phase, Guide, f64)> {
     use theia_core::quests::journal::Status;
     let journal = state
         .quest_journal
@@ -155,7 +157,7 @@ fn observed_journal_contact(
     journal
         .validate_successor(profile, journal.actor, None)
         .ok()?;
-    let (position, distance) = match contact {
+    let (guide, distance) = match contact {
         Some(c) => observed_contact_context(state, journal.actor, c.guide)?,
         None => observed_context(state, journal.actor)?,
     };
@@ -190,7 +192,7 @@ fn observed_journal_contact(
     } else {
         Phase::TurnedIn
     };
-    Some((phase, position, distance))
+    Some((phase, guide, distance))
 }
 
 /// Share the same committed owner/guide/prerequisite checks with the local map.
@@ -198,7 +200,7 @@ pub(crate) fn guide_observation(
     state: &theia_network::client::State,
     lifecycle: Option<&theia_network::quest_lifecycle_wire::Profile>,
     journal: Option<&theia_network::quest_journal::Profile>,
-) -> Option<(Phase, GlobalPosition, f64)> {
+) -> Option<(Phase, Guide, f64)> {
     guide_observations(state, lifecycle, journal)
         .into_iter()
         .next()
@@ -207,7 +209,7 @@ pub(crate) fn guide_observations(
     state: &theia_network::client::State,
     lifecycle: Option<&theia_network::quest_lifecycle_wire::Profile>,
     journal: Option<&theia_network::quest_journal::Profile>,
-) -> Vec<(Phase, GlobalPosition, f64)> {
+) -> Vec<(Phase, Guide, f64)> {
     if let (None, Some(profile), Some(presence)) = (lifecycle, journal, state.guide.as_ref())
         && presence.guide.is_none()
     {
@@ -260,6 +262,7 @@ pub(crate) fn occluded(spatial: &SpatialQuery, eye: Vec3, point: Vec3) -> bool {
 }
 type MarkerLabel<'a> = (
     &'a Marker,
+    &'a mut crate::world_input::ContactLabel,
     &'a mut Text,
     &'a mut TextFont,
     &'a mut TextColor,
@@ -290,8 +293,10 @@ fn present(
     );
     let scale = ui_scale.as_ref().map_or(1., |scale| scale.0);
     let mut occupied = Vec::<Rect>::new();
-    for (marker, mut text, mut font, mut color, mut node, mut visibility) in &mut labels {
+    for (marker, mut label, mut text, mut font, mut color, mut node, mut visibility) in &mut labels
+    {
         *visibility = Visibility::Hidden;
+        label.0 = None;
         let observed = observations.get(marker.0).copied();
         let Some((phase, guide, distance)) = observed else {
             continue;
@@ -311,7 +316,8 @@ fn present(
             (WIDTH, HEIGHT)
         };
         metrics.phase_frames[index] += 1;
-        let (Some(point), Ok((camera, transform))) = (anchor(guide, &frame), cameras.single())
+        let (Some(point), Ok((camera, transform))) =
+            (anchor(guide.position, &frame), cameras.single())
         else {
             continue;
         };
@@ -327,19 +333,13 @@ fn present(
         ) else {
             continue;
         };
-        let key = state.guide.as_ref().and_then(|presence| {
-            presence
-                .guide
-                .into_iter()
-                .chain(presence.contacts.iter().map(|contact| contact.guide))
-                .find(|contact| contact.position == guide)
-                .map(|contact| contact.key)
-        });
+        // Contacts can share a position. Keep the identity of the offer
+        // that produced this marker through both layout and picking.
         let stack = names.as_ref().and_then(|names| {
             names
                 .0
                 .iter()
-                .find(|(id, _)| Some(*id) == key)
+                .find(|(id, _)| *id == guide.key)
                 .map(|(_, bounds)| *bounds)
         });
         let bottom = stack.map_or(screen - Vec2::Y * NAME_SPACE, |bounds| {
@@ -386,6 +386,7 @@ fn present(
             node.padding.top = px(((height - size * 1.15) * 0.5).max(0.));
         }
         *visibility = Visibility::Inherited;
+        label.0 = Some(guide.key);
         metrics.visible_now = true;
         metrics.phase_now = Some(index);
         metrics.projected_frames += 1;
@@ -616,6 +617,33 @@ mod tests {
         assert!((first - second - Vec3::new(128., 0., -128.)).length() < 0.0001);
         assert!((first.y - (20. + crate::dialogue::names::ANCHOR_HEIGHT)).abs() < 0.00001);
     }
+    #[test]
+    fn quest_marker_keeps_its_giver_when_another_contact_shares_the_position() {
+        use theia_network::dialogue::ContactPresence;
+        let (mut state, profile) = crate::quest_journal::tests::fixture();
+        let presence = state.guide.as_mut().unwrap();
+        let giver = presence.guide.take().unwrap();
+        let mut neighbour = giver;
+        neighbour.key.entity = EntityId::new(4).unwrap();
+        presence.contacts = vec![
+            ContactPresence {
+                npc: theia_core::content::ContentId::new("theia.dev.steward").unwrap(),
+                guide: neighbour,
+                cue: None,
+            },
+            ContactPresence {
+                npc: theia_core::content::ContentId::new("theia.dev.guide").unwrap(),
+                guide: giver,
+                cue: None,
+            },
+        ];
+        let offers = guide_observations(&state, None, Some(&profile));
+        assert_eq!(offers.len(), 1);
+        let (phase, contact, _) = offers[0];
+        assert_eq!(phase, Phase::Available);
+        assert_eq!(contact.key, giver.key);
+    }
+
     #[test]
     fn expanded_marker_prioritizes_ready_then_available_and_uses_committed_history() {
         use crate::quest_journal::tests::{completed_introduction, fixture, set_journal};

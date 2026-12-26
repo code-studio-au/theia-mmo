@@ -7,9 +7,11 @@ use std::io::Read;
 pub(super) struct Region {
     pub(super) id: u8,
     pub(super) name: String,
+    #[serde(default)]
+    pub(super) alliance: Option<Alliance>,
 }
 pub(super) fn valid(regions: &[Region]) -> bool {
-    regions.len() <= 20
+    regions.len() <= 21
         && regions.iter().enumerate().all(|(i, r)| {
             r.id != 0
                 && !r.name.is_empty()
@@ -131,7 +133,7 @@ pub(super) fn setup(
     });
     image
 }
-pub(super) fn present(world: &mut World, visible: bool) {
+pub(super) fn present(world: &mut World, visible: bool, viewer: Option<Alliance>) {
     if !world.contains_resource::<Mask>() || !world.contains_resource::<Overlay>() {
         return;
     }
@@ -154,7 +156,9 @@ pub(super) fn present(world: &mut World, visible: bool) {
         let min = transform.affine().translation * factor - size * 0.5;
         Some((cursor - min) / size)
     });
-    let hovered = uv.and_then(|uv| world.resource::<Mask>().at(uv));
+    let hovered = uv
+        .and_then(|uv| world.resource::<Mask>().at(uv))
+        .filter(|&id| world.resource::<Data>().region(id, viewer).is_some());
     if hovered == world.resource::<Overlay>().hovered {
         return;
     }
@@ -256,11 +260,13 @@ mod tests {
         let r = || Region {
             id: 1,
             name: "Millhaven".into(),
+            alliance: None,
         };
         assert!(!valid(&[r(), r()]));
         assert!(!valid(&[Region {
             id: 0,
-            name: "Sea".into()
+            name: "Sea".into(),
+            alliance: None,
         }]));
         assert!(valid(&[r()]));
     }

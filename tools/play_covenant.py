@@ -14,9 +14,9 @@ BUILD = ROOT / 'build'
 LOCAL = BUILD / 'covenant-realm'
 DEFAULT_REALM = LOCAL/'seven-roads-r9'
 STORY_REALM = LOCAL/'seven-roads-story'
-FULL_REALM = LOCAL/'covenant-crowns/frontier'
+FULL_REALM = LOCAL/'covenant-crowns/covenant_r17'
 CAPITAL_RACES = {'kar-durn': 'dwarf', 'drom-kar': 'korrath', 'sylvaren': 'aelari'}
-HOMELAND_RACES = {**CAPITAL_RACES, 'orndal':'dwarf', 'karvek':'dwarf',
+HOMELAND_RACES = {**CAPITAL_RACES, 'ashen-reach':'orc', 'orndal':'dwarf', 'karvek':'dwarf',
                   'first-highlands':'korrath', 'wardstone-uplands':'korrath',
                   'boughstead':'aelari', 'ridgewatch':'aelari'}
 STARTS = ('millhaven', 'stoneford', 'valecrown', 'orndal', 'boughstead', 'ridgewatch',
@@ -74,10 +74,10 @@ def main():
     world = parser.add_mutually_exclusive_group()
     world.add_argument('--realm', type=Path, default=local_realm())
     world.add_argument('--full', action='store_const', const=FULL_REALM, dest='realm',
-                       help='Use the full 20-zone Covenant build. The Seven Roads build remains separate.')
+                       help='Use the full Covenant realm with Ashen Reach.')
     parser.add_argument('--start', type=str.lower, default='millhaven',
                         help='Choose the saved start of a fresh session')
-    parser.add_argument('--race', choices=['human', *CAPITAL_RACES.values()],
+    parser.add_argument('--race', choices=['human', *CAPITAL_RACES.values(), 'orc', 'halfling', 'vaelari', 'vorrath'],
                         help='Override the Sidekick look for this local session')
     parser.add_argument('--trace', action='store_true', help='Write input and render evidence for local qualification')
     parser.add_argument('--window-size', default='1600x1000')
@@ -100,7 +100,10 @@ def main():
         edit(settings)
     else:
         art = BUILD/'sidekick-customiser/art'
-        rigs = ('human', 'dwarf', 'troll', 'elf') if (args.realm/'districts.json').is_file() else ('human',)
+        districts = args.realm/'districts.json'
+        rigs = ('human', 'dwarf', 'troll', 'elf') if districts.is_file() else ('human',)
+        if districts.is_file() and 'AR' in json.loads(districts.read_bytes())['districts']:
+            rigs += ('orc', 'halfling')
         for asset in ('catalogue.json', *(f'races/{rig}/player-motion.glb' for rig in rigs)):
             if not (art/asset).is_file():
                 parser.error(f'Missing prepared Sidekick player asset {art/asset}')

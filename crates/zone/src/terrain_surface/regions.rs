@@ -62,7 +62,7 @@ impl Regions {
                 && bounds == map.bounds
                 && (1..=1024).contains(&width)
                 && (1..=1024).contains(&height)
-                && (1..=20).contains(&map.names.len())
+                && (1..=21).contains(&map.names.len())
                 && self.blend_metres <= 256,
             "Region mask differs from its heightfield or exceeds its bounds",
         )?;

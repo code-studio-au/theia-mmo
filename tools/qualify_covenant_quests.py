@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Run the Seven Roads journal against fresh, private PostgreSQL clusters.
+"""Run full-realm journals against fresh, private PostgreSQL clusters.
 
 Build the server example with the quest-playthrough feature first. Each route
 has its own newly created character, database and fresh-process reload check.
-The runner shortcuts travel. Pair it with the real controller travel tests.
+Homeland routes shortcut travel. Expeditions walk from a simulated pier arrival.
 """
 import argparse
 import hashlib
@@ -17,6 +17,8 @@ from private_postgres import Cluster
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT/'build'
 ROUTES = {'main': ['--main'], 'all': [], 'alternate': ['--other']}
+EXPEDITIONS = ('orc','halfling','vorrath','vaelari')
+ROUTES.update({race:[f'--expedition={race}'] for race in EXPEDITIONS})
 HOMELANDS = ('human','dwarf','aelari','korrath')
 ROUTES.update({race:[f'--homeland={race}'] for race in HOMELANDS})
 
@@ -44,6 +46,13 @@ def run(binary, package, out, temp, name, mandatory_only=False):
                   reloaded=True, retries=sum(line.startswith('Incorrect response') for line in actions),
                   alternatives=[json.loads(line.removeprefix('  dialogue ')) for line in actions
                                 if line.startswith('  dialogue ') and '.option-' in line])
+    if name in EXPEDITIONS:
+        bindings = json.loads((package.parent/'campaign-bindings.json').read_text())
+        expected = bindings['expeditions'][name]['order']
+        report['lift_crossings'] = sum(line.startswith('Used theia.ashen.lift.') for line in actions)
+        if ([row['id'] for row in rows if row['status']=='Completed'] != expected
+                or len(expected)!=2 or journal['xp']!=0 or report['lift_crossings']!=4):
+            raise RuntimeError(f'Incomplete {name} expedition')
     if name in HOMELANDS:
         bindings = json.loads((package.parent/'campaign-bindings.json').read_text())
         route = bindings['homelands'][name]
@@ -68,6 +77,7 @@ def main():
     parser.add_argument('--routes-sha256', help='Required operator pin for --verified-routes')
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument('--route', choices=list(ROUTES))
+    choice.add_argument('--expeditions', action='store_true', help='Both Ashen Reach visits for each Dominion race')
     choice.add_argument('--homelands',action='store_true',help='One clean character per Covenant race')
     parser.add_argument('--mandatory-only', action='store_true',
                         help='Skip every optional quest on the selected homeland routes')
@@ -89,12 +99,12 @@ def main():
                 raise ValueError('Patrol cache differs from the supplied SHA-256')
             # The authority also checks the embedded population and terrain identities.
             (Path(scratch)/'routes.bin').write_bytes(patrols)
-        routes = HOMELANDS if args.homelands else ('main','all','alternate')
+        routes = EXPEDITIONS if args.expeditions else HOMELANDS if args.homelands else ('main','all','alternate')
         for key in ([args.route] if args.route else routes):
             checks[key] = run(args.driver.resolve(), package, out, Path(scratch), key, args.mandatory_only)
             if hashlib.sha256(source.read_bytes()).hexdigest() != fingerprint:
                 raise RuntimeError('Package changed during the playthrough')
-    if not args.route and not args.homelands:
+    if not args.route and not args.homelands and not args.expeditions:
         contacts = json.loads((source.parent/'dialogue.json').read_bytes())['contacts']
         wrong = {a['id'] for c in contacts for n in c['nodes'] for a in n['choices']
                  if '.retry-' in a['id']}
@@ -108,7 +118,9 @@ def main():
                     for o in stage['objectives'] if '.option-' in o.get('interaction', '')}
         if set(checks['all']['alternatives'] + checks['alternate']['alternatives']) != expected:
             raise RuntimeError('Missing choice coverage')
-    result = dict(quest_sha256=fingerprint, routes=checks, scope='Local simulation with development travel')
+    scope = ('Simulated pier arrival followed by server movement and lift interactions'
+             if args.expeditions or args.route in EXPEDITIONS else 'Local simulation with development travel')
+    result = dict(quest_sha256=fingerprint, routes=checks, scope=scope)
     (out/'report.json').write_text(json.dumps(result, indent=2)+'\n')
 
 

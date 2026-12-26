@@ -1,6 +1,32 @@
 use super::*;
 
 #[test]
+fn expedition_labels_follow_the_viewer_and_clear_a_stale_selection() {
+    let (mut data, _) = decode_map(MAP_JSON, MAP_PNG).unwrap();
+    let public = data.landmarks.len();
+    let mut restricted = data.landmarks[0].clone();
+    restricted.alliance = Some(Alliance::Dominion);
+    data.landmarks.push(restricted);
+    data.regions = serde_json::from_str(
+        r#"[{"id":1,"name":"Public coast"},{"id":21,"name":"Ashen Reach","alliance":"dominion"}]"#,
+    )
+    .unwrap();
+    assert!(data.valid());
+    assert_eq!(data.selection(public, Some(Alliance::Dominion)), public);
+    assert!(data.region(21, Some(Alliance::Dominion)).is_some());
+    for audience in [None, Some(Alliance::Covenant)] {
+        assert_eq!(data.selection(public, audience), 0);
+        assert!(data.region(21, audience).is_none());
+        assert!(data.region(1, audience).is_some());
+    }
+    data.regions[1].alliance = Some(Alliance::Covenant);
+    assert!(data.region(21, Some(Alliance::Covenant)).is_some());
+    assert!(data.region(21, Some(Alliance::Dominion)).is_none());
+    data.landmarks[0].alliance = Some(Alliance::Dominion);
+    assert!(!data.valid());
+}
+
+#[test]
 fn optional_entry_pitch_preserves_the_orbit_about_the_same_focus() {
     use crate::camera::Orbit;
     let prepared = |metadata: &[u8]| {

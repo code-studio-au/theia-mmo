@@ -454,6 +454,7 @@ fn os_trace(world: &mut World) {
         data["player_life_animation"] =
             serde_json::json!(world.get_resource::<crate::reference_scene::LifeAnimationMetrics>());
         data["minimap"] = serde_json::json!(world.get_resource::<crate::minimap::Metrics>());
+        data["zone_map"] = crate::zone_map::label_evidence(world);
         data["nameplates"] = serde_json::json!(world.get_resource::<crate::nameplates::Metrics>());
         data["nameplate_buttons"] = crate::nameplates::qualification(world);
         data["portrait_effects"] = crate::status_effects::qualification(world);
@@ -494,11 +495,11 @@ fn os_trace(world: &mut World) {
         data["wildlife"] =
             serde_json::json!(crate::creature_visual::wildlife::qualification(world));
         std::fs::create_dir_all(&run.output).unwrap();
-        std::fs::write(
-            run.output.join("input-os.json"),
-            serde_json::to_vec_pretty(&data).unwrap(),
-        )
-        .unwrap();
+        // The qualification harness may sample a frame while the next one
+        // is being written. Publish only complete JSON snapshots.
+        let next = run.output.join("input-os.json.tmp");
+        std::fs::write(&next, serde_json::to_vec_pretty(&data).unwrap()).unwrap();
+        std::fs::rename(next, run.output.join("input-os.json")).unwrap();
         let capture = run.output.join("capture.request");
         if capture.is_file() {
             std::fs::remove_file(capture).unwrap();

@@ -371,7 +371,10 @@ impl Journal {
             self.progress(id)
                 .is_some_and(|p| p.status == Status::Completed)
         };
-        quest.prerequisites().iter().all(completed)
+        quest
+            .alliance()
+            .is_none_or(|required| self.homeland.map(Homeland::alliance) == Some(required))
+            && quest.prerequisites().iter().all(completed)
             && (!quest.has_race_finales()
                 || self
                     .homeland
@@ -385,6 +388,13 @@ impl Journal {
         catalog.giver_for(quest, self.homeland)
     }
     pub fn validate(&self, catalog: &Catalog) -> Result<(), Error> {
+        if catalog.schema() < 7
+            && self
+                .homeland
+                .is_some_and(|h| Homeland::DOMINION.contains(&h))
+        {
+            return Err(Error::DefinitionMismatch);
+        }
         if self.quests.len() > MAX_QUESTS
             || self
                 .quests

@@ -173,6 +173,9 @@ impl Game {
         let near = |[a, y, b]: [f64; 3]| {
             (x - a).hypot(z - b) < 0.05 && floor.is_none_or(|h| (h - y).abs() < 1.5)
         };
+        if self.data["walking"] == true {
+            return Err(format!("Unexpected travel shortcut at {:?}", self.pos()).into());
+        }
         if !near(self.pos()) {
             let p = theia_core::coordinates::GlobalPosition::new([x, floor.unwrap_or(0.), z])
                 .ok_or("out of bounds")?;

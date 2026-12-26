@@ -7,9 +7,11 @@ use bevy::{
     ui_widgets::{Activate, Button},
 };
 use serde::Deserialize;
+use theia_core::quests::catalog::Alliance;
 use theia_network::procedural::Source;
 mod qualification;
 mod regions;
+pub(crate) use qualification::label_evidence;
 
 const MAP_JSON: &[u8] = include_bytes!("../../../content/zones/millhaven/overview.json");
 const MAP_PNG: &[u8] = include_bytes!("../../../content/zones/millhaven/overview.png");
@@ -23,7 +25,20 @@ struct Landmark {
     description: String,
     xz: [f64; 2],
     major: bool,
+    #[serde(default)]
+    alliance: Option<Alliance>,
 }
+
+/// Use the committed journal so switching characters also changes the map.
+/// Until admission, only public labels are available.
+pub(crate) fn viewer(state: &theia_network::client::State) -> Option<Alliance> {
+    Some(state.quest_journal.as_ref()?.journal.homeland()?.alliance())
+}
+
+fn visible_to(required: Option<Alliance>, viewer: Option<Alliance>) -> bool {
+    required.is_none() || required == viewer
+}
+
 #[derive(Resource, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct Data {
@@ -41,7 +56,7 @@ struct Data {
     #[serde(default)]
     regions: Vec<regions::Region>,
 }
-const MAX_LANDMARKS: usize = 192;
+const MAX_LANDMARKS: usize = 200;
 impl Data {
     fn project(&self, xz: [f64; 2]) -> Option<Vec2> {
         if !(0..2)
@@ -64,6 +79,8 @@ impl Data {
             // overhead views. Player controls retain the full orbit range.
             && self.entry_pitch_degrees.is_none_or(|pitch| (0.0..=60.0).contains(&pitch))
             && (1..=MAX_LANDMARKS).contains(&self.landmarks.len())
+            // The default selection and distance reference are always public.
+            && self.landmarks[0].alliance.is_none()
             && regions::valid(&self.regions)
             && (0..2).all(|i| {
                 self.bounds[0][i].is_finite()
@@ -76,6 +93,24 @@ impl Data {
                     && p.description.len() <= 256
                     && self.project(p.xz).is_some()
             })
+    }
+
+    fn selection(&self, selected: usize, viewer: Option<Alliance>) -> usize {
+        if self
+            .landmarks
+            .get(selected)
+            .is_some_and(|l| visible_to(l.alliance, viewer))
+        {
+            selected
+        } else {
+            0
+        }
+    }
+
+    fn region(&self, id: u8, viewer: Option<Alliance>) -> Option<&regions::Region> {
+        self.regions
+            .iter()
+            .find(|r| r.id == id && visible_to(r.alliance, viewer))
     }
 }
 #[derive(Resource, Default)]
@@ -315,6 +350,7 @@ pub(crate) fn install(
 pub(crate) fn area_title(
     world: &World,
     position: theia_core::coordinates::GlobalPosition,
+    viewer: Option<Alliance>,
 ) -> Option<&str> {
     let data = world.get_resource::<Data>()?;
     let p = position.metres();
@@ -322,7 +358,7 @@ pub(crate) fn area_title(
     world
         .get_resource::<regions::Mask>()
         .and_then(|mask| mask.at(uv))
-        .and_then(|id| data.regions.iter().find(|r| r.id == id))
+        .and_then(|id| data.region(id, viewer))
         .map(|region| region.name.as_str())
         .or(Some(&data.title))
 }
@@ -772,15 +808,20 @@ fn place_name(map: Vec2, pin: Rect, size: Vec2, occupied: &mut Vec<Rect>) -> Opt
 fn present(world: &mut World) {
     let data = world.resource::<Data>().clone();
     let ui = world.resource::<Ui>();
-    let (open, selected) = (ui.open, ui.selected);
+    let (open, previous) = (ui.open, ui.selected);
     let loading = world
         .get_resource::<crate::loading::State>()
         .is_some_and(|s| s.blocks_input());
     let state = world.resource::<crate::network::Network>().state();
+    let viewer = viewer(&state);
+    let selected = data.selection(previous, viewer);
+    if selected != previous {
+        world.resource_mut::<Ui>().selected = selected;
+    }
     let position = crate::minimap::owner_position(world, &state);
     let heading = crate::minimap::player_heading(world, &state);
     let visible = open && position.is_some() && !loading;
-    regions::present(world, visible);
+    regions::present(world, visible, viewer);
     let scale = world
         .get_resource::<bevy::ui::UiScale>()
         .map_or(1., |s| s.0);
@@ -850,12 +891,13 @@ fn present(world: &mut World) {
     {
         let landmark = &data.landmarks[pin.0];
         let q = data.project(landmark.xz).unwrap() * map;
-        node.display = if landmark.major || pin.0 == selected {
-            occupied.push(Rect::from_center_size(q, Vec2::new(pin_width(pin.0), 22.)));
-            Display::Flex
-        } else {
-            Display::None
-        };
+        node.display =
+            if visible_to(landmark.alliance, viewer) && (landmark.major || pin.0 == selected) {
+                occupied.push(Rect::from_center_size(q, Vec2::new(pin_width(pin.0), 22.)));
+                Display::Flex
+            } else {
+                Display::None
+            };
         node.left = px(q.x - pin_width(pin.0) * 0.5);
         node.top = px(q.y - 11.);
         color.0 = if pin.0 == selected {
@@ -868,7 +910,12 @@ fn present(world: &mut World) {
         .query::<(&MapLabel, &mut Node, &ComputedNode, &mut Visibility)>()
         .iter_mut(world)
     {
-        let q = data.project(data.landmarks[label.0].xz).unwrap() * map;
+        let landmark = &data.landmarks[label.0];
+        if !visible_to(landmark.alliance, viewer) {
+            *visibility = Visibility::Hidden;
+            continue;
+        }
+        let q = data.project(landmark.xz).unwrap() * map;
         let pin = Rect::from_center_size(q, Vec2::new(pin_width(label.0), 22.));
         let size = computed.size() * computed.inverse_scale_factor();
         // Keep hidden names measurable so a resize can bring them back.
@@ -891,11 +938,21 @@ fn present(world: &mut World) {
         }
     }
     let rows: Vec<_> = world
-        .query::<(Entity, &Control, Has<crate::ui_theme::Selected>)>()
-        .iter(world)
-        .filter_map(|(e, control, highlighted)| match control {
-            Control::Landmark(i) if highlighted != (*i == selected) => Some((e, *i == selected)),
-            _ => None,
+        .query::<(Entity, &Control, &mut Node, Has<crate::ui_theme::Selected>)>()
+        .iter_mut(world)
+        .filter_map(|(e, control, mut node, highlighted)| {
+            let Control::Landmark(i) = control else {
+                return None;
+            };
+            let display = if visible_to(data.landmarks[*i].alliance, viewer) {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            if node.display != display {
+                node.display = display;
+            }
+            (highlighted != (*i == selected)).then_some((e, *i == selected))
         })
         .collect();
     for (entity, selected) in rows {

@@ -35,7 +35,7 @@ Other races have no dependency on Cassian, a warrant or Human completion.
 
 ## Authority and compatibility
 
-- Quest schema 6 accepts an optional `race_finales` object keyed by
+- Quest schemas 6 and 7 accept an optional `race_finales` object keyed by
   `human`, `dwarf`, `aelari` and `korrath`. Each value names a distinct
   quest. The registry checks every edge for missing definitions and cycles,
   and subset compilation includes all four closures. Ordinary `prerequisites`
@@ -46,7 +46,13 @@ Other races have no dependency on Cassian, a warrant or Human completion.
   unsupported race leaves gated quests unavailable. Visiting another capital
   or finishing another route cannot change the binding.
 - The private schema-6 journal observation uses QJ02 with a one-byte homeland
-  code. The client derives markers and offers from that committed observation.
+  code. Schema 7 uses QJ03, preserving codes 1–4 and adding 5–8 for Orc,
+  Halfling, Vaelari and Vorrath. Zero still means unknown. An optional
+  `alliance` restricts a quest to `covenant` or `dominion`. The two
+  [Ashen Reach visits](../../content/zones/covenant/CONTINENT.md#visit-ashen-reach)
+  use the latter. The summons retains its four finale contacts and stays
+  unavailable to Dominion characters. The client derives markers and
+  offers from the committed observation.
   QK01 requests cannot send a race or claim completion. The router checks the
   open contact, actor, range and eligibility. The store locks the character and
   journal, restores the saved progress and rechecks eligibility in the same

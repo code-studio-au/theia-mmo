@@ -10,11 +10,16 @@ use theia_core::{
 };
 pub const STATE_TAG: &[u8; 4] = b"QJ01";
 const HOMELAND_STATE_TAG: &[u8; 4] = b"QJ02";
+const ALLIANCE_STATE_TAG: &[u8; 4] = b"QJ03";
 pub fn is_state(bytes: &[u8]) -> bool {
-    bytes.starts_with(STATE_TAG) || bytes.starts_with(HOMELAND_STATE_TAG)
+    bytes.starts_with(STATE_TAG)
+        || bytes.starts_with(HOMELAND_STATE_TAG)
+        || bytes.starts_with(ALLIANCE_STATE_TAG)
 }
 fn state_tag(profile: &Profile) -> &'static [u8; 4] {
-    if profile.catalog().schema() >= 6 {
+    if profile.catalog().schema() >= 7 {
+        ALLIANCE_STATE_TAG
+    } else if profile.catalog().schema() >= 6 {
         HOMELAND_STATE_TAG
     } else {
         STATE_TAG
@@ -116,8 +121,14 @@ impl State {
             match reader.byte()? {
                 0 => None,
                 code => Some(
-                    *Homeland::ALL
-                        .get(usize::from(code - 1))
+                    *Homeland::COVENANT
+                        .iter()
+                        .chain(
+                            Homeland::DOMINION
+                                .iter()
+                                .filter(|_| profile.catalog().schema() >= 7),
+                        )
+                        .nth(usize::from(code - 1))
                         .ok_or("Invalid journal homeland")?,
                 ),
             }

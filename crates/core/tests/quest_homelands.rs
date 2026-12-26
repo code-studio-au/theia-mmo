@@ -31,9 +31,9 @@ fn each_homeland_requires_its_own_finale_and_contact_then_unlocks_the_common_bri
     let c = Catalog::from_json(DATA).unwrap();
     let summons = c.quest(&id("q035")).unwrap();
     let briefing = c.quest(&id("q036")).unwrap();
-    for (n, race) in Homeland::ALL.into_iter().enumerate() {
+    for (n, race) in Homeland::COVENANT.into_iter().enumerate() {
         let own = summons.race_finale(race).unwrap();
-        let other = Homeland::ALL[(n + 1) % 4];
+        let other = Homeland::COVENANT[(n + 1) % 4];
         let wrong = summons.race_finale(other).unwrap();
         let contact = c.quest(own).unwrap().turn_in();
         let empty = Journal::from_progress_for(&c, vec![], Some(race)).unwrap();
@@ -95,5 +95,62 @@ fn missing_race_fails_closed_and_ordinary_all_of_requirements_still_apply() {
             j.propose_accept(&c, summons.id(), summons.giver()).is_ok(),
             race.is_some()
         );
+    }
+}
+
+#[test]
+fn expedition_requires_a_saved_dominion_race_even_on_restore_and_recompile() {
+    use theia_core::quests::catalog::{Alliance, registry::Registry};
+    let mut raw: serde_json::Value = serde_json::from_slice(DATA).unwrap();
+    raw["quests"][0]["alliance"] = "dominion".into();
+    let parse = |v: &serde_json::Value| Catalog::from_json(&serde_json::to_vec(v).unwrap());
+    assert!(parse(&raw).is_err());
+    raw["schema"] = 7.into();
+    for invalid in [serde_json::Value::Null, "unknown".into()] {
+        let mut bad = raw.clone();
+        bad["quests"][0]["alliance"] = invalid;
+        assert!(parse(&bad).is_err());
+    }
+    let mut bad = raw.clone();
+    bad["quests"][5]["alliance"] = "dominion".into();
+    assert!(parse(&bad).is_err());
+
+    let c = parse(&raw).unwrap();
+    let key = id("q031");
+    let q = c.quest(&key).unwrap();
+    let summons = c.quest(&id("q035")).unwrap();
+    let compiled = Registry::from_catalogues(&[&serde_json::to_vec(&raw).unwrap()])
+        .unwrap()
+        .compile_catalogue(&id("compiled"), 1, std::slice::from_ref(&key))
+        .unwrap();
+    assert_eq!(compiled.catalogue().schema(), 7);
+    assert_eq!(
+        compiled.catalogue().quest(&key).unwrap().alliance(),
+        Some(Alliance::Dominion)
+    );
+    for race in Homeland::DOMINION {
+        let j = Journal::from_progress_for(&c, vec![], Some(race)).unwrap();
+        assert_eq!(j.offer(&c, q), Some(q.giver()));
+        let finished = finish(&c, &j, &key);
+        assert!(finished.offer(&c, summons).is_none());
+        assert!(summons.acknowledgement(race).is_none());
+        assert!(c.giver_for(summons, Some(race)).is_none());
+        let saved = finished.snapshot(&c).unwrap();
+        assert_eq!(
+            Journal::restore_for(&c, &saved, Some(race)).unwrap(),
+            finished
+        );
+        for other in Homeland::COVENANT.map(Some).into_iter().chain([None]) {
+            let j = Journal::from_progress_for(&c, vec![], other).unwrap();
+            assert!(j.offer(&c, q).is_none());
+            assert_eq!(
+                j.propose_accept(&c, &key, q.giver()),
+                Err(Error::Prerequisite)
+            );
+            assert_eq!(
+                Journal::restore_for(&c, &saved, other),
+                Err(Error::Prerequisite)
+            );
+        }
     }
 }

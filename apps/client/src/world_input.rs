@@ -30,6 +30,9 @@ pub(crate) struct Selection {
     pub drag_suppressed: u64,
     pub blocked_clicks: u64,
 }
+/// A visible name or quest badge refers to the same contact as its body.
+#[derive(Component, Default)]
+pub(crate) struct ContactLabel(pub Option<EntityKey>);
 #[derive(Clone, Copy)]
 enum Actor {
     Enemy(EntityKey),
@@ -105,7 +108,11 @@ fn actor(mut entity: Entity, nodes: &Query<ActorNode<'_>>) -> Option<Actor> {
     }
     None
 }
-fn pressed(event: On<PointerPress>, nodes: Query<(), With<Node>>, mut gesture: ResMut<Gesture>) {
+fn pressed(
+    event: On<PointerPress>,
+    nodes: Query<(), (With<Node>, Without<ContactLabel>)>,
+    mut gesture: ResMut<Gesture>,
+) {
     if event.pointer.id == PointerId::Mouse {
         gesture.travel = 0.;
         gesture.ui_origin = nodes.get(event.original_event_target()).is_ok();
@@ -116,11 +123,18 @@ fn dragged(event: On<PointerDrag>, mut gesture: ResMut<Gesture>) {
         gesture.travel = gesture.travel.max(event.distance.length());
     }
 }
+type ContactPose<'a> = (
+    &'a crate::dialogue::ContactKey,
+    &'a GlobalTransform,
+    &'a Visibility,
+);
 #[allow(clippy::too_many_arguments)]
 fn clicked(
     mut event: On<PointerClick>,
     loading: Option<Res<crate::loading::State>>,
     nodes: Query<ActorNode<'_>>,
+    labels: Query<&ContactLabel>,
+    guides: Query<ContactPose<'_>, With<crate::dialogue::GuideVisual>>,
     gesture: Res<Gesture>,
     mut pending: ResMut<Pending>,
     mut selection: ResMut<Selection>,
@@ -143,33 +157,53 @@ fn clicked(
     {
         return;
     }
-    let Some(actor) = actor(event.original_event_target(), &nodes) else {
-        return;
+    let target = event.original_event_target();
+    let (actor, point) = if let Ok(label) = labels.get(target) {
+        // UI hits have no world position. Resolve the actual actor so the
+        // normal chunk, occlusion and server interaction checks still apply.
+        let Some(key) = label.0 else { return };
+        let Some((_, transform, _)) = guides
+            .iter()
+            .find(|(id, _, visibility)| id.0 == Some(key) && **visibility != Visibility::Hidden)
+        else {
+            return;
+        };
+        (Actor::Guide(Some(key)), transform.translation())
+    } else {
+        let (Some(actor), Some(point)) = (actor(target, &nodes), event.hit.position) else {
+            return;
+        };
+        (actor, point)
     };
     event.propagate(false);
     if gesture.travel > 6. {
         selection.drag_suppressed += 1;
         return;
     }
-    if let Some(point) = event.hit.position {
-        pending.0 = Some((actor, event.button, point));
-    }
+    pending.0 = Some((actor, event.button, point));
 }
-type MeshForPicking = (Entity, Has<crate::loot::CorpsePick>);
+type MeshForPicking = (
+    Entity,
+    Has<crate::loot::CorpsePick>,
+    Has<crate::dialogue::GuideVisual>,
+);
 fn mark_meshes(
     mut commands: Commands,
     nodes: Query<ActorNode<'_>>,
     meshes: Query<MeshForPicking, (With<Mesh3d>, Without<bevy::picking::Pickable>)>,
 ) {
-    for (entity, surface) in &meshes {
+    for (entity, corpse_surface, guide_surface) in &meshes {
         if let Some(picked) = actor(entity, &nodes) {
-            commands
-                .entity(entity)
-                .insert(if matches!(picked, Actor::Corpse(_)) && !surface {
-                    bevy::picking::Pickable::IGNORE
-                } else {
-                    bevy::picking::Pickable::default()
-                });
+            let pick = match picked {
+                Actor::Corpse(_) => corpse_surface,
+                Actor::Guide(_) => guide_surface,
+                _ => true,
+            };
+            commands.entity(entity).insert(if pick {
+                Pickable::default()
+            } else {
+                Pickable::IGNORE
+            });
         }
     }
 }
@@ -788,6 +822,72 @@ mod tests {
         let scenery = app.world_mut().spawn_empty().id();
         click(app.world_mut(), scenery, PointerButton::Secondary);
         assert!(app.world().resource::<Pending>().0.is_none());
+    }
+    #[test]
+    fn friendly_mesh_picks_the_nonblocking_capsule_and_ignores_the_bind_pose() {
+        let mut app = app();
+        app.add_systems(Update, mark_meshes);
+        let guide = app
+            .world_mut()
+            .spawn((crate::dialogue::GuideVisual, Mesh3d::default()))
+            .id();
+        let skin = app
+            .world_mut()
+            .spawn((Mesh3d::default(), ChildOf(guide)))
+            .id();
+        app.update();
+        assert!(app.world().get::<Pickable>(guide).unwrap().is_hoverable);
+        assert!(!app.world().get::<Pickable>(skin).unwrap().is_hoverable);
+        assert!(
+            app.world()
+                .get::<avian3d::prelude::Collider>(guide)
+                .is_none()
+        );
+    }
+    #[test]
+    fn contact_labels_resolve_the_displayed_actor_and_refuse_hidden_or_stale_contacts() {
+        let mut app = app();
+        let world = app.world_mut();
+        let key = EntityKey {
+            epoch: WorldEpoch::new(7).unwrap(),
+            entity: EntityId::new(9).unwrap(),
+        };
+        let window = world
+            .query_filtered::<Entity, With<Window>>()
+            .single(world)
+            .unwrap();
+        let position = Vec3::new(1., 2., 3.);
+        let guide = world
+            .spawn((
+                crate::dialogue::GuideVisual,
+                crate::dialogue::ContactKey(Some(key)),
+                GlobalTransform::from_translation(position),
+                Visibility::Inherited,
+            ))
+            .id();
+        let label = world.spawn((Node::default(), ContactLabel(Some(key)))).id();
+        let hit = |world: &mut World, button| {
+            world.trigger(PointerClick {
+                entity: label,
+                pointer: pointer(window),
+                button,
+                hit: HitData::new(label, 0., None, None),
+                duration: Duration::from_millis(100),
+                count: 1,
+            });
+            world.resource_mut::<Pending>().0.take()
+        };
+        for button in [PointerButton::Primary, PointerButton::Secondary] {
+            let (actor, sent, point) = hit(world, button).unwrap();
+            assert!(matches!(actor, Actor::Guide(Some(k)) if k == key));
+            assert_eq!((sent, point), (button, position));
+        }
+        world.entity_mut(guide).insert(Visibility::Hidden);
+        assert!(hit(world, PointerButton::Secondary).is_none());
+        world
+            .entity_mut(guide)
+            .insert((Visibility::Inherited, crate::dialogue::ContactKey(None)));
+        assert!(hit(world, PointerButton::Secondary).is_none());
     }
     #[test]
     fn right_drag_suppresses_attack_and_next_press_starts_a_fresh_click() {

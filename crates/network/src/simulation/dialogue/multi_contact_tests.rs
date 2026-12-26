@@ -370,3 +370,51 @@ fn forged_quest_npc_cannot_borrow_another_open_contacts_entity_or_consume_the_se
         assert!(receiver.try_recv().is_err());
     }
 }
+
+#[test]
+fn lift_checks_open_operator_choice_range_sequence_and_moves_only_the_passenger() {
+    let mut raw: serde_json::Value = serde_json::from_slice(CONTACTS).unwrap();
+    raw["schema"] = serde_json::json!(3);
+    raw["lift_pairs"] =
+        serde_json::json!([["theia.dev.interaction.road", "theia.dev.steward.report"]]);
+    let profile = Arc::new(Profile::from_catalog_json(&serde_json::to_vec(&raw).unwrap()).unwrap());
+    let mut world = World::with_procedural([8060., 8000.], 1.).unwrap();
+    let mut sites = placements();
+    sites[1].1 = Placement::Horizontal([8075., 8000.]);
+    let stops = world.spawn_placed_contacts(profile, sites).unwrap();
+    let lower = stops[0].guide;
+    let upper = stops[1].guide;
+    let first = world.join().unwrap();
+    let second = world.join().unwrap();
+    let waiting = world.global_position(second);
+    let up = Action::Choose(id("theia.dev.interaction.road"));
+    let down = Action::Choose(id("theia.dev.steward.report"));
+    assert!(world.interact(first, &request(1, 0, up.clone())).is_err());
+    world.players.get_mut(&first).unwrap().position = lower.position;
+    world
+        .interact(first, &request(2, 0, Action::Open(lower.key)))
+        .unwrap();
+    assert_eq!(
+        world.interact(first, &request(3, 1, down.clone())),
+        Err(Rejection::InvalidAction)
+    );
+    let board = request(4, 1, up);
+    world.interact(first, &board).unwrap();
+    assert!(world.dialogue_view(first).unwrap().open.is_none());
+    let arrival = world.global_position(first).unwrap();
+    assert!(in_range(arrival, upper.position));
+    assert!((arrival.metres()[0] - upper.position.metres()[0]).abs() > 1.);
+    assert!(world.interact(first, &board).is_err());
+    assert_eq!(
+        world.interact(first, &request(5, 2, Action::Open(lower.key))),
+        Err(Rejection::OutOfRange)
+    );
+    world
+        .interact(first, &request(6, 2, Action::Open(upper.key)))
+        .unwrap();
+    world.interact(first, &request(7, 3, down)).unwrap();
+    let arrival = world.global_position(first).unwrap();
+    assert!(in_range(arrival, lower.position));
+    assert!((arrival.metres()[0] - lower.position.metres()[0]).abs() > 1.);
+    assert_eq!(world.global_position(second), waiting);
+}

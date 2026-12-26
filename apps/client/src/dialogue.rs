@@ -306,7 +306,7 @@ fn setup(
         });
 }
 
-type GuideFallback = (With<GuideVisual>, With<Mesh3d>);
+type GuideFallback = (With<GuideVisual>, With<MeshMaterial3d<StandardMaterial>>);
 
 fn show_models(
     mut commands: Commands,
@@ -314,9 +314,12 @@ fn show_models(
 ) {
     for (entity, model) in &ready {
         if model.ready {
+            // Keep the pawn capsule for Bevy mesh picking. The animated skin's
+            // CPU vertices are in the bind pose. Without a material the capsule
+            // is invisible, and it never participates in physics.
             commands
                 .entity(entity)
-                .remove::<(Mesh3d, MeshMaterial3d<StandardMaterial>)>();
+                .remove::<MeshMaterial3d<StandardMaterial>>();
         }
     }
 }
@@ -744,6 +747,38 @@ pub(crate) fn qualification_choices(world: &mut World) -> Vec<serde_json::Value>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn replacing_the_fallback_visual_keeps_the_contact_pick_surface() {
+        let mut app = App::new();
+        app.add_systems(Update, show_models);
+        let actor = app
+            .world_mut()
+            .spawn((
+                GuideVisual,
+                contact_model("theia.dev.ranger", None).0,
+                Mesh3d::default(),
+                MeshMaterial3d::<StandardMaterial>::default(),
+            ))
+            .id();
+        app.update();
+        assert!(
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(actor)
+                .is_some()
+        );
+        app.world_mut()
+            .get_mut::<crate::npc_model::Model>(actor)
+            .unwrap()
+            .ready = true;
+        app.update();
+        assert!(app.world().get::<Mesh3d>(actor).is_some());
+        assert!(
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(actor)
+                .is_none()
+        );
+    }
+
     #[test]
     fn escape_closes_newly_received_view_but_pointer_keeps_painted_revision() {
         assert_eq!(close_revision(10, true, false, Some(9)), Some(10));

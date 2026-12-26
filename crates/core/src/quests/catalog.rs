@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_CATALOG_BYTES: usize = 512 * 1024;
 /// Includes retained completions. Active progress has a separate journal limit.
-pub const MAX_QUESTS: usize = 192;
+pub const MAX_QUESTS: usize = 200;
 pub const MAX_STAGES: usize = 8;
 pub const MAX_OBJECTIVES: usize = 8;
 pub const MAX_TOTAL_OBJECTIVES: usize = 768;
@@ -16,9 +16,36 @@ pub enum Homeland {
     Dwarf,
     Aelari,
     Korrath,
+    Orc,
+    Halfling,
+    Vaelari,
+    Vorrath,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Alliance {
+    Covenant,
+    Dominion,
+}
+
+fn present_alliance<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Alliance>, D::Error> {
+    Alliance::deserialize(d).map(Some)
 }
 impl Homeland {
-    pub const ALL: [Self; 4] = [Self::Human, Self::Dwarf, Self::Aelari, Self::Korrath];
+    pub const COVENANT: [Self; 4] = [Self::Human, Self::Dwarf, Self::Aelari, Self::Korrath];
+
+    pub const DOMINION: [Self; 4] = [Self::Orc, Self::Halfling, Self::Vaelari, Self::Vorrath];
+
+    pub fn alliance(self) -> Alliance {
+        if Self::COVENANT.contains(&self) {
+            Alliance::Covenant
+        } else {
+            Alliance::Dominion
+        }
+    }
 
     pub fn from_appearance(appearance: crate::appearance::Appearance) -> Option<Self> {
         let race = crate::appearance::sidekick::races().get(appearance.sidekick()?.race())?;
@@ -27,6 +54,10 @@ impl Homeland {
             "dwarf" => Some(Self::Dwarf),
             "aelari" => Some(Self::Aelari),
             "korrath" => Some(Self::Korrath),
+            "orc" => Some(Self::Orc),
+            "halfling" => Some(Self::Halfling),
+            "vaelari" => Some(Self::Vaelari),
+            "vorrath" => Some(Self::Vorrath),
             _ => None,
         }
     }
@@ -65,6 +96,12 @@ struct RawQuest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ready_label: Option<String>,
     prerequisites: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "present_alliance",
+        skip_serializing_if = "Option::is_none"
+    )]
+    alliance: Option<Alliance>,
     #[serde(
         default,
         deserialize_with = "present_homelands",
@@ -263,6 +300,7 @@ pub struct Definition {
     description: String,
     ready_label: Option<String>,
     prerequisites: Vec<ContentId>,
+    alliance: Option<Alliance>,
     race_finales: Option<[ContentId; 4]>,
     race_acknowledgements: Option<[String; 4]>,
     giver: ContentId,
@@ -290,18 +328,22 @@ impl Definition {
     pub fn prerequisites(&self) -> &[ContentId] {
         &self.prerequisites
     }
+    pub fn alliance(&self) -> Option<Alliance> {
+        self.alliance
+    }
     pub fn has_race_finales(&self) -> bool {
         self.race_finales.is_some()
     }
     pub fn race_finale(&self, homeland: Homeland) -> Option<&ContentId> {
         self.race_finales
             .as_ref()
-            .map(|ids| &ids[homeland as usize])
+            .and_then(|ids| ids.get(homeland as usize))
     }
     pub fn acknowledgement(&self, homeland: Homeland) -> Option<&str> {
         self.race_acknowledgements
             .as_ref()
-            .map(|lines| lines[homeland as usize].as_str())
+            .and_then(|lines| lines.get(homeland as usize))
+            .map(String::as_str)
     }
     // Link and compile every possible edge. Admission selects just one finale.
     fn dependencies(&self) -> impl DoubleEndedIterator<Item = &ContentId> {
@@ -406,7 +448,7 @@ impl Catalog {
         }
         let raw: RawCatalog =
             serde_json::from_slice(bytes).map_err(|_| "Invalid quest catalogue")?;
-        if !matches!(raw.schema, 1..=6)
+        if !matches!(raw.schema, 1..=7)
             || raw.revision == 0
             || raw.quests.is_empty()
             || raw.quests.len() > MAX_QUESTS
@@ -420,6 +462,9 @@ impl Catalog {
         let mut total = 0;
         let mut followers = BTreeSet::new();
         for quest in raw.quests {
+            if quest.alliance.is_some() && (raw.schema < 7 || quest.race_finales.is_some()) {
+                return Err("Alliance admission requires schema 7 without race finales");
+            }
             if quest.version == 0
                 || !text(&quest.title, 128)
                 || !text(&quest.description, 2048)
@@ -657,6 +702,7 @@ impl Catalog {
                 description: quest.description,
                 ready_label: quest.ready_label,
                 prerequisites,
+                alliance: quest.alliance,
                 race_finales,
                 race_acknowledgements,
                 giver: id(&quest.giver)?,
@@ -760,7 +806,7 @@ impl Catalog {
         if !quest.has_race_finales() {
             return quest.giver().as_str() == npc;
         }
-        Homeland::ALL.into_iter().any(|race| {
+        Homeland::COVENANT.into_iter().any(|race| {
             self.giver_for(quest, Some(race))
                 .is_some_and(|id| id.as_str() == npc)
         })

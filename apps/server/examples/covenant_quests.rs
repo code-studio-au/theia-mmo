@@ -21,6 +21,8 @@ use tokio::sync::{mpsc, watch};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 #[path = "covenant_quests/combat.rs"]
 mod combat_driver;
+#[path = "covenant_quests/expedition.rs"]
+mod expedition;
 #[path = "covenant_quests/quest.rs"]
 mod quest;
 #[path = "covenant_quests/session.rs"]
@@ -206,7 +208,34 @@ async fn run() -> Result<()> {
             package.parent().unwrap().join("campaign-bindings.json"),
         )?)?)
     };
-    if let Some(race) = &homeland {
+    let expedition =
+        std::env::args().find_map(|a| a.strip_prefix("--expedition=").map(String::from));
+    if let Some(race) = &expedition {
+        let plan = bindings()?;
+        data["roads"] = zone["paths"].take();
+        let route = &plan["expeditions"][race];
+        appearance = serde_json::from_value(route["appearance"].clone())?;
+        let preset = appearance
+            .sidekick()
+            .ok_or("Missing expedition appearance")?;
+        assert_eq!(
+            theia_core::appearance::sidekick::races()[preset.race()].id,
+            *race
+        );
+        let ordered = route["order"].as_array().ok_or("Missing expedition")?;
+        assert_eq!(ordered.len(), 2);
+        let jobs = ordered
+            .iter()
+            .map(|id| {
+                arr(&data["quests"])
+                    .iter()
+                    .find(|q| q["id"] == *id && q["alliance"] == "dominion")
+                    .expect("Missing Dominion quest")
+                    .clone()
+            })
+            .collect();
+        data["quests"] = V::Array(jobs);
+    } else if let Some(race) = &homeland {
         let plan = bindings()?;
         let route = &plan["homelands"][race];
         let (total, required) = match race.as_str() {
@@ -287,6 +316,13 @@ async fn run() -> Result<()> {
                     .collect(),
             );
         }
+    }
+    if expedition.is_none() {
+        // The all-quests baseline uses a Human, including its Q035 route.
+        data["quests"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|q| q["alliance"] != "dominion");
     }
     let reload = match std::env::args().nth(1).as_deref() {
         Some("play") => false,
@@ -407,7 +443,11 @@ async fn run() -> Result<()> {
         deaths: 0,
     };
     game.publish(None);
-    game.play().await?;
+    if expedition.is_some() {
+        game.expeditions().await?;
+    } else {
+        game.play().await?;
+    }
     let expected = arr(&game.data["quests"]);
     let complete = game
         .j

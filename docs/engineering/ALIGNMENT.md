@@ -1,3 +1,36 @@
+18 December 2026 — P2-11, P3-12 NPC selection and dialogue
+
+Use the contact's existing capsule for mouse picking after the animated
+model loads. Leave physics unchanged. Overhead names and quest markers
+carry the observed contact key through the same selection, visibility
+and interaction checks. Only the server can open a conversation. Verify
+left-click selection, right-click dialogue, drag suppression and **F**
+with a rendered NPC and an authoritative journal.
+
+18 December 2026 — P1-10, P3-07/11/12/13/15, P4-02, P5-08/09/17/19 Ashen Reach
+
+The [Dominion visits](../../content/zones/covenant/CONTINENT.md#visit-ashen-reach)
+extend the R16 Covenant world. They require the reviewed heightmap,
+Sidekick catalogue, Story campaign inputs and the existing server journal.
+Keep all 20 existing regions intact. Region 21 uses a connected area of
+unassigned land. Verify that grading only changes that land, the lookout
+clears the terrain, and all roads and contact approaches are walkable.
+
+Dialogue catalogue 3 pairs the two public lift choices. Resolve each
+landing against collision at load. Check the open dialogue, actor, life,
+combat state, distance and request sequence on the server. A successful
+ride closes the dialogue and resets the movement stream. It grants no
+quest credit. The two quests require a saved Dominion race and the second
+requires completion of the first. Test both directions, stale requests,
+wrong stations, inaccessible offers and journal recovery. Keep the four
+Covenant routes, summons and XP curve unchanged.
+
+The shared map retains the coast. Keep private landmark markers out of the
+background artwork. Use the committed journal alliance to filter the map
+list, pins, selected description, region hover and minimap title. Show
+public labels while admission is pending. Map visibility is presentation
+only. A player can still discover places by travelling there.
+
 18 December 2026 — P2-04/05/07/09/12, P3-06/11/12/15
 
 The normal and Classic codecs, fixed-step collision solver and existing

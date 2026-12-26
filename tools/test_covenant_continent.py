@@ -67,7 +67,7 @@ class Geography(unittest.TestCase):
 class Draft(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.g = Continent(FULL/'terrain')
+        cls.g = Continent(FULL_REALM/'terrain')
         cls.z = read(FULL_REALM/'realm.zone.json')
         cls.chart = read(FULL_REALM/'map/overview.json')
 
@@ -75,7 +75,11 @@ class Draft(unittest.TestCase):
     def test_contour_and_regions_outside_the_harbour(self):
         ids, land, _ = source(ARCHIVE, GENTLE)
         idx = np.rint((np.arange(2000)*8+4)/3.90625).astype(int)
-        rows, cols = np.nonzero(ids[idx[:, None],idx] != self.g.mask)
+        from covenant_ashen_reach import REGION, peninsula
+        reach = peninsula(ARCHIVE)
+        self.assertTrue(np.array_equal(self.g.mask == REGION, reach[idx[:,None],idx]))
+        original = np.where(self.g.mask == REGION, 0, self.g.mask)
+        rows, cols = np.nonzero(ids[idx[:, None],idx] != original)
         self.assertLess(len(rows), 1600)
         self.assertTrue(np.all(np.abs(rows*8 - PORT[1]) <= 352))
         self.assertTrue(np.all(np.abs(cols*8 - PORT[0]) <= 544))
@@ -94,12 +98,18 @@ class Draft(unittest.TestCase):
         self.assertEqual(self.z['origin'], ORIGIN)
         self.assertEqual(self.chart['bounds'], BOUNDS)
         self.assertEqual(self.chart['terrain_identity'], terrain['identity'])
-        self.assertEqual(self.chart['regions'], terrain['regions']['map']['names'])
+        names = terrain['regions']['map']['names']
+        self.assertEqual(self.chart['regions'], [*names[:-1], dict(names[-1], alliance='dominion')])
+        restricted = [mark for mark in self.chart['landmarks'] if 'alliance' in mark]
+        self.assertEqual({mark['name'] for mark in restricted},
+                         {'Ashen Reach', 'Ashen Landing', 'Ore lift', 'Ancient quarry',
+                          'Eastern lookout', 'Covenant garrison'})
+        self.assertTrue(all(mark['alliance']=='dominion' for mark in restricted))
         image = (FULL_REALM/'map/local.png').read_bytes()
         self.assertEqual(list(hashlib.sha256(image).digest()), self.chart['local_chart_sha256'])
         majors = [m['xz'] for m in self.chart['landmarks'] if m['major']]
         self.assertCountEqual([int(self.g.mask[int(z/8),int(x/8)]) for x,z in majors],
-                              range(1, len(CODES)+1))
+                              range(1, len(CODES)+2))
         for key,code in CITIES.items():
             x,z = arrival_points()[key]
             self.assertEqual(int(self.g.mask[z//8,x//8]), CODES.index(code)+1)
@@ -156,13 +166,13 @@ class Draft(unittest.TestCase):
         def catalogue(path):
             return {q['id'] for q in read(path/'quest.json')['quests']}
         self.assertLess(catalogue(CAMPAIGN/'gameplay'), catalogue(new))
-        self.assertEqual(len(catalogue(new)), 192)
+        self.assertEqual(len(catalogue(new)), 194)
         def pickups(path):
             return {r['id']:r['ground']['position'] for r in read(path/'rewards.json')['rewards']
                     if r.get('ground')}
         before, after = pickups(CAMPAIGN/'gameplay'), pickups(new)
         self.assertLess(before.keys(), after.keys())
-        self.assertEqual(len(after), 26)
+        self.assertEqual(len(after), 27)
         for key, point in before.items():
             if key.startswith(('theia.quest.aelari.', 'theia.quest.dwarven.')):
                 self.assertEqual(after[key], self.g.feet(*after[key][::2]))
@@ -178,13 +188,17 @@ class Draft(unittest.TestCase):
 
 @unittest.skipUnless((FULL_REALM/'playtest/population.json').is_file(), 'requires final export')
 class Publication(unittest.TestCase):
-    def test_all_twenty_regions_have_scenery_and_admitted_population(self):
+    def test_existing_regions_and_expedition_have_their_planned_population(self):
         from covenant_zone_review import review
         report = review(FULL_REALM)
         zones = report['zones']
-        self.assertEqual(list(zones),CODES)
+        self.assertEqual(list(zones),[*CODES, "AR"])
         self.assertEqual(report['empty_chunks'], [])
-        for code,row in zones.items():
+        self.assertEqual(zones["AR"]["contacts"], 22)
+        self.assertEqual(zones["AR"]["quest_starts"], 2)
+        self.assertGreater(zones["AR"]["trees"], 500)
+        for code in CODES:
+            row = zones[code]
             for kind in ('contacts','scenery','cliffs','enemies','wildlife','quest_starts','road_m'):
                 self.assertGreater(row[kind],0,(code,kind))
             self.assertGreater(row['trees'],500,code)
@@ -192,8 +206,8 @@ class Publication(unittest.TestCase):
         # Count by the origin of each instance. Large structures and harbour
         # scenery may project beyond the coloured regions on the map.
         all_rows = [report['outside'], *zones.values()]
-        self.assertEqual(sum(row.get('contacts',0) for row in all_rows),584)
-        self.assertEqual(sum(row['quest_starts'] for row in zones.values()),192)
+        self.assertEqual(sum(row.get('contacts',0) for row in all_rows),606)
+        self.assertEqual(sum(row['quest_starts'] for row in zones.values()),194)
         coverage = report['objectives_by_start']
         self.assertFalse(coverage['outside'])
         self.assertEqual(sum(row['follow_npc'] for row in coverage.values()),5)
@@ -210,7 +224,7 @@ class Publication(unittest.TestCase):
         self.assertTrue(report['passed'])
         self.assertGreater(len(enemies), 40_000)
         self.assertGreater(len(animals), 5_000)
-        self.assertEqual(len(report['ground_items']), 26)
+        self.assertEqual(len(report['ground_items']), 27)
         self.assertEqual(len(report['field']['enemy_patrol_radii_metres']), len(enemies))
         mobile = sum(bool(r) for r in report['field']['enemy_patrol_radii_metres'])
         wildlife = report['field']['patrol_radii_metres']

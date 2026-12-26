@@ -83,6 +83,24 @@ struct Actor {
     selected_target: Option<EntityKey>,
     facing: Option<theia_core::facing::Facing>,
 }
+impl Actor {
+    // A server-validated landing starts a fresh prediction stream. Collision
+    // readiness and queued movement refer to the previous location.
+    fn relocate(&mut self, position: GlobalPosition, rate: TickRate, tick: u64) {
+        self.position = position;
+        self.body.reset(self.intent.jump);
+        self.ready = Some(Default::default());
+        if let Some(commands) = &self.commands {
+            let stream = commands
+                .state()
+                .stream_epoch
+                .checked_add(1)
+                .expect("Movement stream exhausted");
+            self.commands = Some(crate::commands::Timeline::new(stream, rate, tick).unwrap());
+            self.intent = Intent::default();
+        }
+    }
+}
 impl Default for World {
     fn default() -> Self {
         use ring::rand::{SecureRandom, SystemRandom};
@@ -470,21 +488,7 @@ impl World {
                         };
                         let mut p = feet.metres();
                         p[1] += f64::from(crate::world::PAWN_Y);
-                        actor.position = GlobalPosition::new(p).unwrap();
-                        actor.body.reset(actor.intent.jump);
-                        actor.ready = Some(Default::default());
-                        if let Some(commands) = &actor.commands {
-                            let stream = commands
-                                .state()
-                                .stream_epoch
-                                .checked_add(1)
-                                .expect("Movement stream exhausted");
-                            actor.commands = Some(
-                                crate::commands::Timeline::new(stream, self.rate, self.tick)
-                                    .unwrap(),
-                            );
-                            actor.intent = Intent::default();
-                        }
+                        actor.relocate(GlobalPosition::new(p).unwrap(), self.rate, self.tick);
                     }
                     self.terrain_teleport = None;
                     if let Some(combat) = &mut self.combat {

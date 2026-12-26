@@ -127,8 +127,11 @@ impl Context {
                             .join(", ")
                     )
                 };
+                if let Some(alliance) = q.alliance() {
+                    requirements = format!("{alliance:?} only. {requirements}");
+                }
                 if q.has_race_finales() {
-                    for race in theia_core::quests::catalog::Homeland::ALL {
+                    for race in theia_core::quests::catalog::Homeland::COVENANT {
                         if let Some(finale) =
                             q.race_finale(race).and_then(|id| self.catalog.quest(id))
                         {

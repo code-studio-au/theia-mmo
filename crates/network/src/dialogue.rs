@@ -23,7 +23,7 @@ impl Profile {
         let value: serde_json::Value = serde_json::from_slice(bytes)?;
         match value.get("schema").and_then(|v| v.as_u64()) {
             Some(1) => Self::from_json(bytes),
-            Some(2) => Self::from_catalog_json(bytes),
+            Some(2 | 3) => Self::from_catalog_json(bytes),
             _ => Err("Unsupported dialogue content schema".into()),
         }
     }

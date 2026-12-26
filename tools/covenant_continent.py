@@ -22,7 +22,7 @@ GENTLE = BUILD/'covenant-seven-gentle-v2/master-gentle-metres.npy'
 CAMPAIGN = LOCAL/'seven-roads-story'
 SEVEN = LOCAL/'seven-roads-r9'
 FULL = LOCAL/'covenant-crowns'
-CURRENT_DRAFT = 'frontier'
+CURRENT_DRAFT = 'covenant_r17'
 CAPITALS = ('D3', 'K3', 'A3')
 CITY_RADIUS = 228
 DX, DZ = 4442, 4886
@@ -257,6 +257,8 @@ class Continent(Ground):
         manifest = (folder/'terrain.manifest.json').read_bytes()
         identity = list(hashlib.sha256(b'theia-saved-height-terrain-v2\0'+manifest).digest())
         names = [dict(id=i,name=n) for i,n in enumerate(NAMES,1)]
+        if self.mask.max() == 21:
+            names.append(dict(id=21, name='Ashen Reach'))
         regions = dict(terrain_identity=identity,bounds=BOUNDS,north_positive_z=False,
                        size=[1000,1000],names=names,runs=mask_runs(self.mask[1::2,1::2]))
         high = (2,4,5,6,7,8,9,11,15,16,17)

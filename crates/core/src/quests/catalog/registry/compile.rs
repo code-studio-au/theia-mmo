@@ -116,7 +116,14 @@ impl Registry {
             }
             stack.extend(definition.dependencies());
         }
-        let schema = if closure
+        let schema = if closure.iter().any(|q| {
+            self.quest(q)
+                .expect("Validated closure")
+                .alliance()
+                .is_some()
+        }) {
+            7
+        } else if closure
             .iter()
             .any(|q| self.quest(q).expect("Validated closure").has_race_finales())
         {
@@ -186,6 +193,7 @@ fn definition(q: &Definition) -> RawQuest {
             .iter()
             .map(|p| p.as_str().into())
             .collect(),
+        alliance: q.alliance(),
         race_finales: q
             .race_finales
             .as_ref()

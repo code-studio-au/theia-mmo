@@ -133,6 +133,19 @@ def enter_world(desktop, menu, state, identity, cluster, args):
     type_field('Name', 'Stonewatch')
     click('Create')
     wait(lambda: menu()['page'] == 'Characters' and menu()['character_count'] == 1, 60)
+    if args.race:
+        # Exercise the normal saved-character admission path in the isolated
+        # fixture. Change only the fresh, disposable character before entry.
+        from play_covenant import wayfarer
+        look = wayfarer(args.race)
+        encoded = bytes([255, look['race'], look['female'], *look['parts'], *look['colours']])
+        changed = cluster.query(f"""
+            UPDATE theia.characters AS c SET appearance=decode('{encoded.hex()}', 'hex')
+            FROM theia.character_names AS n WHERE n.character_id=c.character_id
+            AND n.realm_id=c.realm_id AND n.display_name='Stonewatch' RETURNING 1;
+        """)
+        if changed.returncode != 0 or changed.stdout.splitlines().count('1') != 1:
+            raise RuntimeError('Failed to set isolated race')
     if args.checkpoint:
         set_checkpoint(cluster, args.package, *args.checkpoint)
     click('Enter')
@@ -300,9 +313,40 @@ def inspect_contact(desktop, state, args, capture):
     offers = [w['quest'] for w in state()['quest_journal']['buttons']]
     quests = json.loads((root / 'quest.json').read_bytes())['quests']
     locked = {q['id'] for q in quests if q['prerequisites'] or q.get('race_finales')}
+    if args.race in ('human','dwarf','korrath','aelari'):
+        locked.update(q['id'] for q in quests if q.get('alliance') == 'dominion')
     if locked.intersection(offers):
         raise RuntimeError(f'Premature offers at {args.contact}')
     return dict(npc=args.contact, screen=actor['screen'], node=profile['start'], offers=offers)
+
+
+def ride_ore_lift(desktop, state, package, capture):
+    """Use the actual operator buttons at both ends and verify both rendered landings."""
+    world = json.loads((package/'world/authored.world.json').read_bytes())
+    feet = {row['npc']: row['feet'] for row in world['contacts']}
+    rides = []
+    for direction, station in [('up', 'upper'), ('down', 'lower')]:
+        choice = 'theia.ashen.lift.' + direction
+        destination = 'theia.people.ashen-' + station
+        desktop.hold_key('f', .35)
+        point = wait(lambda: next((w['point'] for w in state()['quest_journal']['choices']
+                                  if w['choice'] == choice), None), 35)
+        capture('board-' + direction)
+        press_widget(desktop, state, point)
+
+        def arrived():
+            view = state()
+            player = view['rendered_body']
+            if (view['connected'] and player and not view['dialogue_open']
+                    and math.dist(player, feet[destination]) < 3
+                    and abs(player[0] - feet[destination][0]) > 1
+                    and any(c['npc'] == destination and c['rendered_global'] for c in view['contacts'])):
+                return player
+
+        position = wait(arrived, 60)
+        capture('land-' + direction)
+        rides.append(dict(choice=choice, position=position))
+    return rides
 
 
 def inspect_camp(desktop, state, capture):
@@ -412,12 +456,35 @@ def qualify(args):
         sample = state()
         result = dict(phase=sample['loading']['phase'], entered=sample['loading']['entered_with'],
                       world_position=sample['rendered_body'], checkpoint=args.checkpoint,
-                      adapter=sample['adapter'], package=str(args.package),
+                      adapter=sample['adapter'], package=str(args.package), race=args.race,
                       contacts=[c['npc'] for c in sample['contacts']])
+        nearby = {c['npc'] for c in sample['contacts'] if c['npc'].startswith('theia.people.ashen-')
+                  and math.dist(c['global'], sample['rendered_body']) < 20}
+        if nearby:
+            from covenant_wardrobe import WIRE
+            world = json.loads((args.package/'world/authored.world.json').read_bytes())
+            looks = {c['npc']: c['settings']['appearance'] for c in world['contacts'] if c['npc'] in nearby}
+            models = {m['npc']: m for m in sample['npc_models'] if m['ready'] and m['visible']}
+            for npc in nearby:
+                if npc not in models or models[npc]['appearance'] != looks[npc]:
+                    raise RuntimeError(f'{npc} missing its authored model or appearance')
+            result['rendered_races'] = {npc: WIRE['races'][look['race']]['id'] for npc, look in looks.items()}
         if args.camp:
             result['camp'] = inspect_camp(desktop, state, capture)
         desktop.key('m')
         capture('map')
+        if nearby and args.race:
+            chart = json.loads((args.map/'overview.json').read_bytes())
+            view = state()['zone_map']
+            dominion = args.race in ('orc', 'halfling', 'vaelari', 'vorrath')
+            faction = 'dominion' if dominion else 'covenant'
+            rows = [i for i, mark in enumerate(chart['landmarks'])
+                    if mark.get('alliance', faction) == faction]
+            if (view['rows'] != rows or not set(view['pins']) <= set(rows)
+                    or any(i not in view['pins'] for i in rows if chart['landmarks'][i]['major'])
+                    or view['title'] != ('Ashen Reach' if dominion else chart['title'])):
+                raise RuntimeError(f'Wrong expedition map for {args.race}')
+            result['map'] = dict(title=view['title'], landmarks=len(rows), pins=len(view['pins']))
         desktop.key('m')
         if args.accept:
             time.sleep(1)
@@ -425,6 +492,9 @@ def qualify(args):
         if args.contact:
             time.sleep(1)
             result['greeting'] = inspect_contact(desktop, state, args, capture)
+        if args.ore_lift:
+            time.sleep(1)
+            result['rides'] = ride_ore_lift(desktop, state, args.package, capture)
         if not state()['connected']:
             raise RuntimeError('Client disconnected during qualification')
     (out / 'qualification.json').write_text(json.dumps(result, indent=2) + '\n')
@@ -435,6 +505,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('package', type=Path)
     parser.add_argument('map', type=Path)
+    parser.add_argument('--race', choices=('human','dwarf','korrath','aelari','orc','halfling','vorrath','vaelari'))
     parser.add_argument('--checkpoint', type=float, nargs=2, metavar=('X', 'Z'))
     parser.add_argument('--camp', action='store_true', help='Walk through Crowsack Yard and target a guard')
     parser.add_argument('--opening', action='store_true', help='Accept Q001 and walk to Darian for the first objective')
@@ -443,6 +514,7 @@ def main():
     parser.add_argument('--accept', help='Quest ID offered by a visible giver within 3 m')
     parser.add_argument('--ask', help='First-stage interaction ID on the same contact')
     parser.add_argument('--contact', help='Check one nearby NPC, greeting and locked quest offers')
+    parser.add_argument('--ore-lift', action='store_true', help='Ride the Ashen Reach lift up and back')
     parser.add_argument('--routes-sha256', help='Pin the server patrol cache for this exact package')
     parser.add_argument('--binaries', type=Path, default=ROOT / 'target/release')
     parser.add_argument('--xvfb', type=Path, default=shutil.which('Xvfb') or
@@ -451,6 +523,12 @@ def main():
     args = parser.parse_args()
     if args.opening_handoff:
         args.opening = True
+    if args.ore_lift:
+        if args.checkpoint or args.opening or args.camp or args.accept or args.contact:
+            parser.error('--ore-lift supplies its own starting point and both operator interactions')
+        from covenant_ashen_reach import LOWER
+        args.checkpoint = [LOWER[0] - 1.5, LOWER[1] + 2]
+        args.race = args.race or 'orc'
     if args.contact and (args.opening or args.camp or args.accept):
         parser.error('--contact is a separate greeting check')
     if args.opening:
