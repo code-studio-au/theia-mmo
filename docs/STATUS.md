@@ -1,5 +1,9 @@
 # Implementation status
 
+28 December 2026 — R17 candidate under review
+
+Server candidate 0.1.0.19 and client preview 0.1.0.19 target runtime 0.1.0.18 with the existing protocol. Windows launcher preview 0.1.30 adds supervision and repair. No native Windows world entry, R17 timing or signed distribution is claimed. See the [cache standard and acceptance criteria](engineering/PERSISTENT_CACHING.md).
+
 Dated implementation and verification evidence. Historical next steps and permissions apply to
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.

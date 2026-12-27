@@ -103,6 +103,14 @@ fn path(root: &Path, name: &str) -> Result<std::path::PathBuf> {
 }
 impl Store {
     pub fn open(root: &Path) -> Result<Self> {
+        Self::load(root, crate::saved_terrain::Store::open)
+    }
+
+    pub fn open_client(root: &Path) -> Result<Self> {
+        Self::load(root, crate::saved_terrain::Store::open_client)
+    }
+
+    fn load(root: &Path, ground: fn(&Path) -> Result<crate::saved_terrain::Store>) -> Result<Self> {
         let root = root.canonicalize()?;
         let bytes = content::read_bounded(&path(&root, ANCHOR_FILE)?, MAX_ANCHOR_BYTES as u64)?;
         let anchor: Anchor = serde_json::from_slice(&bytes)?;
@@ -192,7 +200,7 @@ impl Store {
                 {
                     return Err("Imported ground requires a contained relative directory".into());
                 }
-                let store = crate::saved_terrain::Store::open(&path(&root, &binding.directory)?)?;
+                let store = ground(&path(&root, &binding.directory)?)?;
                 if store.identity() != binding.identity {
                     return Err("Imported ground identity mismatch".into());
                 }

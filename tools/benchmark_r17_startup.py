@@ -26,8 +26,8 @@ else:
 ACTORS, HOMES, CONTACTS = 67_944, 66_726, 606
 MODES = ('none', 'v2', 'v3')
 PIN = 'THEIA_FIELD_ROUTES_SHA256'
-PHASES = ('world', 'population_start', 'population_loaded', 'actors', 'contacts_start',
-          'contacts', 'follow_start', 'follow', 'persistence_start', 'persistence')
+PHASES = ('terrain_start', 'terrain_collision', 'world', 'population_start', 'population_loaded', 'actors', 'contacts_start',
+          'contacts', 'follow_start', 'follow', 'registries', 'persistence_start', 'persistence')
 
 
 def hex32(value):
@@ -202,6 +202,10 @@ def sample(binary, root, arguments, mode, pins, proof, timeout):
                 raise RuntimeError('Persistence did not flush')
             expected = 'v3' if mode == 'prepared' else mode
             row = check_log(log, expected, proof, pins['world'])
+            announced = json.loads(one(r'account_game_ready (.+)', log))
+            if (announced.get('server') != pins['version']
+                    or one(r'server_release=(.+)', log) != pins['version']):
+                raise ValueError('Wrong running server release')
             if mode == 'prepared':
                 metrics = re.findall(r'^startup_cache (\w+) hits=(\d+) misses=(\d+) compute_us=(\d+)$', log, re.M)
                 row['domains'] = {k: dict(hits=int(h), misses=int(m), compute_us=int(u))
@@ -249,6 +253,9 @@ def run(options):
         def record(kind, **values):
             print(json.dumps(dict(kind=kind, **values), sort_keys=True), file=output, flush=True)
 
+        if options.prepared:
+            sizes['products'] = {name: (prepared / (name + '.json')).stat().st_size
+                                 for name in pins['startup']}
         record('setup', utc=datetime.now(timezone.utc).isoformat(), platform=platform.platform(),
                cpus=len(os.sched_getaffinity(0)), python=platform.python_version(), pins=pins,
                proof=proof, runs=options.runs, bytes=sizes, profile=args, tick_hz=30,

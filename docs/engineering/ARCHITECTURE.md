@@ -1,5 +1,9 @@
 # Theia MMO — Approved Architecture
 
+28 December 2026 — Persistent caching
+
+Every component must reuse expensive deterministic outputs while their dependencies are unchanged. Apply this requirement when designing a new subsystem and reviewing an existing one. See the [cache standard and acceptance criteria](PERSISTENT_CACHING.md).
+
 **Initial controls/combat amendment, 1 November 2026:**
 [THEIA-COMBAT-001 v1.0](../gameplay/COMBAT_TARGETING_MOVEMENT_SPEC.md) supersedes the
 GW2/hybrid control and facing direction in this reconstructed baseline. Use

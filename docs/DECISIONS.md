@@ -1,5 +1,9 @@
 # Project decisions
 
+28 December 2026 — Permanent cache policy
+
+Calculate once, cache persistently and reuse whenever the underlying inputs remain unchanged. Require exact dependency binding, independently reviewed pins, verification, safe fallback and measured exceptions for deterministic runtime work. See the [cache standard and acceptance criteria](engineering/PERSISTENT_CACHING.md).
+
 Adopted decisions, with later explicit supersessions taking precedence. Historical next steps and permissions apply to
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.

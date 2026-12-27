@@ -26,7 +26,7 @@ async fn main() -> Result<()> {
         );
     }
     let preparation = startup::configure(&mut arguments)?;
-    println!("server_release={}", startup::VERSION);
+    println!("server_release={}", theia_server::SERVER_RELEASE);
     theia_network::simulation::population::configuration::validate_launch(&arguments)?;
     let mut args = arguments.into_iter();
     let bind: SocketAddr = args
@@ -252,7 +252,9 @@ async fn main() -> Result<()> {
             }
             "--dev-tour" => {dev_tour=true;}
             "--authored-world" => { if world_selected {return Err("Choose one world".into());} world_selected=true; graybox=true;
-                terrain_source=theia_network::procedural::Source::Authored(std::sync::Arc::new(theia_network::authored_world::Store::open(&PathBuf::from(args.next().ok_or("Missing authored world directory")?))?)); }
+                milestone("terrain_start");
+                terrain_source=theia_network::procedural::Source::Authored(std::sync::Arc::new(theia_network::authored_world::Store::open(&PathBuf::from(args.next().ok_or("Missing authored world directory")?))?));
+                milestone("terrain_collision"); }
             "--saved-terrain" => { if world_selected {return Err("Choose one world".into());} world_selected=true; graybox=true;
                 terrain_source=theia_network::procedural::Source::Saved(std::sync::Arc::new(theia_network::saved_terrain::Store::open(&PathBuf::from(args.next().ok_or("Missing saved terrain directory")?))?)); }
             "--graybox-world" => { if world_selected {return Err("Choose one world".into());} world_selected=true; graybox=true; }
@@ -321,6 +323,9 @@ async fn main() -> Result<()> {
         && (!journal_mode || quest_catalog.is_none() || item_catalog.is_none())
     {
         return Err("Fixed quest rewards require journal, quest and item catalogues".into());
+    }
+    if preparation.is_some() && (!account_login || population_config.is_none()) {
+        return Err("Offline preparation requires an account population".into());
     }
     if status_catalog.is_some() && (character_stats.is_none() || combat_catalog.is_none()) {
         return Err("Statuses require combat and character stats".into());
@@ -1113,6 +1118,7 @@ async fn main() -> Result<()> {
         if tickets.is_some() || dev_persistence || chunk_stream || !graybox || !predicted {
             return Err("Account login requires bound predicted terrain and excludes development ticket/persistence overrides".into());
         }
+        milestone("registries");
         if std::env::var_os("THEIA_STARTUP_PINS").is_some() {
             let expected = std::env::var("THEIA_STARTUP_WORLD")?;
             if world.identity() != field_routes::parse_pin(&expected)? {

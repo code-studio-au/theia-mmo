@@ -1,4 +1,6 @@
 //! Headless server boundaries shared with owned qualification executables.
+pub const SERVER_RELEASE: &str = "0.1.0.19";
+
 pub mod accounts;
 pub mod admissions;
 pub mod authenticated;

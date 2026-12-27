@@ -4,8 +4,6 @@ use std::{collections::BTreeMap, fs::File, io::Read, path::PathBuf, time::Instan
 use theia_core::preparation;
 use theia_network::Result;
 
-pub(super) const VERSION: &str = "0.1.0.19";
-
 fn executable_hash() -> Result<String> {
     let mut file = File::open(std::env::current_exe()?)?;
     let mut digest = Context::new(&SHA256);

@@ -181,8 +181,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("Missing authored world directory".into());
         }
         let directory = std::path::PathBuf::from(args.remove(i));
-        let store =
-            theia_network::authored_world::Store::open(&directory).map_err(|e| e.to_string())?;
+        eprintln!("theia_startup phase=terrain");
+        let store = theia_network::authored_world::Store::open_client(&directory)
+            .map_err(|e| e.to_string())?;
+        eprintln!("theia_startup phase=verified");
         loading_artwork = loading::Artwork::for_package(&directory).map_err(|e| e.to_string())?;
         Some(std::sync::Arc::new(store))
     } else {

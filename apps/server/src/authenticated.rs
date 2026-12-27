@@ -230,7 +230,11 @@ pub async fn run_with_profiles(
     )?;
     println!(
         "account_game_ready {}",
-        serde_json::json!({"account_address":service.address(),"world":world.identity()})
+        serde_json::json!({
+            "account_address":service.address(),
+            "world":world.identity(),
+            "server":crate::SERVER_RELEASE
+        })
     );
     let (stop, shutdown) = watch::channel(false);
     let (finished, done) = watch::channel(false);

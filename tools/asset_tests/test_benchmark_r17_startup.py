@@ -58,6 +58,12 @@ class Handler(BaseHTTPRequestHandler):
 
 with HTTPServer(('127.0.0.1', 0), Handler) as listener:
     print('verified_field_homes=66726')
+    print('server_release=0.1.0.19')
+    if 'THEIA_STARTUP_DIR' in os.environ:
+        assert mode == 'v3' and os.environ['THEIA_STARTUP_WORLD'] == '03'*32
+        print('startup_verify_ms=5')
+        for product in json.loads(os.environ['THEIA_STARTUP_PINS']):
+            print(f'startup_cache {product} hits=3 misses=1 compute_us=4')
     print(f'population_prepared cache={mode} elapsed_ms=1 actors=67944')
     print('development_population count=67944 respawn_ms=1000')
     for i in range(606):
@@ -66,10 +72,10 @@ with HTTPServer(('127.0.0.1', 0), Handler) as listener:
     print('population_identity', json.dumps(dict(report['input_digest'], population=report['population_identity'])))
     for i, name in enumerate('inputs navigation primary_escorts groups feet routes'.split()):
         print('population_load_ms', name, i)
-    for i, name in enumerate('world population_start population_loaded actors contacts_start contacts follow_start follow persistence_start persistence'.split()):
+    for i, name in enumerate('terrain_start terrain_collision world population_start population_loaded actors contacts_start contacts follow_start follow registries persistence_start persistence'.split()):
         print('startup_ms', name, i)
     try:
-        print('account_game_ready', json.dumps(dict(world=[3]*32, account_address='http://127.0.0.1:' + str(listener.server_port))), flush=True)
+        print('account_game_ready', json.dumps(dict(server='0.1.0.19', world=[3]*32, account_address='http://127.0.0.1:' + str(listener.server_port))), flush=True)
         listener.serve_forever()
     except KeyboardInterrupt:
         print('account_persistence_summary {"failed":false}')
@@ -102,9 +108,9 @@ class ProcessTests(unittest.TestCase):
         for path in manifest.values():
             (gameplay / path).write_text('{}')
         (gameplay / 'gameplay.manifest.json').write_text(json.dumps(dict(schema=21, **manifest)))
-        self.pins = dict(binary=stage.digest(self.binary), version='synthetic', world=WORLD,
+        self.pins = dict(binary=stage.digest(self.binary), version='0.1.0.19', world=WORLD,
                          shared=stage.payload_digest(shared))
-        records = stage.prepare_pair(shared, self.root / 'pair', self.binary, 'synthetic',
+        records = stage.prepare_pair(shared, self.root / 'pair', self.binary, '0.1.0.19',
                                      expected_binary=self.pins['binary'])
         for meta in records:
             self.pins[meta['cache_format']] = meta['field_routes_sha256']
@@ -122,7 +128,7 @@ class ProcessTests(unittest.TestCase):
     def test_staging_and_full_cli_matrix(self):
         out = self.root / 'results.jsonl'
         cmd = [sys.executable, '-B', str(TOOLS / 'benchmark_r17_startup.py'), *self.dirs.values(),
-               '--server-binary', self.binary, '--server-version', 'synthetic', '--world', WORLD,
+               '--server-binary', self.binary, '--server-version', '0.1.0.19', '--world', WORLD,
                '--server-sha256', self.pins['binary'], '--output', out, '--timeout', '8']
         for name in ('v2', 'v3', 'shared'):
             cmd += [f'--{name}-sha256', self.pins[name]]
@@ -136,6 +142,39 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(len([r for r in records if r['kind'] == 'summary']), 3)
         self.assertEqual(records[-1], dict(kind='complete', samples=9))
         self.assertNotIn('postgres://', out.read_text())
+        prepared = self.root / 'prepared'
+        prepared.mkdir()
+        pins = {}
+        for name in ('placement', 'travel', 'collision', 'catalogue', 'navigation'):
+            product = prepared / (name + '.json')
+            product.write_text(json.dumps(dict(schema=1, domain=name, binary=self.pins['binary'],
+                                               rows={'a'*64: '[]'})))
+            pins[name] = stage.digest(product)
+        dest = self.root / 'extended.jsonl'
+        cmd[cmd.index(out)] = dest
+        cmd += ['--prepared', prepared, '--startup-pins', json.dumps(pins)]
+        result = subprocess.run(cmd, capture_output=True, timeout=45, env={**os.environ, **FIXTURE})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        records = [json.loads(line) for line in dest.read_text().splitlines()]
+        warm = [r for r in records if r['kind'] == 'sample' and r['mode'] == 'prepared']
+        self.assertEqual(len(warm), 3)
+        self.assertEqual(warm[0]['domains']['travel']['hits'], 3)
+        self.assertEqual(records[-1], dict(kind='complete', samples=12))
+        from tools.stage_r17_candidate import stage as candidate
+        previous = self.root / 'previous.json'
+        realm = dict(client='0.1.0.18', server='old', launcher_min='0.1.23', protocol='p', content='r17')
+        previous.write_text(json.dumps(realm))
+        trusted = self.root / 'trusted.json'
+        trusted.write_text(json.dumps(dict(self.pins, startup=pins, realm_sha256=stage.digest(previous))))
+        directory = self.root / 'records'
+        args = (previous, trusted, self.binary, self.dirs['none'], self.root / 'pair', prepared)
+        candidate(directory, *args)
+        self.assertEqual(json.loads((directory / 'realm-release.json').read_text()),
+                         dict(realm, server='0.1.0.19'))
+        previous.write_text('{}')
+        with self.assertRaises(ValueError):
+            candidate(self.root / 'rejected', *args)
+
 
     def test_external_pins_and_stale_metadata(self):
         for name in ('binary', 'v2', 'v3', 'shared', 'version'):

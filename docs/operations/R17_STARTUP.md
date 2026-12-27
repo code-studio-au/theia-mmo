@@ -2,8 +2,8 @@
 
 **Hold merge and deployment.** This is an offline build step and a Linux
 qualification procedure for P4-03, P4-07 and P5-23. Keep the current release,
-its binary, independent pins and rollback artifacts intact. Finish the remaining
-optimisations and review the evidence before considering a release.
+its binary, independent pins and rollback artifacts intact. Qualify the five additional
+products and review the evidence before considering a release.
 
 ## What the three runs measure
 
@@ -152,18 +152,40 @@ empty OS page cache.
   test realm. Check rollback with its original pins and compatible schema.
   A ready listener alone cannot establish gameplay equivalence.
 
-## Work still to scope against R17 measurements and implement
+## Five additional products for candidate 0.1.0.19
 
-| Candidate | Proposed build output and required checks | Remains live |
+Use the same executable for all modes. The server release and its running readiness record must agree with VERSION. V2 and V3 are field file formats. Schema 1 below belongs to independent preparation records. The pinned V3 control excludes all five.
+
+| Product | Prepared data | Current checks and costs |
 | --- | --- | --- |
-| Primary, additional and escort placement | Versioned ordered groups, selected anchors, grounded feet and approach polylines bound to group IDs, seeds, roster, navigation, terrain and settings. Compare every slot and access digest. | Capacity, spacing, volume, required patches and current actor creation |
-| Follow routes and contacts | Precompute static path samples and NPC support or patch demand keyed by dialogue, quest, marker, agent and map digests. Compare contact order and each follow objective. | Actual terrain availability, contact handles, quest state and decisions |
-| Navigation | Profile tile decode and graph assembly separately. Bake a bounded adjacency representation with tile and agent identities, then compare representative samples, connectivity and route ordering. | Tile integrity, process-owned query and pursuit workers |
-| Terrain and collision | Evaluate immutable patch geometry, owner indexes and broad-phase data tied to collision schema, tile hashes and physics build. Compare support and clearance failures. | Required patch verification, runtime physics ownership and dynamic bodies |
-| Gameplay catalogues | If parsing is material, compile read-only ID indexes and dependency tables keyed by schema and all catalogue digests. Compare wire, journal and persistence identities. | Catalogue compatibility, player data, permissions, transactions and sessions |
+| placement | Ordered group feet, patch owners and placement reports | Required patches, capacity, spacing and admission |
+| travel | Contact support work, static access, escort and follow samples | Contact binding, terrain and live quest decisions |
+| navigation | Dense edge slot assignments | Tile integrity, topology, connections, workers |
+| collision | Static broad-phase candidates per owner | Bounds, process-owned physics and runtime bodies |
+| catalogue | Quest dependency order and public dialogue lift lookup | Current item, status, ability, inventory, vendor and quest rules, persistence and wire parity |
 
-Give any new artifact its own bounded decoder, version, independent pin, negative
-tests and cold-path equivalence test. Compare build cost, total bytes, peak RSS
-and repeated time to readiness. No raw memory snapshots, live actor caches,
-saved-player copies, credentials or database query results belong in the build.
-Keep the release on hold through implementation and qualification.
+Each product has a 64 MiB and 131,072-row ceiling. Exceeding either is a failed build. Check all limits on real data. Exact binary, domain, schema and key checks apply. Pin only the products being exercised in selective tests. Remove an individual pin to force the validated cold path for that domain. Deliberately wrong pins must fail. Do not use the mutable database as cache storage.
+
+```sh
+export VERSION=0.1.0.19
+python3 tools/prepare_startup.py build/r17-shared build/r17-prepared \
+  --server-binary target/release/theia-server --server-sha256 "$SERVER_SHA" \
+  --shared-sha256 "$SHARED_SHA" > build/preparation-review.json
+```
+
+The runner executes the offline account profile, exits before database or listener startup and returns sizes, pins and the world digest. Compare against the independently approved client, binary and package. Supply STARTUP_PINS as the externally reviewed JSON object mapping all five names to their digests. Repeat the benchmark command above with a fresh output path, four or more rounds and these extra arguments.
+
+```sh
+--prepared build/r17-prepared --startup-pins "$STARTUP_PINS"
+```
+
+The fourth mode uses V3 plus these products. Each pinned domain must report a hit. Investigate any misses using the per-domain timings. Compare the terrain_start to terrain_collision interval, population phases, registry completion, persistence and HTTP readiness. Record cloud request, VM running, agent ready and process creation timestamps separately from the harness. Do not start a production realm for this test.
+
+To generate private candidate manifests, supply an independently approved JSON file with version, binary, shared, v2, v3, world, startup and realm_sha256. Digests are lowercase SHA-256 hex. The last binds a copy of the prior realm record. The nested startup object holds the five independently reviewed digests.
+
+```sh
+python3 tools/stage_r17_candidate.py build/candidate "$PREVIOUS_REALM" "$APPROVED_RECORD" \
+  target/release/theia-server build/r17-shared build/r17-controls build/r17-prepared
+```
+
+The output preserves launcher minimum, client, protocol and content and changes the server field only. The sibling server-candidate.json records expected identities, pins and pending qualification. It cannot authorise activation. Keep previous releases intact. Review [cache boundaries and remaining runtime work](../engineering/PERSISTENT_CACHING.md) before any promotion.

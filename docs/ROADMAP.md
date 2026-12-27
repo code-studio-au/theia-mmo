@@ -1,5 +1,9 @@
 # Project roadmap
 
+28 December 2026 — P4-03, P4-07, P5-23 and P6-09 startup qualification
+
+Qualify five independent server products, client placement ordering and verified terrain reuse. Compare the private Windows preview against R17. Keep deployment and public distribution on hold until the evidence gates pass. See the [cache standard and acceptance criteria](engineering/PERSISTENT_CACHING.md).
+
 Milestones and dated planning history. Historical next steps and permissions apply to
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.

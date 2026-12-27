@@ -1,5 +1,9 @@
 # Theia MMO — Integrated Engineering Implementation Plan
 
+28 December 2026 — P4-03, P4-07, P5-23 and P6-09 acceptance
+
+Build and pin artifacts, test selective invalidation and correctness, measure R17 controls and replay, then qualify Linux and native Windows gameplay. Block publication pending recovery, signing and release evidence. See the [cache standard and acceptance criteria](PERSISTENT_CACHING.md).
+
 **Current initial control/combat scope, 1 November 2026:**
 [THEIA-COMBAT-001](../gameplay/COMBAT_TARGETING_MOVEMENT_SPEC.md) and the
 [migration slices](../gameplay/MOVEMENT_CAMERA_TARGET.md) supersede earlier hybrid
