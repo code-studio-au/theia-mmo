@@ -24,7 +24,7 @@ class ServerPreparationTests(unittest.TestCase):
             expected = sha256(artifact).hexdigest()
 
             def run(args, **kwargs):
-                self.assertEqual(args[:2], [str(binary), '--prepare-field-routes'])
+                self.assertEqual(args[:2], [str(binary.resolve()), '--prepare-field-routes'])
                 (Path(args[2]) / 'field-routes.bin').write_bytes(artifact)
                 return subprocess.CompletedProcess(
                     args, 0, f'verified_field_homes=2\nTHEIA_FIELD_ROUTES_SHA256={expected}\n', '',
