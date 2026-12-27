@@ -10,7 +10,7 @@ type Admission = std::result::Result<GlobalPosition, &'static str>;
 
 #[derive(Default)]
 pub struct FieldReport {
-    /// Preserve the original metres for exactly one projection on every load.
+    /// Preserve the original metres for exactly one projection on cold preparation.
     /// Only the checked feet in Prepared enter the simulation.
     pub accepted: Vec<Proposal>,
     pub rejected: BTreeMap<&'static str, usize>,
@@ -22,6 +22,31 @@ impl Checks<'_> {
         prepared: &mut Prepared,
         proposals: &[Proposal],
         strict: bool,
+    ) -> Result<FieldReport> {
+        self.admit_field(prepared, proposals, strict, None)
+    }
+
+    /// Only called after the release cache pin and exact input identity have
+    /// been checked. Keep capacity, spacing and collision patch verification
+    /// live, but reuse the offline navigation and clearance projections.
+    pub(crate) fn field_cached(
+        &self,
+        prepared: &mut Prepared,
+        proposals: &[Proposal],
+        feet: Vec<GlobalPosition>,
+    ) -> Result<FieldReport> {
+        if feet.len() != proposals.len() {
+            return Err("Cached field projection count mismatch".into());
+        }
+        self.admit_field(prepared, proposals, true, Some(feet))
+    }
+
+    fn admit_field(
+        &self,
+        prepared: &mut Prepared,
+        proposals: &[Proposal],
+        strict: bool,
+        cached: Option<Vec<GlobalPosition>>,
     ) -> Result<FieldReport> {
         if prepared.source != self.store.identity()
             || prepared.navigation != self.navigation
@@ -53,11 +78,11 @@ impl Checks<'_> {
         // Check geometry in parallel, then arbitrate spacing in input order.
         // Neither thread scheduling nor an editor rejection can shift the
         // authority's effective priority among the rows which were published.
-        for (i, (&row, result)) in proposals
-            .iter()
-            .zip(self.check_homes(proposals)?)
-            .enumerate()
-        {
+        let results = match cached {
+            Some(feet) => feet.into_iter().map(Ok).collect(),
+            None => self.check_homes(proposals)?,
+        };
+        for (i, (&row, result)) in proposals.iter().zip(results).enumerate() {
             let result = result.and_then(|point| {
                 if spacing.overlaps(point) {
                     Err("spacing")
@@ -250,6 +275,17 @@ mod tests {
             .field(&mut authority, &report.accepted, true)
             .unwrap();
         assert_eq!(accepted.accepted, report.accepted);
+        let mut cached = prepare();
+        let field_feet = authority.points[request.count..].to_vec();
+        let cached_report = checks
+            .field_cached(&mut cached, &report.accepted, field_feet)
+            .unwrap();
+        assert_eq!(cached_report.accepted, report.accepted);
+        assert_eq!(cached.points, authority.points);
+        assert_eq!(
+            cached.profile_identity([0; 32]),
+            authority.profile_identity([0; 32])
+        );
         assert_eq!(export.points, authority.points);
         assert_eq!(
             export.profile_identity([0; 32]),

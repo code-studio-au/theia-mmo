@@ -194,6 +194,18 @@ cp -a SHARED SERVER
 target/release/theia-server --prepare-field-routes SERVER
 ```
 
+The V3 field cache stores the exact offline-validated feet and routes, so the
+server no longer repeats per-home navigation projection and clearance checks.
+The pinned digest, population input identity, route identity, capacity, spacing
+and required collision patches still receive validation. V2 caches remain
+readable and use live projection; regenerate using the matching new server
+binary to benefit from V3. Regenerate and repin after any change to the map,
+navigation, population inputs, or server preparation algorithms. Do not use a
+V3 cache with an older server. No change to the client protocol is required.
+Compare cold and V3 loads using the ignored
+`prepared_patrols_match_the_full_authority_and_client` package test before
+deployment; startup-time improvement has not yet been measured.
+
 Keep `SERVER/field-routes.bin` on the server only. Pin the reported
 `THEIA_FIELD_ROUTES_SHA256` in the deployment. Check the account server's
 `account_game_ready` world ID against the packaged client's configuration

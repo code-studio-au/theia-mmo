@@ -149,7 +149,8 @@ impl Loaded {
         Ok(Self::load(path, source, false, None)?.0)
     }
     /// Only for a trusted release pin supplied independently of the playtest
-    /// package. All homes and authored groups still receive live checks.
+    /// package. V3 reuses checked field feet; authored groups, spacing and
+    /// the collision patches required by the simulation remain live checks.
     pub fn open_with_field_cache(
         path: &Path,
         source: &procedural::Source,
@@ -170,16 +171,22 @@ impl Loaded {
             .checked_groups
             .as_deref()
             .ok_or("Field cache requires a fully checked population with field homes")?;
+        let start = self
+            .binding
+            .field_start
+            .ok_or("Missing checked field homes")?;
         field_cache::encode(
             self.binding.inputs.ok_or("Missing field input identity")?,
             self.route_identity(),
             self.field_routes(),
             groups,
             &self.binding.roaming,
+            Some(&self.prepared.points()[start..]),
         )
     }
     /// Editor-only admission of proposed homes in a staging directory.
-    /// The world server rechecks every published home and refuses any failure.
+    /// Full authority preparation rechecks every published home; the trusted
+    /// release cache is built only from that strict preparation.
     pub fn open_for_export(
         path: &Path,
         source: &procedural::Source,
@@ -408,7 +415,15 @@ impl Loaded {
         }
         let report = if let Some(homes) = field {
             let start = prepared.points().len();
-            let report = checks.field(&mut prepared, &homes.rows, !for_export)?;
+            let cached_feet = match &mut cache {
+                Some(cache) => cache.field_feet(homes.rows.len())?,
+                None => None,
+            };
+            let report = if let Some(feet) = cached_feet {
+                checks.field_cached(&mut prepared, &homes.rows, feet)?
+            } else {
+                checks.field(&mut prepared, &homes.rows, !for_export)?
+            };
             let wanderers = homes.bind(&mut binding, start, &report, prepared.points())?;
             if let Some(cache) = cache {
                 cache.restore(
