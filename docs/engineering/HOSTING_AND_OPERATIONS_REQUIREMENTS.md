@@ -65,6 +65,53 @@ Status: agreed direction, 24 November 2026. Detailed implementation design pendi
 - One hosted game environment and one active server release initially; two channels do not imply two live worlds. Validate client/server compatibility before Play and clearly report mismatches. Preserve prior release artifacts for rollback, subject to database/schema compatibility.
 - No requirement to publish a Stable release during Phase 1; qualify the promotion mechanism without exposing unapproved builds as Stable.
 
+## Immutable startup preparation (creator-approved, 27 December 2026)
+
+Calculate expensive deterministic results during build or deployment and reuse
+them on every restart of the same server release. Do not spend EC2 startup time
+repeating work already validated for the same immutable inputs.
+
+- Treat derived data as release artifacts, not writable gameplay state. Bind
+  each artifact to the exact preparing server build/dependencies, format schema,
+  and validated source identities (world, navigation, population, relevant
+  catalogues and preparation settings). The release manifest/pin must be supplied
+  independently of artifact bytes. Incompatible algorithms require a new
+  format version and regeneration; a software change requires requalification
+  even if the data inputs are unchanged. Preserve prior compatible artifacts
+  for rollback.
+- Prepare on a build runner or in a new deployment staging directory. Validate
+  contents and bounded lengths, publish atomically, record SHA-256 only after
+  successful preparation and retain the last known-good release on failure.
+  A missing, stale, or corrupt pinned artifact must not admit gameplay. Never
+  silently substitute untrusted bytes or use a cached dynamic state.
+- Existing offline products: terrain height tiles, static world/collision
+  package, baked navigation tiles, published supplemental-home proposals and
+  server-only independently pinned field-route excursions. V3 field cache
+  candidate adds exact offline-validated field feet; verify cold/warm equality
+  before release. Neither V2 nor V3 serializes live actor state.
+- Remaining startup work, in priority order after measuring representative R17:
+  (1) profile load/verification of world and terrain packages, population
+  preparation (including collision patch construction, navigation graph
+  assembly, primary/additional group/escort placement and spacing), contact
+  preparation, follow-quest path checks and final authority/persistence setup;
+  (2) extend trusted release preparation to static group/escort homes and
+  grounded authored access/follow routes, preserving order, source fingerprints
+  and identical authoritative identity; (3) investigate portable immutable
+  navigation adjacency and static collision broad-phase artifacts, keeping
+  runtime physics/thread ownership independent and avoiding unsafe memory
+  snapshots; (4) profile and, where meaningful, precompile read-only catalogue
+  indexes/dependency graphs, retaining bounded schema/identity checks.
+- Always rebuild per-process resources (worker threads, handles, live actors),
+  restore mutable persisted player/quest/inventory/economy data, validate
+  authentication/session state and establish actual service readiness.
+  Do not cache live simulation, character data, database results, credentials,
+  authorization decisions or mutable world state.
+- Acceptance: profile cold preparation, cached restart of the exact release and
+  subsequent cached restart; compare authoritative world/population identities,
+  routes, homes and gameplay smoke results, demonstrate stale/corrupt inputs fail
+  admission, and document time/memory with the actual R17 export. Do not equate
+  cache presence, CI compilation or a theoretical operation count with speedup.
+
 ## CI/CD trigger policy (creator-approved)
 - Automatic CI validation on pushes and pull requests. Use the full PR matrix when a branch has an open PR, retain push validation for standalone branches and `main`, and avoid duplicate push and PR matrices for the same change. Build release candidates automatically on pushes to `main`. Detect affected server, client, launcher and asset packages using dependency-aware change detection, including shared crates, lockfiles, toolchain and build configuration; fall back to full builds when uncertain.
 - Separate reusable server, client and launcher build workflows, CI validation, manual publish and manual AWS deploy workflows; provide a manually triggered combined release workflow. Build candidates are immutable and traceable to commit, with compatible artifact sets and retained rollback candidates.

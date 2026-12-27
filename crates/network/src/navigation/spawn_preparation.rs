@@ -51,14 +51,15 @@ impl Prepared {
         {
             return Err("Additional creatures exceed the checked world population budget".into());
         }
-        for point in &extra.points {
-            let [x, _, z] = point.metres();
-            if self.points.iter().any(|other| {
-                let [ox, _, oz] = other.metres();
-                (x - ox).hypot(z - oz) < INTER_GROUP_SPACING
-            }) {
-                return Err("Additional creatures overlap another checked spawn".into());
-            }
+        // The checked group already owns its internal spacing. Use the same
+        // horizontal grid as field admission for inter-group separation rather
+        // than comparing every new point with every existing point.
+        let mut spacing = field::Spacing::new(INTER_GROUP_SPACING);
+        for &point in &self.points {
+            spacing.insert(point);
+        }
+        if extra.points.iter().any(|&point| spacing.overlaps(point)) {
+            return Err("Additional creatures overlap another checked spawn".into());
         }
         let start = self.points.len();
         self.points.extend(extra.points);

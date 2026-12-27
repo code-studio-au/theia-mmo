@@ -190,9 +190,18 @@ which changes the population input hash. A cache from the original playtest
 will fail server startup. Choose a fresh destination for the server copy.
 
 ```sh
-cp -a SHARED SERVER
-target/release/theia-server --prepare-field-routes SERVER
+python3 tools/prepare_covenant_server_release.py SHARED SERVER \
+  --server-binary target/release/theia-server --server-version NEW_SERVER_VERSION
 ```
+
+This stages a fresh server-only copy, runs the reviewed server executable
+offline, verifies the generated digest and binary fingerprint, and publishes the
+directory only after preparation succeeds. Record and independently pin the
+printed SHA-256 in the deployment configuration; the staging metadata is not an
+independent trust anchor. Deploy exactly the recorded binary and staged payload.
+On same-release restarts, the pinned artifact is read rather than recalculated.
+The preparation log separates offline cache generation from uncached or pinned
+population startup; compare like-for-like R17 packages.
 
 Keep `SERVER/field-routes.bin` on the server only. Pin the reported
 `THEIA_FIELD_ROUTES_SHA256` in the deployment. Check the account server's

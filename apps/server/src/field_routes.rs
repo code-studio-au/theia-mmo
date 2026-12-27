@@ -1,6 +1,12 @@
 //! Optional, operator-pinned patrols for cold starts on the development host.
 //! Neither map metadata nor a client can opt the authority into this path.
-use std::{fs::OpenOptions, io::Write, path::Path, sync::Arc};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    path::Path,
+    sync::Arc,
+    time::Instant,
+};
 use theia_network::{
     Result, authored_world, procedural, simulation::population::configuration::Loaded, terrain,
 };
@@ -9,21 +15,52 @@ const PIN: &str = "THEIA_FIELD_ROUTES_SHA256";
 const FILE: &str = "field-routes.bin";
 
 pub(super) fn prepare(package: &Path) -> Result<()> {
+    let started = Instant::now();
+    if package.join(FILE).try_exists()? {
+        return Err("Field cache already exists; use a new release staging directory".into());
+    }
     let store = authored_world::Store::open(&package.join("world"))?;
     let source = procedural::Source::Authored(Arc::new(store));
     // The offline command always computes and validates every excursion.
     let loaded = Loaded::open(&package.join("population.json"), &source)?;
     let bytes = loaded.field_cache_bytes()?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(package.join(FILE))?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
+    publish(package, &bytes)?;
     let digest = terrain::sha256(&bytes);
     let hex = digest.map(|byte| format!("{byte:02x}")).concat();
     println!("verified_field_homes={}", loaded.field_routes().len());
     println!("{PIN}={hex}");
+    println!(
+        "field_cache_prepared elapsed_ms={} bytes={}",
+        started.elapsed().as_millis(),
+        bytes.len()
+    );
+    Ok(())
+}
+
+// Publish only a complete, durable immutable file. A hard link in the same
+// directory makes it visible atomically without replacing another deployment's
+// artifact. Unsupported filesystems fail rather than exposing partial bytes.
+fn publish(package: &Path, bytes: &[u8]) -> Result<()> {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let temporary = package.join(format!(".{FILE}.{}.{nonce}.tmp", std::process::id()));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    let result = (|| -> Result<()> {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::hard_link(&temporary, package.join(FILE))?;
+        Ok(())
+    })();
+    let cleanup = fs::remove_file(&temporary);
+    result?;
+    cleanup?;
+    #[cfg(unix)]
+    fs::File::open(package)?.sync_all()?;
     Ok(())
 }
 
@@ -39,18 +76,51 @@ fn parse_pin(value: &str) -> Result<[u8; 32]> {
 }
 
 pub(super) fn load(path: &Path, source: &procedural::Source) -> Result<Loaded> {
+    let started = Instant::now();
     let Some(pin) = std::env::var_os(PIN) else {
-        return Loaded::open(path, source);
+        let loaded = Loaded::open(path, source)?;
+        println!(
+            "population_prepared cache=none elapsed_ms={} actors={}",
+            started.elapsed().as_millis(),
+            loaded.count()
+        );
+        return Ok(loaded);
     };
     let expected = parse_pin(pin.to_str().ok_or("Invalid field route pin encoding")?)?;
     let loaded = Loaded::open_with_field_cache(path, source, &path.with_file_name(FILE), expected)?;
     println!("verified_field_homes={}", loaded.field_routes().len());
+    println!(
+        "population_prepared cache=pinned elapsed_ms={} actors={}",
+        started.elapsed().as_millis(),
+        loaded.count()
+    );
     Ok(loaded)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_publish_is_complete_and_never_overwrites() -> Result<()> {
+        let directory = std::env::temp_dir().join(format!(
+            "theia-preparation-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        fs::create_dir(&directory)?;
+        let result = (|| -> Result<()> {
+            publish(&directory, b"first complete artifact")?;
+            assert!(publish(&directory, b"replacement").is_err());
+            assert_eq!(fs::read(directory.join(FILE))?, b"first complete artifact");
+            assert_eq!(fs::read_dir(&directory)?.count(), 1);
+            Ok(())
+        })();
+        fs::remove_dir_all(directory)?;
+        result
+    }
 
     #[test]
     fn release_pin_requires_exactly_one_digest() {

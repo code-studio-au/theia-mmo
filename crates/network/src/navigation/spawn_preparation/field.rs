@@ -144,13 +144,13 @@ impl Checks<'_> {
 
 /// Same horizontal distance test as Prepared::append. A cell covers one
 /// separation distance, so all possible neighbours lie within a 3×3 stencil.
-struct Spacing {
+pub(super) struct Spacing {
     distance: f64,
     cells: HashMap<(i64, i64), Vec<[f64; 2]>>,
 }
 
 impl Spacing {
-    fn new(distance: f64) -> Self {
+    pub(super) fn new(distance: f64) -> Self {
         Self {
             distance,
             cells: HashMap::new(),
@@ -162,11 +162,11 @@ impl Spacing {
             (z / self.distance).floor() as i64,
         )
     }
-    fn insert(&mut self, point: GlobalPosition) {
+    pub(super) fn insert(&mut self, point: GlobalPosition) {
         let [x, _, z] = point.metres();
         self.cells.entry(self.cell(x, z)).or_default().push([x, z]);
     }
-    fn overlaps(&self, point: GlobalPosition) -> bool {
+    pub(super) fn overlaps(&self, point: GlobalPosition) -> bool {
         let [x, _, z] = point.metres();
         let (cx, cz) = self.cell(x, z);
         (cx - 1..=cx + 1).any(|a| {
