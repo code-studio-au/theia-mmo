@@ -120,7 +120,9 @@ impl<'a> Cache<'a> {
             (body, true)
         } else {
             (
-                bytes.strip_prefix(MAGIC_V2).ok_or("Unknown field cache format")?,
+                bytes
+                    .strip_prefix(MAGIC_V2)
+                    .ok_or("Unknown field cache format")?,
                 false,
             )
         };
