@@ -211,16 +211,24 @@ impl Imported {
                 && counts[0] * counts[1] * (self.cells + 1).pow(2) * 4 <= 256 * 1024 * 1024,
             "Imported tile or 256 MiB source sample budget exceeded",
         )?;
-        let mut heights: Vec<Arc<[f32]>> = Vec::with_capacity(counts[0] * counts[1]);
+        // The manifest is Z-major. Decode disjoint tiles concurrently, then
+        // check both seams in the same order as the serial reader.
+        let ids: Vec<_> = (0..counts[1])
+            .flat_map(|z| {
+                (0..counts[0]).map(move |x| ChunkId {
+                    x: origin[0] + x as i64,
+                    z: origin[1] + z as i64,
+                })
+            })
+            .collect();
+        let heights = theia_core::preparation::ordered(&ids, |&id| {
+            store.heights(id).map(Arc::<[f32]>::from)
+        })
+        .map_err(|e| e.to_string())?;
         let samples = self.cells + 1;
         for z in 0..counts[1] {
             for x in 0..counts[0] {
-                let h = store
-                    .heights(ChunkId {
-                        x: origin[0] + x as i64,
-                        z: origin[1] + z as i64,
-                    })
-                    .map_err(|e| e.to_string())?;
+                let h = &heights[z * counts[0] + x];
                 if x > 0 {
                     require(
                         (0..samples).all(|i| {
@@ -239,7 +247,6 @@ impl Imported {
                         "Imported Z seam mismatch",
                     )?;
                 }
-                heights.push(h.into());
             }
         }
         self.surface = Some(Arc::new(Surface {

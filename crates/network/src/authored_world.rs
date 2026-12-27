@@ -377,9 +377,16 @@ impl Store {
         })
     }
     pub fn patch(&self, owner: ChunkId) -> Result<procedural::Patch> {
+        self.patch_shared(owner, None)
+    }
+    pub(crate) fn patch_shared(
+        &self,
+        owner: ChunkId,
+        cache: Option<&procedural::TileCache>,
+    ) -> Result<procedural::Patch> {
         if let Some(imported) = &self.imported {
-            let mut patch =
-                procedural::Patch::load(owner, &procedural::Source::Saved(imported.clone()))?;
+            let source = procedural::Source::Saved(imported.clone());
+            let mut patch = procedural::Patch::load_shared(owner, &source, cache)?;
             if !self.objects_intersect_patch(owner) {
                 return Ok(patch);
             }

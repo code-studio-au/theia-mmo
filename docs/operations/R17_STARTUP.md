@@ -189,3 +189,29 @@ python3 tools/stage_r17_candidate.py build/candidate "$PREVIOUS_REALM" "$APPROVE
 ```
 
 The output preserves launcher minimum, client, protocol and content and changes the server field only. The sibling server-candidate.json records expected identities, pins and pending qualification. It cannot authorise activation. Keep previous releases intact. Review [cache boundaries and remaining runtime work](../engineering/PERSISTENT_CACHING.md) before any promotion.
+
+## R17 follow-up measurements (P4-03, P4-07, P5-22)
+
+Rebuild all five products and controls for the exact reviewed executable. The
+navigation rows now contain base64-encoded little-endian u16 edge slots keyed
+by the verified tile SHA-256 and codec revision. The outer schema and limits
+are unchanged. A missing row computes slots from validated polygons. A damaged
+pin, malformed row or incompatible topology fails preparation. Keep the prior
+binary and its own pins together for rollback.
+
+With THEIA_STARTUP_PROFILE enabled, each sample records detail_us in addition
+to the existing milestones. Each summary contains detail_median_us by mode.
+These are component wall times in microseconds, not cumulative timestamps.
+
+| Interval | Measurements and boundaries |
+| --- | --- |
+| Inputs | zone_parse, zone_ground (verified tiles, seams and edits), zone_validate, population_assets (binding, navigation manifest and model hashes), field_proposals (read, template checks and hash) |
+| Navigation | navigation_tiles (read, hash, JSON and validation), navigation_meshes (including edge slots), navigation_links (ordered island insertion and update) |
+| Field | field_projection (index setup and any cold projection, including support patches), field_spacing (ordered arbitration and owner collection), field_patches (remaining owner lookups and construction) |
+
+The enclosing milestones also include file reads, cache decoding and other
+bookkeeping outside the detail timers. Compare each component on like modes.
+Both control and prepared runs now use at most four workers per new batch.
+Keep the prior review measurements separate from results for this executable.
+Verify all counts and digests, readiness, shutdown, peak RSS and product sizes.
+A successful build alone provides no new timing or gameplay evidence.

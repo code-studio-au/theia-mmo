@@ -28,3 +28,18 @@ Each change adding expensive deterministic work must specify its inputs, cache o
 
 For P4-03, P4-07, P5-23 and P6-09 run [R17 qualification](../operations/R17_STARTUP.md).
 Record raw receipts and timings. Prove independent invalidation for every product, rejection of wrong binary and bad digests, population and route equality and a matching client world. Prove cold and warm client selection, entry and interaction on native Windows and Linux. Verify clean prerequisite setup, repair, cancellation, rollback, crash recovery and log redaction. Compare memory, bytes and timings with controls. Require review before making performance claims or advancing release channels.
+
+### Population admission follow-up
+
+Population configuration and zone identities use the exact buffers admitted.
+Height files remain the canonical binary source. Check their hashes, layout,
+seams and edit journal on every load. Reuse validation only within the same
+immutable zone or tile load. The navigation product uses compact edge slots
+bound to each verified source tile. Link islands in manifest order.
+
+Share terrain collider shapes and exact seam bits within a single population
+admission, bounded by the 125 × 125 domain. Adjacent owner patches retain
+independent transforms, object filters and physics scenes. Release the index
+after admission. Never persist Avian handles. Retain original spacing priority
+and commit field points only after all required patches succeed. See the
+[R17 timings and requalification steps](../operations/R17_STARTUP.md).

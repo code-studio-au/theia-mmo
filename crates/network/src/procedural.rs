@@ -133,6 +133,82 @@ impl Source {
         }
     }
 }
+
+// Each owner has its own local transforms and Avian world. Only the immutable
+// shape and seam bits are shared between overlapping 3x3 patch footprints.
+struct TileCollider {
+    shape: Collider,
+    west: Vec<u32>,
+    east: Vec<u32>,
+    north: Vec<u32>,
+    south: Vec<u32>,
+}
+
+impl TileCollider {
+    fn load(source: &Source, id: ChunkId) -> crate::Result<Self> {
+        let cells = source.cells();
+        let samples = cells + 1;
+        let g = source.geometry(id, cells)?;
+        let bits = |i: usize| g.positions[i][1].to_bits();
+        let west = (0..samples).map(|i| bits(i * samples)).collect();
+        let east = (0..samples).map(|i| bits(i * samples + cells)).collect();
+        let north = (0..samples).map(bits).collect();
+        let south = (0..samples).map(|i| bits(cells * samples + i)).collect();
+        let shape = if cells > CELLS {
+            // Parry stores heightfields column-major. Preserve the same
+            // [a,c,b]/[b,c,d] diagonal as the visible regular mesh.
+            Collider::heightfield(
+                (0..samples)
+                    .map(|x| {
+                        (0..samples)
+                            .map(|z| g.positions[z * samples + x][1])
+                            .collect()
+                    })
+                    .collect(),
+                Vec3::new(128., 1., 128.),
+            )
+        } else {
+            Collider::trimesh(
+                g.positions.into_iter().map(Vec3::from_array).collect(),
+                g.triangles,
+            )
+        };
+        Ok(Self {
+            shape,
+            west,
+            east,
+            north,
+            south,
+        })
+    }
+}
+
+// Owned by one Checks instance. At most one entry per 125x125 world tile.
+// Dropping admission releases all entries, including failed loads.
+type TileSlot = Arc<std::sync::OnceLock<Result<Arc<TileCollider>, String>>>;
+
+#[derive(Default)]
+pub(crate) struct TileCache(Mutex<BTreeMap<ChunkId, TileSlot>>);
+
+impl TileCache {
+    fn tile(&self, source: &Source, id: ChunkId) -> crate::Result<Arc<TileCollider>> {
+        let slot = self
+            .0
+            .lock()
+            .map_err(|_| "Terrain shape cache poisoned")?
+            .entry(id)
+            .or_default()
+            .clone();
+        slot.get_or_init(|| {
+            TileCollider::load(source, id)
+                .map(Arc::new)
+                .map_err(|e| e.to_string())
+        })
+        .clone()
+        .map_err(Into::into)
+    }
+}
+
 pub struct Patch {
     pub owner: ChunkId,
     pub frame: LocalFrame,
@@ -144,8 +220,15 @@ impl Patch {
         Self::load(owner, &Source::Procedural).expect("Procedural patch")
     }
     pub fn load(owner: ChunkId, source: &Source) -> crate::Result<Self> {
+        Self::load_shared(owner, source, None)
+    }
+    pub(crate) fn load_shared(
+        owner: ChunkId,
+        source: &Source,
+        cache: Option<&TileCache>,
+    ) -> crate::Result<Self> {
         if let Source::Authored(store) = source {
-            return store.patch(owner);
+            return store.patch_shared(owner, cache);
         }
         if !source.contains(owner) {
             return Err("Patch outside terrain".into());
@@ -153,53 +236,37 @@ impl Patch {
         let frame = LocalFrame::new(owner.origin(128).unwrap());
         let ids = source.neighbours(owner, PATCH_RADIUS);
         let cells = source.cells();
-        let samples = cells + 1;
         let geometry: BTreeMap<_, _> = ids
             .iter()
-            .map(|&id| Ok((id, source.geometry(id, cells)?)))
+            .map(|&id| {
+                let tile = match cache {
+                    Some(cache) => cache.tile(source, id)?,
+                    None => Arc::new(TileCollider::load(source, id)?),
+                };
+                crate::Result::Ok((id, tile))
+            })
             .collect::<crate::Result<_>>()?;
-        // A correctly hashed but incorrectly authored tile must not create a seam.
+        // Preserve bit-exact seam checks even on shared shapes.
         for (&id, g) in &geometry {
             if let Some(next) = geometry.get(&ChunkId {
                 x: id.x + 1,
                 z: id.z,
-            }) && (0..samples).any(|i| {
-                g.positions[i * samples + cells][1].to_bits()
-                    != next.positions[i * samples][1].to_bits()
-            }) {
+            }) && g.east != next.west
+            {
                 return Err("Terrain patch X seam mismatch".into());
             }
             if let Some(next) = geometry.get(&ChunkId {
                 x: id.x,
                 z: id.z + 1,
-            }) && (0..samples).any(|i| {
-                g.positions[cells * samples + i][1].to_bits() != next.positions[i][1].to_bits()
-            }) {
+            }) && g.south != next.north
+            {
                 return Err("Terrain patch Z seam mismatch".into());
             }
         }
         let colliders = geometry
             .into_iter()
             .map(|(id, g)| PlacedCollider {
-                shape: if cells > CELLS {
-                    // Parry stores heightfields column-major. Preserve the same
-                    // [a,c,b]/[b,c,d] diagonal as the visible regular mesh.
-                    Collider::heightfield(
-                        (0..samples)
-                            .map(|x| {
-                                (0..samples)
-                                    .map(|z| g.positions[z * samples + x][1])
-                                    .collect()
-                            })
-                            .collect(),
-                        Vec3::new(128., 1., 128.),
-                    )
-                } else {
-                    Collider::trimesh(
-                        g.positions.into_iter().map(Vec3::from_array).collect(),
-                        g.triangles,
-                    )
-                },
+                shape: g.shape.clone(),
                 center: Vec3::new(
                     (id.x - owner.x) as f32 * 128. + if cells > CELLS { 64. } else { 0. },
                     0.,
@@ -414,6 +481,23 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adjacent_owners_share_shapes_but_keep_local_frames() {
+        let cache = TileCache::default();
+        let source = Source::Procedural;
+        for x in [62, 63] {
+            let owner = ChunkId { x, z: 62 };
+            let shared = Patch::load_shared(owner, &source, Some(&cache)).unwrap();
+            let cold = Patch::build(owner);
+            assert_eq!(shared.ids, cold.ids);
+            for dx in [-1., 0., 1.] {
+                let x = 8064. + dx;
+                assert_eq!(shared.try_spawn(x, 8000.), cold.try_spawn(x, 8000.));
+            }
+        }
+        assert_eq!(cache.0.lock().unwrap().len(), 12);
+    }
 
     #[test]
     fn neighbour_fallback_preserves_owner_priority_and_footprint_checks() {

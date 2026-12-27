@@ -186,6 +186,64 @@ pub fn finish() -> Result<BTreeMap<String, Vec<u8>>> {
     Ok(files)
 }
 
+/// Wall time for successive, non-overlapping parts of a startup phase.
+/// Keep the existing cumulative milestones for comparison with older builds.
+#[derive(Default)]
+pub struct Profile(Option<Instant>);
+
+impl Profile {
+    pub fn start() -> Self {
+        Self(std::env::var_os("THEIA_STARTUP_PROFILE").map(|_| Instant::now()))
+    }
+
+    pub fn mark(&mut self, name: &str) {
+        if let Some(start) = &mut self.0 {
+            println!("startup_detail_us {name} {}", start.elapsed().as_micros());
+            *start = Instant::now();
+        }
+    }
+}
+
+/// Immutable, independent startup jobs only. The caller consumes results in
+/// source order, including errors. Never run this from a simulation tick.
+pub fn ordered<T, U, E>(
+    rows: &[T],
+    apply: impl Fn(&T) -> std::result::Result<U, E> + Sync,
+) -> std::result::Result<Vec<U>, E>
+where
+    T: Sync,
+    U: Send,
+    E: Send + From<&'static str>,
+{
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(4);
+    if workers == 1 || rows.len() < 64 {
+        return rows.iter().map(apply).collect();
+    }
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for chunk in rows.chunks(rows.len().div_ceil(workers)) {
+            let apply = &apply;
+            let worker = std::thread::Builder::new()
+                .name("startup-loader".into())
+                .spawn_scoped(scope, move || {
+                    chunk
+                        .iter()
+                        .map(apply)
+                        .collect::<std::result::Result<Vec<_>, E>>()
+                })
+                .map_err(|_| "Cannot start preparation worker")?;
+            handles.push(worker);
+        }
+        let mut output = Vec::with_capacity(rows.len());
+        for handle in handles {
+            output.extend(handle.join().map_err(|_| "Preparation worker failed")??);
+        }
+        Ok(output)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +265,18 @@ mod tests {
         product.schema = 2;
         let data = serde_json::to_vec(&product).unwrap();
         assert!(decode("travel", "server", &hash(&data), &data).is_err());
+    }
+
+    #[test]
+    fn worker_order_and_first_error_match_a_serial_scan() {
+        let rows: Vec<_> = (0..513).collect();
+        let loaded = ordered(&rows, |&i| Ok::<_, &'static str>(i)).unwrap();
+        assert_eq!(loaded, rows);
+        let error = ordered(&rows, |&i| match i {
+            7 => Err("first"),
+            400 => Err("later"),
+            _ => Ok(i),
+        });
+        assert_eq!(error, Err("first"));
     }
 }

@@ -70,6 +70,10 @@ with HTTPServer(('127.0.0.1', 0), Handler) as listener:
         print('guide_ready epoch=1 entity=' + str(i))
     report = json.loads(Path('population-export.json').read_bytes())['population_export']
     print('population_identity', json.dumps(dict(report['input_digest'], population=report['population_identity'])))
+    details = ('zone_parse zone_ground zone_validate population_assets field_proposals '
+               'navigation_tiles navigation_meshes navigation_links field_projection field_spacing field_patches')
+    for i, name in enumerate(details.split()):
+        print('startup_detail_us', name, 100-i)
     for i, name in enumerate('inputs navigation primary_escorts groups feet routes'.split()):
         print('population_load_ms', name, i)
     for i, name in enumerate('terrain_start terrain_collision world population_start population_loaded actors contacts_start contacts follow_start follow registries persistence_start persistence'.split()):
@@ -137,6 +141,9 @@ class ProcessTests(unittest.TestCase):
         records = [json.loads(row) for row in out.read_text().splitlines()]
         rows = [row for row in records if row['kind'] == 'sample']
         self.assertEqual([r['mode'] for r in rows], 'none v2 v3 v2 v3 none v3 none v2'.split())
+        self.assertTrue(all(r['detail_us']['field_patches'] == 90 for r in rows))
+        self.assertTrue(all(r['detail_median_us']['zone_parse'] == 100
+                            for r in records if r['kind'] == 'summary'))
         self.assertTrue(all(r['ready_ms'] >= r['account_game_ready_ms'] > 0
                             and r['peak_rss_kib'] > 0 for r in rows))
         self.assertEqual(len([r for r in records if r['kind'] == 'summary']), 3)
@@ -227,14 +234,17 @@ class EvidenceTests(unittest.TestCase):
                'development_population count=67944 respawn_ms=500\n' + 'guide_ready a\n'*606
                + 'population_identity ' + json.dumps(proof) + '\naccount_game_ready '
                + json.dumps(dict(world=WORLD)) + '\n'
+               + ''.join(f'startup_detail_us {k} {i}\n' for i, k in enumerate(bench.DETAILS))
                + ''.join(f'population_load_ms {k} {i}\n' for i, k in enumerate(
                    'inputs navigation primary_escorts groups feet routes'.split()))
                + ''.join(f'startup_ms {k} {i}\n' for i, k in enumerate(bench.PHASES)))
         self.assertEqual(bench.check_log(log, 'v3', proof, WORLD)['population_ms'], 7)
         for old in ('66726', 'actors=67944', 'count=67944', 'v3', 'guide_ready',
-                    *proof.values(), WORLD, 'follow_start'):
+                    *proof.values(), WORLD, 'follow_start', *bench.DETAILS):
             with self.subTest(old=old), self.assertRaises(ValueError):
                 bench.check_log(log.replace(old, '0', 1), 'v3', proof, WORLD)
+        with self.assertRaises(ValueError):
+            bench.check_log(log + 'startup_detail_us field_patches 0\n', 'v3', proof, WORLD)
         with self.assertRaises(ValueError):
             bench.check_log(log + 'verified_field_homes=66726\n', 'v3', proof, WORLD)
 

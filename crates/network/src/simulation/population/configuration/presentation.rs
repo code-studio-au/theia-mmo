@@ -1,9 +1,7 @@
 //! Read-only presentation metadata. This type cannot spawn creatures or create
 //! a pursuit worker. The authoritative loader always computes the complete
 //! checked route digest independently of any published client report.
-use super::{
-    Document, Inputs, Kind, Loaded, Result, authoring, contained, creatures, navigation, procedural,
-};
+use super::{Inputs, Kind, Loaded, Result, authoring, contained, creatures, navigation, procedural};
 use crate::{content::read_bounded, terrain::sha256};
 use serde::Deserialize;
 use std::{
@@ -23,8 +21,8 @@ pub(in crate::simulation::population) fn published_identity(
 
 pub(super) fn digest(
     root: &Path,
-    path: &Path,
-    document: &Document,
+    config: &[u8],
+    zone_hash: [u8; 32],
     zone: &theia_zone::Zone,
     creature: &[u8],
     nav: &navigation::Store,
@@ -33,11 +31,8 @@ pub(super) fn digest(
     bytes.extend(nav.manifest().source);
     bytes.extend(nav.identity());
     bytes.extend(sha256(creature));
-    bytes.extend(sha256(&read_bounded(path, super::MAX_BYTES)?));
-    bytes.extend(sha256(&read_bounded(
-        &contained(root, &document.zone)?,
-        theia_zone::MAX_DOCUMENT_BYTES,
-    )?));
+    bytes.extend(sha256(config));
+    bytes.extend(zone_hash);
     let mut files = BTreeSet::new();
     if root.join("creature.glb").try_exists()? {
         files.insert("creature.glb".to_owned());

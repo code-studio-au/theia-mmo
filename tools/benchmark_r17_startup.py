@@ -30,6 +30,11 @@ PHASES = ('terrain_start', 'terrain_collision', 'world', 'population_start', 'po
           'contacts', 'follow_start', 'follow', 'registries', 'persistence_start', 'persistence')
 
 
+DETAILS = ('zone_parse', 'zone_ground', 'zone_validate', 'population_assets', 'field_proposals',
+           'navigation_tiles', 'navigation_meshes', 'navigation_links',
+           'field_projection', 'field_spacing', 'field_patches')
+
+
 def hex32(value):
     if isinstance(value, list) and len(value) == 32 and all(type(x) is int for x in value):
         return bytes(value).hex()
@@ -133,7 +138,12 @@ def check_log(log, mode, proof, world):
     if hex32(ready['world']) != world:
         raise ValueError('World differs from reviewed client')
     population_phases = ('inputs', 'navigation', 'primary_escorts', 'groups', 'feet', 'routes')
-    return dict(mode=mode, population_ms=int(elapsed), actors=installed, field_homes=homes,
+    # Durations, unlike cumulative milestones, need not increase.
+    details = re.findall(r'^startup_detail_us (\w+) (\d+)$', log, re.M)
+    if tuple(key for key, _ in details) != DETAILS:
+        raise ValueError('Missing, duplicate or unordered startup detail')
+    return dict(detail_us={key: int(value) for key, value in details},
+                mode=mode, population_ms=int(elapsed), actors=installed, field_homes=homes,
                 contacts=contacts, world=world, **proof, startup_ms=milestones('startup_ms', PHASES, log),
                 population_load_ms=milestones('population_load_ms', population_phases, log))
 
@@ -279,6 +289,10 @@ def run(options):
                 metrics[key] = dict(first=values[0], median=statistics.median(values),
                                     restart_median=statistics.median(values[1:]),
                                     minimum=min(values), maximum=max(values))
+            metrics['detail_median_us'] = {
+                k: statistics.median(r['detail_us'][k] for r in rows if r['mode'] == mode)
+                for k in DETAILS
+            }
             record('summary', mode=mode, **metrics)
         record('complete', samples=len(rows))
 

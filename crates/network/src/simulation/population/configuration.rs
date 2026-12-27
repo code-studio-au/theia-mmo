@@ -86,32 +86,43 @@ impl Inputs {
         let root = path
             .parent()
             .ok_or("Population configuration has no directory")?;
-        let document: Document =
-            serde_json::from_slice(&crate::content::read_bounded(&path, MAX_BYTES)?)?;
+        let config = crate::content::read_bounded(&path, MAX_BYTES)?;
+        let document: Document = serde_json::from_slice(&config)?;
         if !matches!(
             (document.schema, document.access_path),
             (1, None) | (2, Some(_)) | (3 | 4, _)
         ) {
             return Err("Unsupported population configuration schema".into());
         }
-        let zone = theia_zone::Zone::load_with_ground(
+        // Digest exactly the bytes we parse, even if staging paths change.
+        let bytes = crate::content::read_bounded(
             &contained(root, &document.zone)?,
-            store.imported().map(|ground| &***ground),
+            theia_zone::MAX_DOCUMENT_BYTES,
         )?;
+        let ground = store.imported().map(|ground| &***ground);
+        let zone = theia_zone::Zone::from_json_with_ground(&bytes, ground)?;
+        let zone_hash = crate::terrain::sha256(&bytes);
+        drop(bytes);
+        let mut profile = theia_core::preparation::Profile::start();
         let creature_bytes = crate::content::read_bounded(
             &contained(root, &document.creature)?,
             creatures::MAX_PROFILE_BYTES as u64,
         )?;
         let definition = creatures::Definition::from_json(&creature_bytes)?;
         // Refuse unresolved behavior/model/count before opening navigation.
-        authoring::binding(&zone, document.group, definition.clone())?;
+        let primary = zone
+            .spawn_groups
+            .iter()
+            .find(|g| g.id == document.group && g.enabled)
+            .ok_or("Missing or disabled primary spawn group")?;
+        authoring::group_binding(primary, definition.clone())?;
         let nav =
             navigation::Store::open(&contained(root, &document.navigation)?, store.identity())?;
         let mut digest = if document.schema == 4 {
             Some(presentation::digest(
                 root,
-                &path,
-                &document,
+                &config,
+                zone_hash,
                 &zone,
                 &creature_bytes,
                 &nav,
@@ -119,7 +130,9 @@ impl Inputs {
         } else {
             None
         };
+        profile.mark("population_assets");
         let field = field::Homes::open(root, &zone, &mut digest, document.field_enemy_patrols)?;
+        profile.mark("field_proposals");
         Ok(Self {
             root: root.to_path_buf(),
             document,

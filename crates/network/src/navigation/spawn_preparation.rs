@@ -153,13 +153,8 @@ impl<'a> Checks<'a> {
                 "Spawn collision checks currently require the development capsule profile".into(),
             );
         }
-        let tiles = navigation
-            .manifest()
-            .tiles
-            .iter()
-            .map(|t| navigation.tile(t.id))
-            .collect::<Result<Vec<_>>>()?;
-        let query = std::sync::Arc::new(query::Query::new(&tiles)?);
+        let (tiles, query) = query::Query::load(navigation)?;
+        let query = std::sync::Arc::new(query);
         Ok(Self {
             store,
             navigation: navigation.identity(),

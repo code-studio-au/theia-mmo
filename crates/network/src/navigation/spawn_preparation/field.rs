@@ -59,6 +59,7 @@ impl Checks<'_> {
         if proposals.is_empty() {
             return Ok(report);
         }
+        let mut profile = theia_core::preparation::Profile::start();
         let mut spacing = Spacing::new(
             prepared
                 .request
@@ -73,7 +74,7 @@ impl Checks<'_> {
             .iter()
             .map(|p| p.owner)
             .collect::<BTreeSet<_>>();
-        let mut extra = self.grounding_shared();
+        let mut missing = BTreeSet::new();
         let mut feet = Vec::with_capacity(proposals.len());
         // Check geometry in parallel, then arbitrate spacing in input order.
         // Neither thread scheduling nor an editor rejection can shift the
@@ -83,6 +84,7 @@ impl Checks<'_> {
         } else {
             Vec::new()
         };
+        profile.mark("field_projection");
         let projected = cached.into_iter().flatten().map(Ok);
         let results = checked.into_iter().chain(projected);
         for (i, (&row, result)) in proposals.iter().zip(results).enumerate() {
@@ -98,7 +100,7 @@ impl Checks<'_> {
                     spacing.insert(point);
                     let owner = procedural::owner(point).ok_or("Invalid checked field owner")?;
                     if owners.insert(owner) {
-                        extra.patch(owner)?;
+                        missing.insert(owner);
                     }
                     feet.push(point);
                     report.accepted.push(row);
@@ -111,11 +113,19 @@ impl Checks<'_> {
                 Err(reason) => *report.rejected.entry(reason).or_default() += 1,
             }
         }
+        profile.mark("field_spacing");
+        // Schedule only accepted owners. Keep the previous BTreeMap order
+        // and commit nothing if any required collision patch fails.
+        let missing: Vec<_> = missing.into_iter().collect();
+        let patches = theia_core::preparation::ordered(&missing, |&owner| {
+            self.grounding_shared().patch(owner).cloned()
+        })?;
+        profile.mark("field_patches");
         // The field may use a larger minimum distance. Drop the group-only
         // index so a later append cannot miss newly admitted field points.
         prepared.group_spacing = None;
         prepared.points.extend(feet);
-        prepared.patches.extend(extra.patches());
+        prepared.patches.extend(patches);
         Ok(report)
     }
 

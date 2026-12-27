@@ -11,7 +11,11 @@ use theia_core::coordinates::{ChunkId, GlobalPosition};
 type PatchSlot = Arc<OnceLock<std::result::Result<Arc<procedural::Patch>, String>>>;
 /// Lifetime limited to one verified admission. Parallel groups can build
 /// distinct owners without holding the index lock while loading geometry.
-pub(super) type SharedPatches = Mutex<BTreeMap<ChunkId, PatchSlot>>;
+#[derive(Default)]
+pub(super) struct SharedPatches {
+    owners: Mutex<BTreeMap<ChunkId, PatchSlot>>,
+    tiles: procedural::TileCache,
+}
 
 pub struct Grounding<'a> {
     store: &'a Store,
@@ -36,6 +40,7 @@ impl<'a> Grounding<'a> {
         if let std::collections::btree_map::Entry::Vacant(entry) = self.patches.entry(id) {
             let patch = if let Some(cache) = self.shared.upgrade() {
                 let slot = cache
+                    .owners
                     .lock()
                     .map_err(|_| "Grounding cache lock poisoned")?
                     .entry(id)
@@ -43,7 +48,7 @@ impl<'a> Grounding<'a> {
                     .clone();
                 slot.get_or_init(|| {
                     self.store
-                        .patch(id)
+                        .patch_shared(id, Some(&cache.tiles))
                         .map(Arc::new)
                         .map_err(|e| e.to_string())
                 })

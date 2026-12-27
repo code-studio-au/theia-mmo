@@ -425,12 +425,17 @@ impl Zone {
     pub fn from_json(bytes: &[u8]) -> Result<Self> {
         Self::from_json_with_ground(bytes, None)
     }
-    fn from_json_with_ground(bytes: &[u8], ground: Option<&height_tiles::Store>) -> Result<Self> {
+    pub fn from_json_with_ground(
+        bytes: &[u8],
+        ground: Option<&height_tiles::Store>,
+    ) -> Result<Self> {
         require(
             bytes.len() as u64 <= MAX_DOCUMENT_BYTES,
             "Zone file too large",
         )?;
+        let mut profile = theia_core::preparation::Profile::start();
         let mut zone: Self = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        profile.mark("zone_parse");
         if let Some(imported) = &mut zone.imported_terrain {
             if let Some(ground) = ground.filter(|ground| ground.identity() == imported.identity) {
                 imported.hydrate_export(ground)?;
@@ -438,7 +443,9 @@ impl Zone {
                 imported.hydrate()?;
             }
         }
+        profile.mark("zone_ground");
         zone.validate()?;
+        profile.mark("zone_validate");
         Ok(zone)
     }
     pub fn load(path: &Path) -> Result<Self> {

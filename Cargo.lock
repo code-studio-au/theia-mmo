@@ -7766,6 +7766,7 @@ name = "theia-network"
 version = "0.1.0"
 dependencies = [
  "avian3d",
+ "base64 0.22.1",
  "bevy",
  "landmass",
  "quinn",
