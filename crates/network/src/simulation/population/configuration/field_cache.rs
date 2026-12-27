@@ -5,7 +5,8 @@ use super::{Binding, GlobalPosition, Result, authoring};
 use crate::terrain::sha256;
 use theia_zone::{Zone, spawn_groups::SpawnGroup};
 
-const MAGIC: &[u8] = b"theia-field-excursions-v2\0";
+const MAGIC_V2: &[u8] = b"theia-field-excursions-v2\0";
+const MAGIC_V3: &[u8] = b"theia-field-excursions-v3\0";
 pub(super) const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(super) fn roaming(group: &SpawnGroup) -> bool {
@@ -24,8 +25,9 @@ pub(super) fn encode(
     field: &[Vec<Vec<GlobalPosition>>],
     groups: &[Group],
     all: &[Vec<Vec<GlobalPosition>>],
+    feet: Option<&[GlobalPosition]>,
 ) -> Result<Vec<u8>> {
-    let mut bytes = MAGIC.to_vec();
+    let mut bytes = if feet.is_some() { MAGIC_V3 } else { MAGIC_V2 }.to_vec();
     bytes.extend(inputs);
     bytes.extend(routes);
     bytes.extend(u32::try_from(groups.len())?.to_le_bytes());
@@ -39,8 +41,22 @@ pub(super) fn encode(
     for group in groups {
         write_routes(&mut bytes, &all[group.slots.clone()], 0)?;
     }
+    if let Some(feet) = feet {
+        if feet.len() != field.len() {
+            return Err("Field cache projection count mismatch".into());
+        }
+        bytes.extend(u32::try_from(feet.len())?.to_le_bytes());
+        for point in feet {
+            for value in point.metres() {
+                bytes.extend(value.to_le_bytes());
+            }
+        }
+    }
     bytes.extend(u32::try_from(field.len())?.to_le_bytes());
     write_routes(&mut bytes, field, 1)?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("Field cache exceeds the read budget".into());
+    }
     Ok(bytes)
 }
 
@@ -92,6 +108,7 @@ pub(super) struct Cache<'a> {
     pub(super) inputs: [u8; 32],
     pub(super) routes: [u8; 32],
     body: &'a [u8],
+    pub(super) has_feet: bool,
 }
 
 impl<'a> Cache<'a> {
@@ -99,14 +116,37 @@ impl<'a> Cache<'a> {
         if sha256(bytes) != expected {
             return Err("Field cache differs from the trusted release pin".into());
         }
-        let mut body = bytes
-            .strip_prefix(MAGIC)
-            .ok_or("Unknown field cache format")?;
+        let (mut body, has_feet) = if let Some(body) = bytes.strip_prefix(MAGIC_V3) {
+            (body, true)
+        } else {
+            (
+                bytes
+                    .strip_prefix(MAGIC_V2)
+                    .ok_or("Unknown field cache format")?,
+                false,
+            )
+        };
         Ok(Self {
             inputs: take(&mut body)?,
             routes: take(&mut body)?,
             body,
+            has_feet,
         })
+    }
+
+    /// Decode the exact offline feet before the field routes. The count is
+    /// bounded by the already parsed and input-digest-verified proposal list.
+    pub(super) fn field_feet(&mut self, expected: usize) -> Result<Option<Vec<GlobalPosition>>> {
+        if !self.has_feet {
+            return Ok(None);
+        }
+        if u32::from_le_bytes(take(&mut self.body)?) as usize != expected {
+            return Err("Cached field projection count mismatch".into());
+        }
+        (0..expected)
+            .map(|_| position(&mut self.body))
+            .collect::<Result<Vec<_>>>()
+            .map(Some)
     }
 
     /// A failed first anchor can change the selected homes. Replay exactly
@@ -258,7 +298,7 @@ mod tests {
         routes: [u8; 32],
         field: &[Vec<Vec<GlobalPosition>>],
     ) -> Result<Vec<u8>> {
-        encode(inputs, routes, field, &[], &[])
+        encode(inputs, routes, field, &[], &[], None)
     }
 
     fn decode_field(bytes: &[u8], pin: [u8; 32]) -> Result<Cache<'_>> {
@@ -317,6 +357,7 @@ mod tests {
                 inputs: [0; 32],
                 routes: [0; 32],
                 body,
+                has_feet: false,
             };
             let mut binding = binding();
             binding.roaming.clear();
@@ -344,7 +385,7 @@ mod tests {
             anchor: [0.; 3],
             slots: 0..1,
         }];
-        let bytes = encode([0; 32], [0; 32], &[], &groups, &result.roaming).unwrap();
+        let bytes = encode([0; 32], [0; 32], &[], &groups, &result.roaming, None).unwrap();
         let mut cache = Cache::parse(&bytes, sha256(&bytes)).unwrap();
         let request = authoring::GroupRequest {
             group: &group,
@@ -380,6 +421,50 @@ mod tests {
         assert!(binding.roaming[1][0][3].metres()[1].is_sign_negative());
         assert!(binding.roaming[1][0][4].metres()[0].is_sign_negative());
         assert!(cache.restore(&mut binding, &[home; 3], false).is_err());
+    }
+
+    #[test]
+    fn v3_field_projections_round_trip_and_v2_remains_readable() {
+        let feet = [point(-0., 1.25), point(5., -0.)];
+        let routes = [vec![], vec![]];
+        let bytes = encode([1; 32], [2; 32], &routes, &[], &[], Some(&feet)).unwrap();
+        let mut cache = decode_field(&bytes, sha256(&bytes)).unwrap();
+        let restored = cache.field_feet(2).unwrap().unwrap();
+        assert_eq!(restored, feet);
+        assert!(restored[0].metres()[0].is_sign_negative());
+        assert!(restored[1].metres()[1].is_sign_negative());
+        cache
+            .restore(&mut binding(), &[point(0., 0.), feet[0], feet[1]], true)
+            .unwrap();
+        let mut cache = decode_field(&bytes, sha256(&bytes)).unwrap();
+        assert!(cache.field_feet(1).is_err());
+        let legacy = encode_field([1; 32], [2; 32], &routes).unwrap();
+        let mut cache = decode_field(&legacy, sha256(&legacy)).unwrap();
+        assert!(cache.field_feet(2).unwrap().is_none());
+    }
+
+    #[test]
+    fn v3_rejects_truncated_nonfinite_or_extra_data_even_with_matching_hash() {
+        let feet = [point(0., 0.), point(1., 0.)];
+        let field = [vec![], vec![]];
+        let mut bytes = encode([0; 32], [0; 32], &field, &[], &[], Some(&feet)).unwrap();
+        let v2 = encode_field([0; 32], [0; 32], &field).unwrap();
+        assert_eq!(bytes.len() - v2.len(), 4 + feet.len() * 24);
+        let decode = |data: &[u8]| -> Result<()> {
+            let mut cache = decode_field(data, sha256(data))?;
+            let homes = cache.field_feet(2)?.ok_or("Missing feet")?;
+            cache.restore(&mut binding(), &[feet[0], homes[0], homes[1]], true)
+        };
+        assert!(decode(&bytes).is_ok());
+        for end in 0..bytes.len() {
+            assert!(decode(&bytes[..end]).is_err());
+        }
+        bytes.push(0);
+        assert!(decode(&bytes).is_err());
+        bytes.truncate(bytes.len() - 1);
+        let first = MAGIC_V3.len() + 64 + 4 + 4;
+        bytes[first..first + 8].copy_from_slice(&f64::NAN.to_le_bytes());
+        assert!(decode(&bytes).is_err());
     }
 
     #[test]

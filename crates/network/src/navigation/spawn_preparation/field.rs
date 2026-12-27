@@ -10,7 +10,7 @@ type Admission = std::result::Result<GlobalPosition, &'static str>;
 
 #[derive(Default)]
 pub struct FieldReport {
-    /// Preserve the original metres for exactly one projection on every load.
+    /// Preserve the original metres for exactly one projection on cold preparation.
     /// Only the checked feet in Prepared enter the simulation.
     pub accepted: Vec<Proposal>,
     pub rejected: BTreeMap<&'static str, usize>,
@@ -22,6 +22,31 @@ impl Checks<'_> {
         prepared: &mut Prepared,
         proposals: &[Proposal],
         strict: bool,
+    ) -> Result<FieldReport> {
+        self.admit_field(prepared, proposals, strict, None)
+    }
+
+    /// Only called after the release cache pin and exact input identity have
+    /// been checked. Keep capacity, spacing and collision patch verification
+    /// live, but reuse the offline navigation and clearance projections.
+    pub(crate) fn field_cached(
+        &self,
+        prepared: &mut Prepared,
+        proposals: &[Proposal],
+        feet: Vec<GlobalPosition>,
+    ) -> Result<FieldReport> {
+        if feet.len() != proposals.len() {
+            return Err("Cached field projection count mismatch".into());
+        }
+        self.admit_field(prepared, proposals, true, Some(feet))
+    }
+
+    fn admit_field(
+        &self,
+        prepared: &mut Prepared,
+        proposals: &[Proposal],
+        strict: bool,
+        cached: Option<Vec<GlobalPosition>>,
     ) -> Result<FieldReport> {
         if prepared.source != self.store.identity()
             || prepared.navigation != self.navigation
@@ -53,11 +78,14 @@ impl Checks<'_> {
         // Check geometry in parallel, then arbitrate spacing in input order.
         // Neither thread scheduling nor an editor rejection can shift the
         // authority's effective priority among the rows which were published.
-        for (i, (&row, result)) in proposals
-            .iter()
-            .zip(self.check_homes(proposals)?)
-            .enumerate()
-        {
+        let checked = if cached.is_none() {
+            self.check_homes(proposals)?
+        } else {
+            Vec::new()
+        };
+        let projected = cached.into_iter().flatten().map(Ok);
+        let results = checked.into_iter().chain(projected);
+        for (i, (&row, result)) in proposals.iter().zip(results).enumerate() {
             let result = result.and_then(|point| {
                 if spacing.overlaps(point) {
                     Err("spacing")
@@ -83,6 +111,9 @@ impl Checks<'_> {
                 Err(reason) => *report.rejected.entry(reason).or_default() += 1,
             }
         }
+        // The field may use a larger minimum distance. Drop the group-only
+        // index so a later append cannot miss newly admitted field points.
+        prepared.group_spacing = None;
         prepared.points.extend(feet);
         prepared.patches.extend(extra.patches());
         Ok(report)
@@ -144,13 +175,13 @@ impl Checks<'_> {
 
 /// Same horizontal distance test as Prepared::append. A cell covers one
 /// separation distance, so all possible neighbours lie within a 3×3 stencil.
-struct Spacing {
+pub(super) struct Spacing {
     distance: f64,
     cells: HashMap<(i64, i64), Vec<[f64; 2]>>,
 }
 
 impl Spacing {
-    fn new(distance: f64) -> Self {
+    pub(super) fn new(distance: f64) -> Self {
         Self {
             distance,
             cells: HashMap::new(),
@@ -162,15 +193,26 @@ impl Spacing {
             (z / self.distance).floor() as i64,
         )
     }
-    fn insert(&mut self, point: GlobalPosition) {
+    pub(super) fn insert(&mut self, point: GlobalPosition) {
         let [x, _, z] = point.metres();
         self.cells.entry(self.cell(x, z)).or_default().push([x, z]);
+    }
+    pub(super) fn append_group(&mut self, points: &[GlobalPosition]) -> Result<()> {
+        // Check the whole batch before inserting. Points within one group
+        // have already passed their own placement rules.
+        if points.iter().any(|&point| self.overlaps(point)) {
+            return Err("Additional creatures overlap another checked spawn".into());
+        }
+        for &point in points {
+            self.insert(point);
+        }
+        Ok(())
     }
     fn overlaps(&self, point: GlobalPosition) -> bool {
         let [x, _, z] = point.metres();
         let (cx, cz) = self.cell(x, z);
-        (cx - 1..=cx + 1).any(|a| {
-            (cz - 1..=cz + 1).any(|b| {
+        (cx.saturating_sub(1)..=cx.saturating_add(1)).any(|a| {
+            (cz.saturating_sub(1)..=cz.saturating_add(1)).any(|b| {
                 self.cells.get(&(a, b)).is_some_and(|others| {
                     others
                         .iter()
@@ -184,6 +226,33 @@ impl Spacing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn indexed_group_append_matches_ordered_scan_and_rejects_atomically() {
+        let point = |x, z| GlobalPosition::new([x, 0., z]).unwrap();
+        let mut index = Spacing::new(INTER_GROUP_SPACING);
+        let mut accepted = Vec::<GlobalPosition>::new();
+        for batch in [
+            [point(-2.5, 0.), point(-2., 0.)],
+            [point(10., 10.), point(-1., 1.)],
+            [point(10., 10.), point(0.5, 0.)],
+            [point(12.49, 10.), point(20., 0.)],
+            [point(12.5, 10.), point(20., 0.)],
+        ] {
+            let overlap = batch.iter().any(|p| {
+                let [x, _, z] = p.metres();
+                accepted.iter().any(|q| {
+                    let [ox, _, oz] = q.metres();
+                    (x - ox).hypot(z - oz) < INTER_GROUP_SPACING
+                })
+            });
+            assert_eq!(index.append_group(&batch).is_err(), overlap);
+            if !overlap {
+                accepted.extend(batch);
+            }
+        }
+        assert_eq!(accepted.len(), 6);
+    }
+
     #[test]
     fn checked_home_separation_includes_camps_and_diagonal_neighbours() {
         let point = |x, z| GlobalPosition::new([x, 0., z]).unwrap();
@@ -250,6 +319,17 @@ mod tests {
             .field(&mut authority, &report.accepted, true)
             .unwrap();
         assert_eq!(accepted.accepted, report.accepted);
+        let mut cached = prepare();
+        let field_feet = authority.points[request.count..].to_vec();
+        let cached_report = checks
+            .field_cached(&mut cached, &report.accepted, field_feet)
+            .unwrap();
+        assert_eq!(cached_report.accepted, report.accepted);
+        assert_eq!(cached.points, authority.points);
+        assert_eq!(
+            cached.profile_identity([0; 32]),
+            authority.profile_identity([0; 32])
+        );
         assert_eq!(export.points, authority.points);
         assert_eq!(
             export.profile_identity([0; 32]),

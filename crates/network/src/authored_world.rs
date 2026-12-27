@@ -229,25 +229,32 @@ impl Store {
             // alone and never perform these loads in the fixed simulation step.
             // Residents often share a street. Build its collision patch once,
             // validate every footprint, then release it before the next chunk.
-            let mut checks = std::collections::BTreeMap::<_, Vec<_>>::new();
-            for feet in result
-                .contact
-                .iter()
-                .chain(result.contacts.iter())
-                .map(|c| c.feet)
-                .chain(std::iter::once(
-                    result.spawn(0).ok_or("Missing imported spawn")?.metres(),
-                ))
-            {
-                let p = GlobalPosition::new(feet).ok_or("Invalid imported feet")?;
-                checks
-                    .entry(procedural::owner(p).ok_or("Imported feet outside domain")?)
-                    .or_default()
-                    .push(p);
+            let key = ("contact-demand-1", result.identity());
+            let checks = theia_core::preparation::cached("travel", key, || {
+                let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+                for feet in result
+                    .contact
+                    .iter()
+                    .chain(result.contacts.iter())
+                    .map(|c| c.feet)
+                    .chain(std::iter::once(
+                        result.spawn(0).ok_or("Missing imported spawn")?.metres(),
+                    ))
+                {
+                    let p = GlobalPosition::new(feet).ok_or("Invalid imported feet")?;
+                    let id = procedural::owner(p).ok_or("Imported feet outside domain")?;
+                    groups.entry([id.x, id.z]).or_default().push(feet);
+                }
+                Result::Ok(groups.into_iter().collect::<Vec<_>>())
+            })?;
+            let count = result.contacts.len() + usize::from(result.contact.is_some()) + 1;
+            if checks.iter().map(|(_, v)| v.len()).sum::<usize>() != count {
+                return Err("Bad contact support count".into());
             }
-            for (id, positions) in checks {
-                let patch = result.patch(id)?;
-                for position in positions {
+            for ([x, z], positions) in checks {
+                let patch = result.patch(ChunkId { x, z })?;
+                for feet in positions {
+                    let position = GlobalPosition::new(feet).ok_or("Bad contact support")?;
                     patch
                         .try_spawn_near(position)
                         .ok_or("Imported feet have no combined terrain/object support")?;
@@ -378,23 +385,33 @@ impl Store {
                 offset[i * 2] + bounds[1][i] >= -128. && offset[i * 2] + bounds[0][i] <= 256.
             }) {
                 let mut colliders = patch.scene.colliders.clone();
-                colliders.extend(self.terrain.object_colliders().iter().filter_map(|object| {
-                    let centre = object.center + Vec3::from_array(offset);
-                    let bounds = object.shape.aabb(centre, Quat::IDENTITY, 0.);
-                    if bounds.max.x < -128.
-                        || bounds.min.x > 256.
-                        || bounds.max.z < -128.
-                        || bounds.min.z > 256.
-                    {
-                        return None;
+                let objects = self.terrain.object_colliders();
+                let offset = Vec3::from_array(offset);
+                let key = ("static-objects-1", self.identity, owner.x, owner.z);
+                let indices = theia_core::preparation::cached("collision", key, || {
+                    let mut indices = Vec::new();
+                    for (i, object) in objects.iter().enumerate() {
+                        let centre = object.center + offset;
+                        let bounds = object.shape.aabb(centre, Quat::IDENTITY, 0.);
+                        if bounds.max.x >= -128.
+                            && bounds.min.x <= 256.
+                            && bounds.max.z >= -128.
+                            && bounds.min.z <= 256.
+                        {
+                            indices.push(i);
+                        }
                     }
-                    let mut collider = object.clone();
-                    collider.center = centre;
-                    Some(collider)
-                }));
-                self.terrain
-                    .trunks
-                    .append(Vec3::from_array(offset), &mut colliders);
+                    Result::Ok(indices)
+                })?;
+                if indices.len() > objects.len() || indices.windows(2).any(|w| w[0] >= w[1]) {
+                    return Err("Invalid collision broad-phase order".into());
+                }
+                for i in indices {
+                    let mut collider = objects.get(i).ok_or("Invalid collider index")?.clone();
+                    collider.center += offset;
+                    colliders.push(collider);
+                }
+                self.terrain.trunks.append(offset, &mut colliders);
                 if colliders.len() > patch.scene.colliders.len() {
                     patch.scene = StaticScene::new(colliders);
                 }

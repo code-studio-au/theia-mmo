@@ -1,6 +1,12 @@
 //! Optional, operator-pinned patrols for cold starts on the development host.
 //! Neither map metadata nor a client can opt the authority into this path.
-use std::{fs::OpenOptions, io::Write, path::Path, sync::Arc};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    path::Path,
+    sync::Arc,
+    time::Instant,
+};
 use theia_network::{
     Result, authored_world, procedural, simulation::population::configuration::Loaded, terrain,
 };
@@ -8,26 +14,65 @@ use theia_network::{
 const PIN: &str = "THEIA_FIELD_ROUTES_SHA256";
 const FILE: &str = "field-routes.bin";
 
-pub(super) fn prepare(package: &Path) -> Result<()> {
+pub(super) fn prepare(package: &Path, legacy: bool) -> Result<()> {
+    let started = Instant::now();
+    if package.join(FILE).try_exists()? {
+        return Err("Field cache already exists; use a new release staging directory".into());
+    }
     let store = authored_world::Store::open(&package.join("world"))?;
     let source = procedural::Source::Authored(Arc::new(store));
     // The offline command always computes and validates every excursion.
     let loaded = Loaded::open(&package.join("population.json"), &source)?;
-    let bytes = loaded.field_cache_bytes()?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(package.join(FILE))?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
+    let bytes = if legacy {
+        loaded.field_cache_bytes_v2()?
+    } else {
+        loaded.field_cache_bytes()?
+    };
+    publish(package, &bytes)?;
     let digest = terrain::sha256(&bytes);
     let hex = digest.map(|byte| format!("{byte:02x}")).concat();
     println!("verified_field_homes={}", loaded.field_routes().len());
     println!("{PIN}={hex}");
+    println!(
+        "field_cache_prepared elapsed_ms={} bytes={}",
+        started.elapsed().as_millis(),
+        bytes.len()
+    );
     Ok(())
 }
 
-fn parse_pin(value: &str) -> Result<[u8; 32]> {
+// Publish only a complete, durable immutable file. A hard link in the same
+// directory makes it visible atomically without replacing another deployment's
+// artifact. Unsupported filesystems fail rather than exposing partial bytes.
+fn publish(package: &Path, bytes: &[u8]) -> Result<()> {
+    publish_named(package, FILE, bytes)
+}
+
+pub(super) fn publish_named(package: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let temporary = package.join(format!(".{name}.{}.{nonce}.tmp", std::process::id()));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    let result = (|| -> Result<()> {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::hard_link(&temporary, package.join(name))?;
+        Ok(())
+    })();
+    let cleanup = fs::remove_file(&temporary);
+    result?;
+    cleanup?;
+    #[cfg(unix)]
+    fs::File::open(package)?.sync_all()?;
+    Ok(())
+}
+
+pub(super) fn parse_pin(value: &str) -> Result<[u8; 32]> {
     if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Invalid THEIA_FIELD_ROUTES_SHA256 release pin".into());
     }
@@ -39,18 +84,47 @@ fn parse_pin(value: &str) -> Result<[u8; 32]> {
 }
 
 pub(super) fn load(path: &Path, source: &procedural::Source) -> Result<Loaded> {
-    let Some(pin) = std::env::var_os(PIN) else {
-        return Loaded::open(path, source);
+    let started = Instant::now();
+    let loaded = if let Some(pin) = std::env::var_os(PIN) {
+        let expected = parse_pin(pin.to_str().ok_or("Invalid field route pin encoding")?)?;
+        Loaded::open_with_field_cache(path, source, &path.with_file_name(FILE), expected)?
+    } else {
+        Loaded::open(path, source)?
     };
-    let expected = parse_pin(pin.to_str().ok_or("Invalid field route pin encoding")?)?;
-    let loaded = Loaded::open_with_field_cache(path, source, &path.with_file_name(FILE), expected)?;
+    let elapsed = started.elapsed().as_millis();
     println!("verified_field_homes={}", loaded.field_routes().len());
+    println!(
+        "population_prepared cache={} elapsed_ms={elapsed} actors={}",
+        loaded.field_cache_format(),
+        loaded.count()
+    );
     Ok(loaded)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_publish_is_complete_and_never_overwrites() -> Result<()> {
+        let directory = std::env::temp_dir().join(format!(
+            "theia-preparation-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        fs::create_dir(&directory)?;
+        let result = (|| -> Result<()> {
+            publish(&directory, b"first complete artifact")?;
+            assert!(publish(&directory, b"replacement").is_err());
+            assert_eq!(fs::read(directory.join(FILE))?, b"first complete artifact");
+            assert_eq!(fs::read_dir(&directory)?.count(), 1);
+            Ok(())
+        })();
+        fs::remove_dir_all(directory)?;
+        result
+    }
 
     #[test]
     fn release_pin_requires_exactly_one_digest() {
@@ -78,26 +152,38 @@ mod tests {
         let source = procedural::Source::Authored(Arc::new(store));
         let base = targeting::profile_identity(source.identity());
         let checked = Loaded::open(&path, &source)?;
-        let bytes = checked.field_cache_bytes()?;
-        let cache = std::env::temp_dir().join(format!("theia-patrols-{}.bin", std::process::id()));
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&cache)?
-            .write_all(&bytes)?;
-        let result = Loaded::open_with_field_cache(&path, &source, &cache, terrain::sha256(&bytes));
-        std::fs::remove_file(cache)?;
-        let loaded = result?;
-        assert!(!loaded.field_routes().is_empty());
-        assert_eq!(loaded.count(), checked.count());
-        assert_eq!(loaded.field_routes(), checked.field_routes());
-        assert_eq!(
-            loaded.profile_identity(base),
-            checked.profile_identity(base)
-        );
         let client = Presentation::open(&path, &source)?;
-        assert_eq!(loaded.profile_identity(base), client.identity());
-        assert!(loaded.field_cache_bytes().is_err());
+        assert_eq!(checked.profile_identity(base), client.identity());
+        assert!(!checked.field_routes().is_empty());
+        let cache = std::env::temp_dir().join(format!("theia-patrols-{}.bin", std::process::id()));
+        for version in ["v2", "v3"] {
+            let bytes = if version == "v2" {
+                checked.field_cache_bytes_v2()?
+            } else {
+                checked.field_cache_bytes()?
+            };
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&cache)?
+                .write_all(&bytes)?;
+            let pin = terrain::sha256(&bytes);
+            let mut wrong = pin;
+            wrong[0] ^= 1;
+            let rejected = Loaded::open_with_field_cache(&path, &source, &cache, wrong).is_err();
+            let result = Loaded::open_with_field_cache(&path, &source, &cache, pin);
+            std::fs::remove_file(&cache)?;
+            assert!(rejected);
+            assert!(Loaded::open_with_field_cache(&path, &source, &cache, pin).is_err());
+            let loaded = result?;
+            assert_eq!(loaded.field_cache_format(), version);
+            assert_eq!(loaded.count(), checked.count());
+            assert_eq!(loaded.field_routes(), checked.field_routes());
+            assert_eq!(loaded.input_digest(), checked.input_digest());
+            assert_eq!(loaded.profile_identity(base), client.identity());
+            assert!(loaded.field_cache_bytes().is_err());
+            assert!(loaded.field_cache_bytes_v2().is_err());
+        }
         Ok(())
     }
 }

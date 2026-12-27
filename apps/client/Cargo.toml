@@ -1,12 +1,16 @@
 [package]
 name = "theia-client"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [features]
 public-client = []
+
+[package.metadata.theia]
+preview = "0.1.0.19"
+compatible_runtime = "0.1.0.18"
 
 [dependencies]
 bevy = { workspace = true, features = [

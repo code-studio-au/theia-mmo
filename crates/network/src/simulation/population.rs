@@ -81,7 +81,16 @@ impl Binding {
     pub fn profile_identity(&self, base: [u8; 32]) -> [u8; 32] {
         let routes = self.route_identity(base);
         self.inputs.map_or(routes, |inputs| {
-            configuration::published_identity(routes, inputs)
+            let population = configuration::published_identity(routes, inputs);
+            // Observe the digests already computed at installation. Avoid
+            // serializing every excursion again just to time startup.
+            if std::env::var_os("THEIA_STARTUP_PROFILE").is_some() {
+                println!(
+                    "population_identity {}",
+                    serde_json::json!({"inputs":inputs,"routes":routes,"population":population})
+                );
+            }
+            population
         })
     }
     fn route_identity(&self, base: [u8; 32]) -> [u8; 32] {

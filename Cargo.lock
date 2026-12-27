@@ -7724,7 +7724,7 @@ dependencies = [
 
 [[package]]
 name = "theia-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "avian3d",
  "bevy",
@@ -7743,6 +7743,7 @@ dependencies = [
 name = "theia-core"
 version = "0.1.0"
 dependencies = [
+ "ring",
  "serde",
  "serde_json",
 ]
@@ -7796,7 +7797,7 @@ dependencies = [
 
 [[package]]
 name = "theia-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "hyper",

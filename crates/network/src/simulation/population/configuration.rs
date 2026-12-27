@@ -142,6 +142,7 @@ pub struct Loaded {
     query: std::sync::Arc<navigation::query::Query>,
     destinations: Vec<theia_zone::markers::Marker>,
     directory: PathBuf,
+    cache_format: &'static str,
     checked_groups: Option<Vec<field_cache::Group>>,
 }
 impl Loaded {
@@ -149,7 +150,8 @@ impl Loaded {
         Ok(Self::load(path, source, false, None)?.0)
     }
     /// Only for a trusted release pin supplied independently of the playtest
-    /// package. All homes and authored groups still receive live checks.
+    /// package. V3 reuses checked field feet; authored groups, spacing and
+    /// the collision patches required by the simulation remain live checks.
     pub fn open_with_field_cache(
         path: &Path,
         source: &procedural::Source,
@@ -166,20 +168,37 @@ impl Loaded {
     }
     /// Produce a release artifact only after full, strict offline validation.
     pub fn field_cache_bytes(&self) -> Result<Vec<u8>> {
+        self.encode_field_cache(true)
+    }
+    /// Qualification control. Generate legacy routes with the same strict loader.
+    pub fn field_cache_bytes_v2(&self) -> Result<Vec<u8>> {
+        self.encode_field_cache(false)
+    }
+    /// Report the parsed artifact format, independent of any operator label.
+    pub fn field_cache_format(&self) -> &'static str {
+        self.cache_format
+    }
+    fn encode_field_cache(&self, with_feet: bool) -> Result<Vec<u8>> {
         let groups = self
             .checked_groups
             .as_deref()
             .ok_or("Field cache requires a fully checked population with field homes")?;
+        let start = self
+            .binding
+            .field_start
+            .ok_or("Missing checked field homes")?;
         field_cache::encode(
             self.binding.inputs.ok_or("Missing field input identity")?,
             self.route_identity(),
             self.field_routes(),
             groups,
             &self.binding.roaming,
+            with_feet.then(|| &self.prepared.points()[start..]),
         )
     }
     /// Editor-only admission of proposed homes in a staging directory.
-    /// The world server rechecks every published home and refuses any failure.
+    /// Full authority preparation rechecks every published home; the trusted
+    /// release cache is built only from that strict preparation.
     pub fn open_for_export(
         path: &Path,
         source: &procedural::Source,
@@ -194,6 +213,13 @@ impl Loaded {
     ) -> Result<(Self, FieldReport)> {
         let procedural::Source::Authored(store) = source else {
             return Err("Population configuration requires an authored world".into());
+        };
+        let started = std::time::Instant::now();
+        let profile = std::env::var_os("THEIA_STARTUP_PROFILE").is_some();
+        let milestone = |name: &str| {
+            if profile {
+                println!("population_load_ms {name} {}", started.elapsed().as_millis());
+            }
         };
         let Inputs {
             root,
@@ -212,7 +238,9 @@ impl Loaded {
         {
             return Err("Field cache does not match population inputs".into());
         }
+        milestone("inputs");
         let checks = navigation::spawn_preparation::Checks::new(store, &nav)?;
+        milestone("navigation");
         let (access, access_identity) = if let Some(path_id) = document.access_path {
             let waypoints =
                 authoring::access_waypoints(&zone, document.group, path_id, document.access_from)?;
@@ -318,6 +346,7 @@ impl Loaded {
                 },
             );
         }
+        milestone("primary_escorts");
         let mut requests = Vec::new();
         for group in zone
             .spawn_groups
@@ -406,9 +435,19 @@ impl Loaded {
                 }
             }
         }
+        milestone("groups");
         let report = if let Some(homes) = field {
             let start = prepared.points().len();
-            let report = checks.field(&mut prepared, &homes.rows, !for_export)?;
+            let cached_feet = match &mut cache {
+                Some(cache) => cache.field_feet(homes.rows.len())?,
+                None => None,
+            };
+            let report = if let Some(feet) = cached_feet {
+                checks.field_cached(&mut prepared, &homes.rows, feet)?
+            } else {
+                checks.field(&mut prepared, &homes.rows, !for_export)?
+            };
+            milestone("feet");
             let wanderers = homes.bind(&mut binding, start, &report, prepared.points())?;
             if let Some(cache) = cache {
                 cache.restore(
@@ -426,6 +465,7 @@ impl Loaded {
         } else {
             FieldReport::default()
         };
+        milestone("routes");
         if prepared.points().len() - binding.wildlife.len() > crate::targeting::MAX_HOSTILES {
             return Err("Prepared wolves exceed the authoritative hostile budget".into());
         }
@@ -449,6 +489,11 @@ impl Loaded {
                 query: checks.query(),
                 destinations,
                 directory: root.to_path_buf(),
+                cache_format: match cache {
+                    Some(c) if c.has_feet => "v3",
+                    Some(_) => "v2",
+                    None => "none",
+                },
                 checked_groups,
             },
             report,

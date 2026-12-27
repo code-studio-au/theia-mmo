@@ -143,7 +143,9 @@ pub fn grounded_route(
     if let Some(query) = &navigation.prepared {
         // The population verified every tile once. Each guide still gets a
         // fresh grounding context and continuous capsule clearance checks.
-        return GroundedRoutes::new(query.clone(), Grounding::new(world)).route(waypoints);
+        return checked_travel(world, navigation.identity(), waypoints, || {
+            GroundedRoutes::new(query.clone(), Grounding::new(world)).route(waypoints)
+        });
     }
     // Reading each tile below verifies its digest, source and agent.
     let tiles = navigation
@@ -154,6 +156,29 @@ pub fn grounded_route(
         .collect::<Result<Vec<_>>>()?;
     let query = Query::new(&tiles)?;
     GroundedRoutes::new(std::sync::Arc::new(query), Grounding::new(world)).route(waypoints)
+}
+
+/// Only after checking the source and navigation tile set. Follow policy,
+/// marker selection and process-local collision coverage remain live.
+pub(super) fn checked_travel(
+    world: &Store,
+    navigation: [u8; 32],
+    waypoints: &[[f64; 3]],
+    search: impl FnOnce() -> Result<Vec<GlobalPosition>>,
+) -> Result<Vec<GlobalPosition>> {
+    if !theia_core::preparation::active() {
+        return search();
+    }
+    let key = ("route-1", world.identity(), navigation, waypoints);
+    let rows = theia_core::preparation::cached("travel", key, || {
+        Result::Ok(search()?.iter().map(|p| p.metres()).collect::<Vec<_>>())
+    })?;
+    if !(2..=super::MAX_ROUTE_POINTS).contains(&rows.len()) {
+        return Err("Invalid prepared travel length".into());
+    }
+    rows.into_iter()
+        .map(|p| GlobalPosition::new(p).ok_or_else(|| "Invalid prepared travel point".into()))
+        .collect()
 }
 
 /// Keep the immutable, verified navigation mesh and the collision patches

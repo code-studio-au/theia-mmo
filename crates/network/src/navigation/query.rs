@@ -8,6 +8,27 @@ use landmass::{
 };
 use std::{collections::HashMap, sync::Arc};
 use theia_core::coordinates::{ChunkId, GlobalPosition, LocalFrame, LocalPosition};
+
+/// The same undirected edge gets one dense slot, in canonical vertex order.
+fn edge_slots(polygons: &[Vec<u16>]) -> Result<Vec<u16>> {
+    let mut edges = Vec::new();
+    for poly in polygons {
+        for (&a, &b) in poly.iter().zip(poly.iter().cycle().skip(1)) {
+            edges.push((a.min(b), a.max(b)));
+        }
+    }
+    let mut unique = edges.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    edges
+        .iter()
+        .map(|e| {
+            let slot = unique.binary_search(e).map_err(|_| "Missing mesh edge")?;
+            Ok(u16::try_from(slot)?)
+        })
+        .collect()
+}
+
 /// Static query adapter for loaders and the dedicated path worker only.
 /// Landmass has no expansion limit: never call this from a simulation step.
 pub struct Query {
@@ -91,12 +112,20 @@ impl Query {
                         .collect(),
                 }),
             };
+            let slots = if theia_core::preparation::active() {
+                let key = ("edges-1", &tile.polygons);
+                Some(theia_core::preparation::cached("navigation", key, || {
+                    edge_slots(&tile.polygons)
+                })?)
+            } else {
+                None
+            };
             nav.add_island(Island::new(
                 Transform {
                     translation: Vec3::new(local[0], -local[2], local[1]),
                     rotation: 0.,
                 },
-                Arc::new(mesh.validate()?),
+                Arc::new(mesh.validate_with_edge_slots(slots.as_deref())?),
             ));
         }
         // Builds static island connections; there are no agents/crowd obstacles.
@@ -162,5 +191,14 @@ impl Query {
                     .ok_or_else(|| "Invalid global path point".into())
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod prepared_tests {
+    #[test]
+    fn common_edge_has_one_slot_in_both_directions() {
+        let slots = super::edge_slots(&[vec![0, 1, 2], vec![2, 1, 3]]).unwrap();
+        assert_eq!(slots, [0, 2, 1, 2, 3, 4]);
     }
 }

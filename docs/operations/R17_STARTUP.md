@@ -1,0 +1,169 @@
+# Covenant R17 server startup qualification
+
+**Hold merge and deployment.** This is an offline build step and a Linux
+qualification procedure for P4-03, P4-07 and P5-23. Keep the current release,
+its binary, independent pins and rollback artifacts intact. Finish the remaining
+optimisations and review the evidence before considering a release.
+
+## What the three runs measure
+
+| Mode | Server input | Work at startup |
+| --- | --- | --- |
+| Uncached (`none`) | Clean SHARED with no pin or server artifacts | Run strict placement, projection and route generation |
+| Pinned V2 | V2 server copy and its external SHA-256 | Replay checked patrols and successful group anchors, project field homes and check clearance |
+| Pinned V3 | V3 server copy and a different external SHA-256 | Also reuse the checked field positions in proposal order |
+
+V2 and V3 identify file formats. Both runs use one executable. V3 adds a
+little-endian u32 count and three f64 coordinates per field home. With identical
+routes and 66,726 homes the increase is `4 + 66,726 × 24 = 1,601,428` bytes
+(1.53 MiB). The total depends on excursion lengths. Each artifact must fit
+64 MiB. The build prints both sizes. PostgreSQL stores no cache data.
+
+The server hashes the bounded file against the independently supplied pin,
+checks input identity before consuming the body and compares the reconstructed
+route identity before returning a population. Both loaders retain ordered
+spacing checks, population limits, checked group admission and collision patch
+availability. Only strict, uncached preparation may write either format.
+The group index checks whole batches against prior groups before inserting
+them. The field pass uses its own minimum distance. Neither index changes
+slot order or participates in the hash.
+
+## Build runner
+
+Use the full MMO checkout with its Rust toolchain, locked dependencies and
+Python 3.11+ on Linux. Start from the reviewed Covenant R17 export. Use a fresh
+build directory on a filesystem supporting hard links. A new staging directory
+must be outside the shared tree. Keep a single writer per destination.
+
+```sh
+set -eu
+cargo fmt --all -- --check
+cargo clippy --locked -p theia-network -p theia-server --all-targets -- -D warnings
+cargo test --locked -p theia-network -p theia-server
+python3 -m unittest -v tools.asset_tests.test_prepare_covenant_server_release \
+  tools.asset_tests.test_benchmark_r17_startup
+cargo build --release --locked -p theia-server --bin theia-server
+
+: "${PLAYTEST:?reviewed R17 export}" "${VERSION:?immutable candidate identifier}"
+mkdir -p build
+python3 tools/covenant_world_payload.py "$PLAYTEST" build/r17-shared
+export THEIA_COVENANT_PACKAGE="$PWD/build/r17-shared"
+cargo test --release --locked -p theia-server --bin theia-server \
+  prepared_patrols_match_the_full_authority_and_client -- --ignored --nocapture
+cargo test --release --locked -p theia-network \
+  publishing_filtered_homes_and_strict_admission_agree_on_feet_and_identity -- --ignored --nocapture
+```
+
+Check each ignored-test invocation actually ran one test. The first replays
+both codecs and compares counts, excursions, input and route digests and the
+client presentation identity. The second checks ordered admission and feet.
+The Python process test uses a synthetic listener. Run the repository's full
+CI matrix separately for the combined change.
+
+Obtain `SERVER_SHA` from the reviewed build record. Preserve the source revision,
+patch digest, lockfile, compiler and dependency provenance with this binary.
+Run the following command once to build both controls from the same SHARED.
+For an already staged SHARED, reuse it without re-exporting. Never stage from
+the raw editor tree. The exporter rewrites the heightfield path.
+
+```sh
+: "${SERVER_SHA:?reviewed executable SHA-256}"
+python3 tools/prepare_covenant_server_release.py build/r17-shared build/r17-controls \
+  --server-binary target/release/theia-server --server-version "$VERSION" \
+  --server-sha256 "$SERVER_SHA" --format both
+```
+
+This runs strict preparation twice, once per format, and only exposes the
+pair after the checks agree. V3 alone is the default for a single build.
+The command reports preparation wall time separately from startup. Preserve
+the `v2` and `v3` subdirectories privately. Keep the files read-only during
+qualification. No automatic workflow, remote upload or activation is performed.
+
+**Independent pins.** Review the runner output against the trusted build and
+export. Record the binary, version, shared tree and two labelled file digests in
+an access-controlled or signed record outside both packages. Verify that record
+independently on the test host. Never generate expected pins by hashing the
+files being admitted, sourcing a sidecar, or trusting a client. The harness
+cross-checks the sidecar against the supplied values. The tree digest covers
+sorted relative paths and individual file hashes, excluding the two server
+files. Rebuild and requalify on changes to code, binary, dependencies, schema,
+settings, content, terrain or navigation. Fail closed on incompatible data.
+
+## Isolated qualification host
+
+Use the same release executable and immutable inputs, an idle representative
+Linux host with /proc, a dedicated migrated loopback PostgreSQL fixture and a
+loopback OIDC provider. See [account setup](../accounts/AUTHENTICATED_ADMISSION.md).
+Provide `THEIA_DATABASE_URL` as a PostgreSQL URL with host 127.0.0.1,
+`THEIA_OIDC_ISSUER` as an HTTP URL at 127.0.0.1, and `THEIA_OIDC_CLIENT_ID` through
+the fixture environment. An optional `THEIA_DEV_REALM_ID` selects the test realm.
+Use no production data or credentials. The harness strips other THEIA settings,
+including inherited pins and hosted lifecycle variables. It uses ephemeral
+loopback ports and does not sign anyone in.
+
+Load `VERSION`, `SERVER_SHA`, `SHARED_SHA`, `V2_SHA`, `V3_SHA` from the
+independent record. Set `CLIENT_WORLD` to the matching packaged client's
+configuration-report world identity (64 lowercase hex digits or JSON array of
+32 bytes). Do not substitute the terrain identity or a value copied from the
+first timed server. Use the same relative layout or adjust the paths below.
+
+```sh
+set -eu
+python3 tools/benchmark_r17_startup.py \
+  build/r17-shared build/r17-controls/v2 build/r17-controls/v3 \
+  --server-binary target/release/theia-server --server-version "$VERSION" \
+  --server-sha256 "$SERVER_SHA" --shared-sha256 "$SHARED_SHA" \
+  --v2-sha256 "$V2_SHA" --v3-sha256 "$V3_SHA" --world "$CLIENT_WORLD" \
+  --runs 3 --timeout 1800 --output build/r17-startup.jsonl
+```
+
+Only accept a successful exit with a final `complete` record. Use a new output
+path for every matrix. Three rounds rotate mode order and start nine separate
+processes. Record host model, CPU limits and credits, storage, memory, background
+load and service versions alongside the JSONL. Keep them fixed. Six or more
+rounds give more repeat measurements. Uncached means no Theia artifact.
+Verification warms filesystem pages. This does not measure an EC2 boot or an
+empty OS page cache.
+
+- Each sample requires 67,944 prepared and installed actors, 66,726 field
+  homes, 606 contacts, the actual decoded mode and exact 32-byte inputs,
+  routes, population and final world identities. The tree and cache digests
+  are rechecked after all runs. The server verifies the cache on every load.
+- `population_ms` covers the population loader including pinned file checks.
+  `population_load_ms` contains cumulative offsets within the loader after
+  input parsing, navigation, primary and escort work, additional groups,
+  field admission and routes. Subtract adjacent offsets to compare phases.
+- `startup_ms` records cumulative offsets from server main. Use differences
+  to inspect actor installation, contact setup, follow validation and the
+  database connection. `world` includes earlier argument and world setup.
+  These offsets overlap the population timer. Avoid summing nested timings.
+- `account_game_ready_ms` measures spawn to the authority marker. `ready_ms`
+  continues through an HTTP 200 and exact ready response. `peak_rss_kib` is
+  Linux VmHWM sampled at readiness. Every sample requires SIGINT shutdown,
+  a successful persistence summary and exit code zero. Summary rows separate
+  the first sample, all-run median, restart median, minimum and maximum.
+- On disposable copies test absent files, swapped pins, byte corruption,
+  truncated V3 positions and stale map or navigation inputs. Expect refusal
+  before readiness. Test wrong pins against the actual Rust loader as well
+  as harness preflight. Reject a run on identity drift, missing milestones,
+  timeout, failed flush or partial output. Inspect failed starts privately.
+- Before release, separately exercise login, spawn, patrol and pursuit,
+  interactions, escort/follow, movement and save/reconnect on the approved
+  test realm. Check rollback with its original pins and compatible schema.
+  A ready listener alone cannot establish gameplay equivalence.
+
+## Work still to scope against R17 measurements and implement
+
+| Candidate | Proposed build output and required checks | Remains live |
+| --- | --- | --- |
+| Primary, additional and escort placement | Versioned ordered groups, selected anchors, grounded feet and approach polylines bound to group IDs, seeds, roster, navigation, terrain and settings. Compare every slot and access digest. | Capacity, spacing, volume, required patches and current actor creation |
+| Follow routes and contacts | Precompute static path samples and NPC support or patch demand keyed by dialogue, quest, marker, agent and map digests. Compare contact order and each follow objective. | Actual terrain availability, contact handles, quest state and decisions |
+| Navigation | Profile tile decode and graph assembly separately. Bake a bounded adjacency representation with tile and agent identities, then compare representative samples, connectivity and route ordering. | Tile integrity, process-owned query and pursuit workers |
+| Terrain and collision | Evaluate immutable patch geometry, owner indexes and broad-phase data tied to collision schema, tile hashes and physics build. Compare support and clearance failures. | Required patch verification, runtime physics ownership and dynamic bodies |
+| Gameplay catalogues | If parsing is material, compile read-only ID indexes and dependency tables keyed by schema and all catalogue digests. Compare wire, journal and persistence identities. | Catalogue compatibility, player data, permissions, transactions and sessions |
+
+Give any new artifact its own bounded decoder, version, independent pin, negative
+tests and cold-path equivalence test. Compare build cost, total bytes, peak RSS
+and repeated time to readiness. No raw memory snapshots, live actor caches,
+saved-player copies, credentials or database query results belong in the build.
+Keep the release on hold through implementation and qualification.

@@ -184,21 +184,35 @@ archive size and SHA-256 pinned in `release/linux-client-files.json`.
 Use the four matching chart files under `release/theia/zone-map` and check
 feedback cue coverage against the exported abilities.
 
-Prepare patrols in a separate server copy after staging the shared runtime.
-The exporter replaces the editor's local heightfield path in `zone.json`,
-which changes the population input hash. A cache from the original playtest
-will fail server startup. Choose a fresh destination for the server copy.
+Prepare patrols on the build runner after the shared runtime export. The exporter
+rewrites the local heightfield path in `zone.json`. That changes the population
+input digest, so an editor cache will fail. Choose fresh output directories
+outside SHARED and use the exact reviewed server executable and its build SHA-256.
 
 ```sh
-cp -a SHARED SERVER
-target/release/theia-server --prepare-field-routes SERVER
+python3 tools/prepare_covenant_server_release.py SHARED SERVER \
+  --server-binary target/release/theia-server --server-version "$VERSION" \
+  --server-sha256 "$SERVER_SHA" --format v3
 ```
 
-Keep `SERVER/field-routes.bin` on the server only. Pin the reported
-`THEIA_FIELD_ROUTES_SHA256` in the deployment. Check the account server's
-`account_game_ready` world ID against the packaged client's configuration
-report before opening admission. For R17, also expect 66,726 verified field
-homes, 67,944 actors and 606 contacts.
+This offline step stages a separate server copy, checks the binary and payload,
+then publishes the directory after successful preparation. The default V3 stores
+exact checked field feet and excursions. V2 still projects homes and checks
+clearance live. Both validate the trusted file digest, population inputs, roster,
+capacity, spacing, collision patches and final route identity. Rebuild and repin
+when the server, map, navigation, population, settings or algorithms change.
+Older servers cannot read V3. The client protocol is unchanged.
+
+Keep `SERVER/field-routes.bin` server-only. Record the exact binary, SHARED and
+cache hashes in a separately reviewed release record. Supply the selected digest
+through `THEIA_FIELD_ROUTES_SHA256`. Never read the expected pin from staged
+metadata or a package on the instance. Reuse the qualified file on restart.
+
+Follow [R17 startup qualification](R17_STARTUP.md) for the paired build,
+`prepared_patrols_match_the_full_authority_and_client` test and uncached/V2/V3
+benchmark. Require 67,944 actors, 66,726 field homes, 606 contacts and the packaged
+client world ID at `account_game_ready`. The release hold remains in place pending
+the remaining optimisations, qualification and review.
 
 Use the signed publication steps below with a successful main build and its
 exact profile. The public releases workflow creates the versioned prerelease and

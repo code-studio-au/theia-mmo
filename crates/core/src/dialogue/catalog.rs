@@ -71,18 +71,29 @@ impl Catalog {
         }
         let mut lifts = BTreeMap::new();
         let mut stations = BTreeSet::new();
+        let source = crate::preparation::active().then(|| crate::preparation::hash(bytes));
         for pair in raw.lift_pairs {
-            let station = |key: &str| {
-                contacts
-                    .values()
-                    .find_map(|p| {
-                        p.start()
-                            .choices()
-                            .iter()
-                            .find(|c| c.id().as_str() == key && c.requires_objective().is_none())
-                            .map(|c| (c.id().clone(), p.npc().clone()))
-                    })
-                    .ok_or("Lift requires a public boarding choice at each station")
+            let station = |key: &str| -> Result<_, &'static str> {
+                let npc = crate::preparation::cached("catalogue", ("lift-1", &source, key), || {
+                    contacts
+                        .values()
+                        .find(|p| {
+                            p.start().choices().iter().any(|c| {
+                                c.id().as_str() == key && c.requires_objective().is_none()
+                            })
+                        })
+                        .map(|p| p.npc().as_str().to_owned())
+                        .ok_or("Lift requires a public boarding choice at each station")
+                })?;
+                let npc = ContentId::new(&npc).ok_or("Invalid lift NPC")?;
+                let contact = contacts.get(&npc).ok_or("Unknown lift NPC")?;
+                let choice = contact
+                    .start()
+                    .choices()
+                    .iter()
+                    .find(|c| c.id().as_str() == key && c.requires_objective().is_none())
+                    .ok_or("Invalid prepared lift")?;
+                Ok((choice.id().clone(), npc))
             };
             let (up, lower) = station(&pair[0])?;
             let (down, upper) = station(&pair[1])?;
