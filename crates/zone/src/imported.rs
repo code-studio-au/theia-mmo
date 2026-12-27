@@ -221,10 +221,9 @@ impl Imported {
                 })
             })
             .collect();
-        let heights = theia_core::preparation::ordered(&ids, |&id| {
-            store.heights(id).map(Arc::<[f32]>::from)
-        })
-        .map_err(|e| e.to_string())?;
+        let heights =
+            theia_core::preparation::ordered(&ids, |&id| store.heights(id).map(Arc::<[f32]>::from))
+                .map_err(|e| e.to_string())?;
         let samples = self.cells + 1;
         for z in 0..counts[1] {
             for x in 0..counts[0] {
@@ -606,6 +605,40 @@ mod tests {
         }
     }
     #[test]
+    fn replay_across_journal_pages_preserves_snapshots_and_seams() {
+        use crate::painting::{Paint, Surface as Colour};
+        let f = fixture([3, 3], 32);
+        let mut terrain = Imported::open(&f.0).unwrap();
+        let id = ChunkId { x: 1, z: 1 };
+        let paint = |surface| Paint {
+            centre: [128., 128.],
+            radius_metres: 12.,
+            surface,
+            blend: 1.,
+        };
+        terrain.paint(&paint(Colour::Rock)).unwrap();
+        let snapshot = terrain.clone();
+        for i in 0..129 {
+            let colour = if i % 2 == 0 {
+                Colour::Grass
+            } else {
+                Colour::Rock
+            };
+            terrain.paint(&paint(colour)).unwrap();
+        }
+        assert_eq!(snapshot.tile_weights(id).unwrap()[0], [0, 0, 255, 0]);
+        assert_ne!(terrain.tile_weights(id), snapshot.tile_weights(id));
+        let mut replayed = terrain.clone();
+        replayed.hydrate().unwrap();
+        assert_eq!(replayed.stamp_count(), 130);
+        for (id, _) in terrain.tiles() {
+            assert_eq!(terrain.tile_weights(id), replayed.tile_weights(id));
+            let expected = terrain.tile_surface_paint(id);
+            assert_eq!(expected, replayed.tile_surface_paint(id));
+        }
+    }
+
+    #[test]
     fn imported_strokes_cross_seams_and_round_trip_all_tools_with_shared_history() {
         use crate::{
             painting::{Paint, Surface as Colour},
@@ -703,6 +736,7 @@ mod tests {
             for ((id, a), (_, b)) in t.tiles().zip(restored.tiles()) {
                 assert_eq!(a, b);
                 assert_eq!(t.tile_weights(id), restored.tile_weights(id));
+                assert_eq!(t.tile_surface_paint(id), restored.tile_surface_paint(id));
             }
             assert!(fs::metadata(&path).unwrap().len() < 8192);
             assert_eq!(fs::read(f.0.join("tile_1_1.height")).unwrap(), bytes);

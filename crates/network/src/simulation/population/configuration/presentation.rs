@@ -1,7 +1,9 @@
 //! Read-only presentation metadata. This type cannot spawn creatures or create
 //! a pursuit worker. The authoritative loader always computes the complete
 //! checked route digest independently of any published client report.
-use super::{Inputs, Kind, Loaded, Result, authoring, contained, creatures, navigation, procedural};
+use super::{
+    Inputs, Kind, Loaded, Result, authoring, contained, creatures, navigation, procedural,
+};
 use crate::{content::read_bounded, terrain::sha256};
 use serde::Deserialize;
 use std::{
