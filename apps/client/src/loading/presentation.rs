@@ -47,7 +47,7 @@ pub(super) fn sync(
         (PresentationCameras, Without<crate::frontend::PreviewCamera>),
     >,
 ) {
-    let choosing = frontend.is_some_and(|f| f.active());
+    let choosing = state.phase != Phase::Failed && frontend.is_some_and(|f| f.active());
     for (entity, mut camera, loading, saved) in &mut cameras {
         camera.is_active = !choosing;
         if loading {

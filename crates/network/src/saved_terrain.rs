@@ -21,7 +21,9 @@ fn hash(bytes: &[u8]) -> [u8; 32] {
 fn name(id: ChunkId) -> String {
     format!("tile_{}_{}.height", id.x, id.z)
 }
-pub struct Store(theia_zone::height_tiles::Store);
+type Tiles = std::sync::Mutex<std::collections::BTreeMap<(i64, i64), std::sync::Arc<Vec<f32>>>>;
+
+pub struct Store(theia_zone::height_tiles::Store, Option<Tiles>);
 impl Deref for Store {
     type Target = theia_zone::height_tiles::Store;
     fn deref(&self) -> &Self::Target {
@@ -30,13 +32,42 @@ impl Deref for Store {
 }
 impl Store {
     pub fn open(root: &Path) -> Result<Self> {
-        theia_zone::height_tiles::Store::open(root).map(Self)
+        Ok(Self(theia_zone::height_tiles::Store::open(root)?, None))
+    }
+
+    /// One immutable manifest per client process. Reuse only tiles whose
+    /// coordinates, digest and finite height range passed the normal reader.
+    /// Keep editors, verification and the default server path uncached.
+    pub fn open_client(root: &Path) -> Result<Self> {
+        Ok(Self(theia_zone::height_tiles::Store::open(root)?, Some(Tiles::default())))
+    }
+
+    fn samples(&self, id: ChunkId) -> Result<std::sync::Arc<Vec<f32>>> {
+        let Some(tiles) = &self.1 else {
+            return Ok(std::sync::Arc::new(self.heights(id)?));
+        };
+        let key = (id.x, id.z);
+        let lock = || tiles.lock().map_err(|_| "Terrain cache unavailable");
+        if let Some(tile) = lock()?.get(&key) {
+            return Ok(tile.clone());
+        }
+        let tile = std::sync::Arc::new(self.heights(id)?);
+        let mut cache = lock()?;
+        // At most 256 tiles of 129 by 129 samples. Evict in small groups
+        // to preserve locality without moving nodes on each hit.
+        if cache.len() >= 256 {
+            for _ in 0..32 {
+                cache.pop_first();
+            }
+        }
+        cache.insert(key, tile.clone());
+        Ok(tile)
     }
     pub fn geometry(&self, id: ChunkId, cells: usize) -> Result<Geometry> {
         if !matches!(cells, 8 | 32 | 64 | 128) || cells > self.cells() {
             return Err("Unsupported terrain detail".into());
         }
-        let heights = self.heights(id)?;
+        let heights = self.samples(id)?;
         // Topology and triangulation are shared with the retained baseline.
         let mut g = procedural::grid(cells);
         for (i, p) in g.positions.iter_mut().enumerate() {

@@ -345,7 +345,7 @@ def rollback(root):
         return old['previous']
 
 
-def launch(root, args, *, env=None, required_version=None):
+def launch(root, args, *, env=None, required_version=None, spawn=None):
     root = root.resolve()
     release_version = active(root)['current']
     if release_version is None:
@@ -355,7 +355,7 @@ def launch(root, args, *, env=None, required_version=None):
     directory, manifest, total = installed(root, release_version)
     verify(directory, manifest, total)
     payload = directory / 'payload'
-    return subprocess.Popen([str(payload / executable(manifest['target'])), *args], cwd=payload, env=env)
+    return (spawn or subprocess.Popen)([str(payload / executable(manifest['target'])), *args], cwd=payload, env=env)
 
 
 def main(argv=None):

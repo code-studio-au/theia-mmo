@@ -1,6 +1,7 @@
 //! Repeated static placements from the digest-checked GLB. Every primitive has
 //! an ordinary, permanently loaded scene instance for GPU readiness. Nearby
 //! copies share its mesh and material, leaving collision in the world profile.
+mod index;
 use super::AuthoredMesh;
 use crate::fantasy_ui::graphics::ViewDistance;
 use bevy::{
@@ -145,6 +146,7 @@ pub(super) struct Statistics {
 pub(super) struct Layer {
     pub(super) continental: bool,
     pending: Option<Manifest>,
+    index: Option<index::Index>,
     prototypes: BTreeMap<usize, Prototype>,
     batches: BTreeMap<Cell, Batch>,
     resident: BTreeMap<Cell, Entity>,
@@ -213,6 +215,7 @@ impl Layer {
         }
         Ok(Self {
             pending: Some(manifest),
+            index: index::Index::from_source(bytes),
             statistics: Statistics { total, ..default() },
             ..default()
         })
@@ -246,7 +249,8 @@ impl Layer {
             .get(asset)
             .ok_or("Missing dressing GLB")?;
         let meshes = world.resource::<Assets<GltfMesh>>();
-        for row @ Instance(index, x, _, z, _, scale) in manifest.instances {
+        let mut cells = Vec::with_capacity(manifest.instances.len());
+        for &Instance(index, x, _, z, _, scale) in &manifest.instances {
             if let std::collections::btree_map::Entry::Vacant(entry) = self.prototypes.entry(index)
             {
                 let mesh = gltf
@@ -272,12 +276,25 @@ impl Layer {
                 entry.insert(Prototype { parts, span });
             }
             let model = &self.prototypes[&index];
-            let batch = self
-                .batches
-                .entry(Cell::new(x, z, model.span * scale))
-                .or_default();
-            batch.placements.push(row);
-            batch.meshes += model.parts.len();
+            cells.push(Cell::new(x, z, model.span * scale));
+        }
+        if let Some(index) = self.index.take() {
+            let order = index.order(&cells);
+            for rows in order.chunk_by(|&a, &b| cells[a] == cells[b]) {
+                let batch = self.batches.entry(cells[rows[0]]).or_default();
+                batch.placements.reserve(rows.len());
+                for &i in rows {
+                    let row = manifest.instances[i];
+                    batch.placements.push(row);
+                    batch.meshes += self.prototypes[&row.0].parts.len();
+                }
+            }
+        } else {
+            for (cell, row) in cells.into_iter().zip(manifest.instances) {
+                let batch = self.batches.entry(cell).or_default();
+                batch.placements.push(row);
+                batch.meshes += self.prototypes[&row.0].parts.len();
+            }
         }
         for row @ [x, _, z, _, _] in manifest.lights {
             self.batches

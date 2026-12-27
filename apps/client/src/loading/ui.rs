@@ -104,7 +104,8 @@ pub(super) fn present(
     for (mut node, root, art, progress) in &mut nodes {
         if root {
             node.display =
-                if state.phase == Phase::Playing || frontend.as_ref().is_some_and(|f| f.active()) {
+                if state.phase == Phase::Playing
+                    || (state.phase != Phase::Failed && frontend.as_ref().is_some_and(|f| f.active())) {
                     Display::None
                 } else {
                     Display::Flex
