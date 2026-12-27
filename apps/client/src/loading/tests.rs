@@ -542,7 +542,6 @@ fn native_window_waits_for_rendered_loading_then_relinquishes_visibility() {
     assert!(!app.world().get::<Window>(window).unwrap().visible);
 }
 
-
 #[test]
 fn initially_visible_window_is_not_reopened_by_renderer_gate() {
     let mut app = App::new();
