@@ -14,8 +14,8 @@ type CameraState<'a> = (
     Option<&'a WorldOutput>,
 );
 
-/// Native windows otherwise become visible before their first swapchain image.
-/// Keep entry unmapped until the real loading UI has had stable rendered frames.
+/// On platforms that support it, keep entry unmapped until stable rendered
+/// frames. A window mapped at creation (Windows) already owns presentation.
 /// This is one-time ownership: later user minimization/visibility is preserved.
 pub(super) fn reveal(
     state: Res<State>,
@@ -23,12 +23,18 @@ pub(super) fn reveal(
     mut windows: Query<&mut Window>,
     mut shown: Local<bool>,
 ) {
-    if !*shown
-        && (ready.ready() || ready.failed > 0 || state.phase == Phase::Failed)
-        && let Ok(mut window) = windows.single_mut()
-    {
-        window.visible = true;
-        *shown = true;
+    if *shown {
+        return;
+    }
+    if let Ok(mut window) = windows.single_mut() {
+        if window.visible {
+            *shown = true;
+            info!("Startup window already visible; waiting for renderer readiness");
+        } else if ready.ready() || ready.failed > 0 || state.phase == Phase::Failed {
+            window.visible = true;
+            *shown = true;
+            info!("Startup window revealed");
+        }
     }
 }
 

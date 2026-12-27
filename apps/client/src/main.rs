@@ -1385,8 +1385,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut plugins = DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
-            // Map interactive entry once its loading view has rendered.
-            visible: !(connected && classic),
+            // Windows may withhold swapchain presentation while the native
+            // window is hidden. Map it immediately so the title/loading UI can
+            // render; the presentation cameras still suppress unfinished world
+            // frames. Preserve the existing delayed reveal on other platforms.
+            visible: cfg!(target_os = "windows") || !(connected && classic),
             title: if frontend_directory.is_some() {
                 "Theia Online"
             } else if content_world {
