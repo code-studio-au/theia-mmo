@@ -74,17 +74,18 @@ impl Catalog {
         let source = crate::preparation::active().then(|| crate::preparation::hash(bytes));
         for pair in raw.lift_pairs {
             let station = |key: &str| -> Result<_, &'static str> {
-                let npc = crate::preparation::cached("catalogue", ("lift-1", &source, key), || {
-                    contacts
-                        .values()
-                        .find(|p| {
-                            p.start().choices().iter().any(|c| {
-                                c.id().as_str() == key && c.requires_objective().is_none()
+                let npc =
+                    crate::preparation::cached("catalogue", ("lift-1", &source, key), || {
+                        contacts
+                            .values()
+                            .find(|p| {
+                                p.start().choices().iter().any(|c| {
+                                    c.id().as_str() == key && c.requires_objective().is_none()
+                                })
                             })
-                        })
-                        .map(|p| p.npc().as_str().to_owned())
-                        .ok_or("Lift requires a public boarding choice at each station")
-                })?;
+                            .map(|p| p.npc().as_str().to_owned())
+                            .ok_or("Lift requires a public boarding choice at each station")
+                    })?;
                 let npc = ContentId::new(&npc).ok_or("Invalid lift NPC")?;
                 let contact = contacts.get(&npc).ok_or("Unknown lift NPC")?;
                 let choice = contact

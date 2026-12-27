@@ -218,7 +218,10 @@ impl Loaded {
         let profile = std::env::var_os("THEIA_STARTUP_PROFILE").is_some();
         let milestone = |name: &str| {
             if profile {
-                println!("population_load_ms {name} {}", started.elapsed().as_millis());
+                println!(
+                    "population_load_ms {name} {}",
+                    started.elapsed().as_millis()
+                );
             }
         };
         let Inputs {

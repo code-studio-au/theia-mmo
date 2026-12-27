@@ -9,7 +9,13 @@ use std::{
     time::Instant,
 };
 
-pub const DOMAINS: [&str; 5] = ["placement", "travel", "navigation", "collision", "catalogue"];
+pub const DOMAINS: [&str; 5] = [
+    "placement",
+    "travel",
+    "navigation",
+    "collision",
+    "catalogue",
+];
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ROWS: usize = 131_072;
 type Result<T> = std::result::Result<T, &'static str>;
@@ -114,7 +120,11 @@ where
         return compute();
     };
     let key = hash(&serde_json::to_vec(&inputs).map_err(|_| "Invalid preparation key")?);
-    let lock = || session.lock().map_err(|_| "Startup preparation lock failed");
+    let lock = || {
+        session
+            .lock()
+            .map_err(|_| "Startup preparation lock failed")
+    };
     {
         let mut state = lock()?;
         if let Some(value) = state.products.get(domain).and_then(|a| a.rows.get(&key)) {
@@ -156,7 +166,9 @@ pub fn finish() -> Result<BTreeMap<String, Vec<u8>>> {
     ACTIVE.store(false, Ordering::Release);
     let mut files = BTreeMap::new();
     if let Some(session) = SESSION.get() {
-        let mut state = session.lock().map_err(|_| "Startup preparation lock failed")?;
+        let mut state = session
+            .lock()
+            .map_err(|_| "Startup preparation lock failed")?;
         for (name, [hits, misses, us]) in &state.stats {
             println!("startup_cache {name} hits={hits} misses={misses} compute_us={us}");
         }
