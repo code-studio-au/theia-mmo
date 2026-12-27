@@ -39,7 +39,10 @@ impl Store {
     /// coordinates, digest and finite height range passed the normal reader.
     /// Keep editors, verification and the default server path uncached.
     pub fn open_client(root: &Path) -> Result<Self> {
-        Ok(Self(theia_zone::height_tiles::Store::open(root)?, Some(Tiles::default())))
+        Ok(Self(
+            theia_zone::height_tiles::Store::open(root)?,
+            Some(Tiles::default()),
+        ))
     }
 
     fn samples(&self, id: ChunkId) -> Result<std::sync::Arc<Vec<f32>>> {

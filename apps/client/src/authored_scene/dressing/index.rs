@@ -15,7 +15,8 @@ impl Index {
     pub(super) fn from_source(source: &[u8]) -> Option<Self> {
         let root = PathBuf::from(std::env::var_os("THEIA_CLIENT_CACHE")?);
         let build = std::env::var("THEIA_CLIENT_SHA256").ok()?;
-        if !root.is_absolute() || build.len() != 64 || !build.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if !root.is_absolute() || build.len() != 64 || !build.bytes().all(|b| b.is_ascii_hexdigit())
+        {
             return None;
         }
         let version = env!("CARGO_PKG_VERSION");
@@ -57,9 +58,14 @@ impl Index {
     }
 
     fn store(&self, order: &[usize]) -> std::io::Result<()> {
-        let data: Vec<_> = order.iter().flat_map(|&i| (i as u32).to_le_bytes()).collect();
+        let data: Vec<_> = order
+            .iter()
+            .flat_map(|&i| (i as u32).to_le_bytes())
+            .collect();
         fs::create_dir_all(self.path.parent().unwrap())?;
-        let tmp = self.path.with_extension(format!("{}.tmp", std::process::id()));
+        let tmp = self
+            .path
+            .with_extension(format!("{}.tmp", std::process::id()));
         let mut file = File::create_new(&tmp)?;
         let result = (|| {
             file.write_all(self.key.as_bytes())?;
@@ -98,7 +104,10 @@ impl Index {
 #[test]
 fn stable_order_rejects_corrupt_stale_and_duplicate_indices() {
     let path = std::env::temp_dir().join(format!("theia-index-{}", std::process::id()));
-    let mut index = Index { path, key: hash(b"test") };
+    let mut index = Index {
+        path,
+        key: hash(b"test"),
+    };
     let cells = [Cell(1, 0, 0), Cell(0, 0, 0), Cell(1, 0, 0)];
     index.store(&[1, 0, 2]).unwrap();
     assert_eq!(index.load(&cells).unwrap(), [1, 0, 2]);
