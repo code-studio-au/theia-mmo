@@ -3,7 +3,7 @@ import type { StackProps } from 'aws-cdk-lib';
 import type { Construct } from 'constructs';
 import {
   BUDGET_NAME, DEPLOY_ROLE, EXECUTION_ROLE, GITHUB_ENVIRONMENT, GITHUB_SUBJECT_REPOSITORY,
-  HOST_PROFILE, HOST_ROLE, HOST_STACK, PROJECT, ROLE_PATH,
+  HOST_INSTANCE_TYPE, HOST_PROFILE, HOST_ROLE, HOST_STACK, PROJECT, ROLE_PATH,
 } from './names.ts';
 
 type Condition = Record<string, Record<string, string | string[]>>;
@@ -87,7 +87,7 @@ export class TheiaDeploymentIdentityStack extends Stack {
             allow('LaunchTheiaInstance', ['ec2:RunInstances'], instance, {
               StringEquals: {
                 ...projectInRequest,
-                'ec2:InstanceType': 't3a.medium',
+                'ec2:InstanceType': HOST_INSTANCE_TYPE,
                 'ec2:MetadataHttpTokens': 'required',
               },
             }),

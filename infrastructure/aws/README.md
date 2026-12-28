@@ -1,7 +1,7 @@
 # Theia AWS development host
 
 This is the first P5-23 hosting slice. It defines one Ubuntu 24.04 LTS AMD64
-`t3a.medium` in Sydney. It has an encrypted 40 GiB gp3 root volume, an Elastic
+`c6a.large` in Sydney. It has an encrypted 40 GiB gp3 root volume, an Elastic
 IPv4 address and a dedicated subnet, security group and instance role. There
 are no inbound rules. Use Systems Manager after the instance registers with
 the agent included in the Canonical AWS image. The host has outbound HTTPS.
@@ -79,9 +79,9 @@ The root volume survives stop/start and is retained on instance termination.
 A replacement instance starts with a new root volume. Take and verify a
 PostgreSQL dump before a replacement or schema change, then use an explicit
 restore. A retained volume keeps accruing storage charges until it is removed.
-The Elastic IP also incurs charges while the host is stopped. Standard CPU
-credits avoid surplus CPU charges. Measure tick latency after credits are low
-to see whether the instance can sustain two players.
+The Elastic IP also incurs charges while the host is stopped. The host has
+two non-burstable x86 vCPUs and uses the realm controller's idle power-off
+to limit compute time. Measure tick latency during a two-player playtest.
 
 This stack prepares the host for Systems Manager. PostgreSQL installation,
 the game systemd unit, release deployment, Cognito and the wake/idle controller
@@ -150,7 +150,7 @@ aws ssm get-parameter --region ap-southeast-2 \
   --name /aws/service/canonical/ubuntu/server/noble/stable/current/amd64/hvm/ebs-gp3/ami-id \
   --query Parameter.Value
 aws ec2 describe-instance-type-offerings --region ap-southeast-2 \
-  --location-type availability-zone --filters Name=instance-type,Values=t3a.medium
+  --location-type availability-zone --filters Name=instance-type,Values=c6a.large
 aws cloudformation validate-template --region ap-southeast-2 \
   --template-body file://cdk.out/TheiaDevelopmentHost.template.json
 ```
@@ -214,6 +214,12 @@ reviewed AMI, zone and budget. After the same checks it submits the inline
 CDK template to CloudFormation using the dedicated execution role. The
 workflow fails if the stack already exists, so routine updates require a
 separate review path.
+
+For an instance-type update, synthesize the host and deployment identity
+templates and preserve the existing stack parameters. Review the host change
+set for an in-place change to the EC2 instance and retain the current AMI,
+network interface, and root volume. After the resize, verify a cold start,
+player admission, and idle stop from that same instance.
 
 ## Review before provisioning
 

@@ -4,7 +4,7 @@ import {
 } from 'aws-cdk-lib';
 import type { StackProps } from 'aws-cdk-lib';
 import type { Construct } from 'constructs';
-import { BUDGET_NAME, HOST_PROFILE, HOST_ROLE, PROJECT, ROLE_PATH } from './names.ts';
+import { BUDGET_NAME, HOST_INSTANCE_TYPE, HOST_PROFILE, HOST_ROLE, PROJECT, ROLE_PATH } from './names.ts';
 
 export class TheiaHostStack extends Stack {
   constructor(scope: Construct, id: string, props: StackProps) {
@@ -21,7 +21,7 @@ export class TheiaHostStack extends Stack {
     });
     const zone = new CfnParameter(this, 'HostAvailabilityZone', {
       type: 'AWS::EC2::AvailabilityZone::Name',
-      description: 'Reviewed Sydney availability zone offering t3a.medium.',
+      description: `Reviewed Sydney availability zone offering ${HOST_INSTANCE_TYPE}.`,
     });
     const amount = new CfnParameter(this, 'MonthlyBudgetUsd', {
       type: 'Number',
@@ -88,8 +88,7 @@ export class TheiaHostStack extends Stack {
 
     const host = new ec2.CfnInstance(this, 'Host', {
       imageId: ami.valueAsString,
-      instanceType: 't3a.medium',
-      creditSpecification: { cpuCredits: 'standard' },
+      instanceType: HOST_INSTANCE_TYPE,
       networkInterfaces: [{ deviceIndex: '0', networkInterfaceId: hostInterface.ref, deleteOnTermination: false }],
       iamInstanceProfile: profile.ref,
       metadataOptions: { httpEndpoint: 'enabled', httpTokens: 'required', httpPutResponseHopLimit: 1 },
