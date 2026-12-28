@@ -22,11 +22,71 @@ use crate::{
   util::{BoundingBox, BoundingBoxHierarchy, RaySegment},
 };
 
+// Keep the dense iteration rank alongside the handle. Swap removal can make
+// this order different from both insertion order and IslandId order.
+type IslandHierarchy = BoundingBoxHierarchy<(usize, IslandId)>;
+
+struct IslandIndex {
+  hierarchy: IslandHierarchy,
+  coordinate_scale: f32,
+}
+
+impl IslandIndex {
+  fn build<CS: CoordinateSystem>(
+    islands: &DenseSlotMap<IslandId, Island<CS>>,
+  ) -> Option<Self> {
+    let mut bounds = Vec::with_capacity(islands.len());
+    let mut coordinate_scale = 1.0_f32;
+    for (rank, (id, island)) in islands.iter().enumerate() {
+      if island.transformed_bounds.is_empty() {
+        continue;
+      }
+      let (min, max) = island.nav_mesh.get_bounds().as_box();
+      let translation = CS::to_landmass(&island.transform.translation);
+      coordinate_scale = coordinate_scale.max(
+        min.abs().max(max.abs()).max(translation.abs()).max_element(),
+      );
+      bounds.push((island.transformed_bounds, Some((rank, id))));
+    }
+    if bounds.is_empty() {
+      return None;
+    }
+    Some(Self {
+      hierarchy: BoundingBoxHierarchy::new(&mut bounds),
+      coordinate_scale,
+    })
+  }
+
+  fn candidates(
+    &self,
+    point: Vec3,
+    distance: &CorePointSampleDistance,
+  ) -> Vec<&(usize, IslandId)> {
+    // A rotated local search square fits within its circumradius. Pad the
+    // broad phase for f32 roundoff in both transform directions, including
+    // cancellation between large local coordinates and translations.
+    let horizontal = distance.horizontal_distance * std::f32::consts::SQRT_2;
+    let below = Vec3::new(horizontal, horizontal, distance.distance_below);
+    let above = Vec3::new(horizontal, horizontal, distance.distance_above);
+    let scale = self.coordinate_scale.max(
+      point.abs().max(below.abs()).max(above.abs()).max_element(),
+    );
+    let pad = Vec3::splat(32.0 * f32::EPSILON * scale);
+    let query = BoundingBox::new_box(point - below - pad, point + above + pad);
+    let mut hits = self.hierarchy.query_box(query);
+    // The original scan keeps the first equally close surface.
+    hits.sort_unstable_by_key(|hit| hit.0);
+    hits
+  }
+}
+
 /// The navigation data of a whole [`crate::Archipelago`]. This only includes
 /// "static" features.
 pub(crate) struct NavigationData<CS: CoordinateSystem> {
   /// The islands in the [`crate::Archipelago`].
   islands: DenseSlotMap<IslandId, Island<CS>>,
+  /// Retained from link construction. Only valid after update.
+  island_index: Option<IslandIndex>,
   /// The animation links in the [`crate::AnimationLink`].
   animation_links: DenseSlotMap<AnimationLinkId, AnimationLinkState<CS>>,
   /// The "default" cost of each type index. Missing type indices default to a
@@ -145,6 +205,7 @@ impl<CS: CoordinateSystem> NavigationData<CS> {
   pub(crate) fn new() -> Self {
     Self {
       islands: DenseSlotMap::with_key(),
+      island_index: None,
       animation_links: DenseSlotMap::with_key(),
       type_index_to_cost: HashMap::new(),
       // The navigation data is empty, so there's nothing to update (so not
@@ -271,8 +332,29 @@ impl<CS: CoordinateSystem> NavigationData<CS> {
     point: Vec3,
     point_sample_distance: &CorePointSampleDistance,
   ) -> Option<(Vec3, NodeRef)> {
+    if !self.dirty
+      && let Some(index) = &self.island_index
+    {
+      let hits = index.candidates(point, point_sample_distance);
+      return self.sample_islands(
+        point,
+        point_sample_distance,
+        hits.into_iter().map(|&(_, id)| id),
+      );
+    }
+    // Internal callers may sample before the first update or between edits.
+    self.sample_islands(point, point_sample_distance, self.islands.keys())
+  }
+
+  fn sample_islands(
+    &self,
+    point: Vec3,
+    point_sample_distance: &CorePointSampleDistance,
+    candidates: impl Iterator<Item = IslandId>,
+  ) -> Option<(Vec3, NodeRef)> {
     let mut best_point = None;
-    for (island_id, island) in self.islands.iter() {
+    for island_id in candidates {
+      let island = &self.islands[island_id];
       let relative_point = island.transform.apply_inverse(point);
       if !island
         .nav_mesh
@@ -426,8 +508,10 @@ impl<CS: CoordinateSystem> NavigationData<CS> {
     self.deleted_animation_links.clear();
 
     if dirty_islands.is_empty() && self.new_animation_links.is_empty() {
-      // No changed islands or animation links, so no need to check for new
-      // links.
+      // A deletion alone needs no new links, but changes handles and ranks.
+      if !changed_islands.is_empty() {
+        self.island_index = IslandIndex::build(&self.islands);
+      }
       return (dropped_links, changed_islands, modified_node_refs_to_update);
     }
 
@@ -435,21 +519,13 @@ impl<CS: CoordinateSystem> NavigationData<CS> {
     // won't be considered new anymore.
     let new_animation_links = std::mem::take(&mut self.new_animation_links);
 
-    let mut island_bounds = self
-      .islands
-      .iter()
-      .filter(|(_, island)| !island.transformed_bounds.is_empty())
-      .map(|(island_id, island)| (island.transformed_bounds, Some(island_id)))
-      .collect::<Vec<_>>();
-    // There are no islands with nav data, so no islands to link and prevents a
-    // panic.
-    if island_bounds.is_empty() {
+    let Some(index) = IslandIndex::build(&self.islands) else {
+      self.island_index = None;
       return (dropped_links, changed_islands, modified_node_refs_to_update);
-    }
-    let island_bbh = BoundingBoxHierarchy::new(&mut island_bounds);
+    };
 
     self.create_boundary_links(
-      &island_bbh,
+      &index.hierarchy,
       &dirty_islands,
       edge_link_distance,
       &mut modified_node_refs_to_update,
@@ -458,16 +534,17 @@ impl<CS: CoordinateSystem> NavigationData<CS> {
     self.create_off_mesh_links_for_animation_links(
       new_animation_links,
       &changed_islands,
-      &island_bbh,
+      &index.hierarchy,
       animation_link_distance,
     );
+    self.island_index = Some(index);
 
     (dropped_links, changed_islands, modified_node_refs_to_update)
   }
 
   fn create_boundary_links(
     &mut self,
-    island_bbh: &BoundingBoxHierarchy<IslandId>,
+    island_bbh: &IslandHierarchy,
     dirty_islands: &HashSet<IslandId>,
     edge_link_distance: f32,
     modified_node_refs_to_update: &mut HashSet<NodeRef>,
@@ -486,7 +563,7 @@ impl<CS: CoordinateSystem> NavigationData<CS> {
         continue;
       }
       let dirty_island_edge_bbh = island_edges_bbh(dirty_island);
-      for &candidate_island_id in candidate_islands {
+      for &(_, candidate_island_id) in candidate_islands {
         if candidate_island_id == dirty_island_id {
           continue;
         }
@@ -517,7 +594,7 @@ impl<CS: CoordinateSystem> NavigationData<CS> {
     &mut self,
     new_animation_links: HashSet<AnimationLinkId>,
     changed_islands: &HashSet<IslandId>,
-    island_bbh: &BoundingBoxHierarchy<IslandId>,
+    island_bbh: &IslandHierarchy,
     max_vertical_distance: f32,
   ) {
     fn portal_segment(
@@ -1334,7 +1411,7 @@ fn link_edges_between_islands<CS: CoordinateSystem>(
 /// The order of portal points is not defined.
 fn world_portal_to_node_portals<CS: CoordinateSystem>(
   portal: (Vec3, Vec3),
-  island_bbh: &BoundingBoxHierarchy<IslandId>,
+  island_bbh: &IslandHierarchy,
   islands: &DenseSlotMap<IslandId, Island<CS>>,
   island_to_node_bbh: &mut HashMap<IslandId, BoundingBoxHierarchy<usize>>,
   max_vertical_distance: f32,
@@ -1356,7 +1433,7 @@ fn world_portal_to_node_portals<CS: CoordinateSystem>(
     .expand_to_point(portal.0)
     .expand_to_point(portal.1)
     .expand_by_size(Vec3::new(0.0, 0.0, max_vertical_distance));
-  for &island_id in island_bbh.query_box(query_box) {
+  for &(_, island_id) in island_bbh.query_box(query_box) {
     let island = islands.get(island_id).unwrap();
     if island.nav_mesh.polygons.is_empty() {
       // Ignore empty islands to prevent panics below.
@@ -1390,7 +1467,7 @@ fn world_portal_to_node_portals<CS: CoordinateSystem>(
 
 fn sample_animation_link_point<CS: CoordinateSystem>(
   point: Vec3,
-  island_bbh: &BoundingBoxHierarchy<IslandId>,
+  island_bbh: &IslandHierarchy,
   islands: &DenseSlotMap<IslandId, Island<CS>>,
   max_vertical_distance: f32,
 ) -> Option<NodeRef> {
@@ -1400,7 +1477,7 @@ fn sample_animation_link_point<CS: CoordinateSystem>(
   );
 
   let mut best_point = None;
-  for &island_id in island_bbh.query_box(query_box) {
+  for &(_, island_id) in island_bbh.query_box(query_box) {
     let island = islands.get(island_id).unwrap();
     let relative_point = island.transform.apply_inverse(point);
     let Some((sampled_point, sampled_node)) = island.nav_mesh.sample_point(
@@ -1429,3 +1506,7 @@ fn sample_animation_link_point<CS: CoordinateSystem>(
 #[cfg(test)]
 #[path = "nav_data_test.rs"]
 mod test;
+
+#[cfg(test)]
+#[path = "island_index_test.rs"]
+mod island_index_test;
