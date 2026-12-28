@@ -136,39 +136,46 @@ impl Library {
             names: self.names,
             ..default()
         })
-        .add_systems(
-            Startup,
-            move |mut commands: Commands, server: Res<AssetServer>| {
-                commands.insert_resource(Loading {
-                    models: names
-                        .iter()
-                        .map(|&(file, kind)| {
-                            (file, (kind, server.load(format!("creature://{file}"))))
-                        })
-                        .collect(),
-                    started: Instant::now(),
-                });
-                commands.insert_resource(Portraits(
-                    portraits
-                        .iter()
-                        .map(|&file| {
-                            (
-                                file,
-                                server.load(format!(
-                                    "creature://{}.png",
-                                    file.trim_end_matches(".glb")
-                                )),
-                            )
-                        })
-                        .collect(),
-                ));
-            },
-        );
+        .insert_resource(Queued { names, portraits });
     }
 }
 
 #[derive(Resource)]
 pub(crate) struct Portraits(pub(crate) BTreeMap<&'static str, Handle<Image>>);
+
+// Register immutable sources before AssetPlugin starts, but leave decoding,
+// animation graphs and the load deadline until the player enters the world.
+#[derive(Resource)]
+struct Queued {
+    names: Vec<(&'static str, Kind)>,
+    portraits: Vec<&'static str>,
+}
+
+impl Queued {
+    fn start(self, world: &mut World) {
+        let server = world.resource::<AssetServer>();
+        let models = self
+            .names
+            .into_iter()
+            .map(|(file, kind)| (file, (kind, server.load(format!("creature://{file}")))))
+            .collect();
+        let portraits = self
+            .portraits
+            .into_iter()
+            .map(|file| {
+                (
+                    file,
+                    server.load(format!("creature://{}.png", file.trim_end_matches(".glb"))),
+                )
+            })
+            .collect();
+        world.insert_resource(Loading {
+            models,
+            started: Instant::now(),
+        });
+        world.insert_resource(Portraits(portraits));
+    }
+}
 
 #[derive(Resource)]
 struct Loading {
@@ -200,7 +207,8 @@ impl Catalog {
 }
 
 pub(super) fn ready(world: &World) -> bool {
-    !world.contains_resource::<Loading>() || world.contains_resource::<Catalog>()
+    !world.contains_resource::<Queued>()
+        && (!world.contains_resource::<Loading>() || world.contains_resource::<Catalog>())
 }
 
 fn bind(world: &mut World, handle: &Handle<Gltf>, kind: Kind) -> Result<Model, String> {
@@ -254,6 +262,12 @@ pub(super) fn load(world: &mut World) -> Result<bool, String> {
     if world.contains_resource::<Catalog>() {
         return Ok(true);
     }
+    if crate::frontend::active(world) {
+        return Ok(false);
+    }
+    if let Some(queue) = world.remove_resource::<Queued>() {
+        queue.start(world);
+    }
     let loading = world.resource::<Loading>();
     let server = world.resource::<AssetServer>();
     for (file, (_, handle)) in &loading.models {
@@ -290,6 +304,21 @@ mod tests {
             enemy: Enemy::from_model(&format!("theia.foe.{species}.9")).unwrap(),
             group,
             neutral: false,
+        }
+    }
+
+    #[test]
+    fn frontend_keeps_creatures_queued_without_starting_a_deadline() {
+        let mut app = App::new();
+        crate::frontend::install(&mut app, Default::default(), false);
+        Library::default().mount(&mut app);
+        let world = app.world_mut();
+        // No AssetServer exists. Even repeated menu frames must not request it.
+        for _ in 0..2 {
+            assert!(!load(world).unwrap());
+            assert!(!ready(world));
+            assert!(world.contains_resource::<Queued>());
+            assert!(!world.contains_resource::<Loading>());
         }
     }
 
