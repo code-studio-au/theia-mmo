@@ -159,38 +159,46 @@ mod tests {
         let base = targeting::profile_identity(source.identity());
         let checked = Loaded::open(&path, &source)?;
         let build = [7; 32];
-        let bytes = checked.release_field_cache_bytes(build)?;
-        let cache = std::env::temp_dir().join(format!("theia-patrols-{}.bin", std::process::id()));
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&cache)?
-            .write_all(&bytes)?;
-        let load = |build| {
-            Loaded::open_with_release_field_cache(
-                &path,
-                &source,
-                &cache,
-                terrain::sha256(&bytes),
-                build,
-            )
-        };
-        let result = load(build);
-        let mismatched = load([8; 32]);
-        std::fs::remove_file(cache)?;
-        assert!(mismatched.is_err());
-        let loaded = result?;
-        assert!(!loaded.field_routes().is_empty());
-        assert_eq!(loaded.count(), checked.count());
-        assert_eq!(loaded.field_routes(), checked.field_routes());
-        assert_eq!(
-            loaded.profile_identity(base),
-            checked.profile_identity(base)
-        );
         let client = Presentation::open(&path, &source)?;
-        assert_eq!(loaded.profile_identity(base), client.identity());
-        assert!(loaded.field_cache_bytes().is_err());
-        assert!(loaded.release_field_cache_bytes(build).is_err());
+        assert_eq!(checked.profile_identity(base), client.identity());
+        let legacy = checked.field_cache_bytes()?;
+        let release = checked.release_field_cache_bytes(build)?;
+        assert_eq!(
+            release.len() - legacy.len(),
+            36 + 24 * checked.field_routes().len()
+        );
+        for (format, bytes) in [("v2", legacy), ("v3", release)] {
+            let cache = std::env::temp_dir()
+                .join(format!("theia-patrols-{}-{format}.bin", std::process::id()));
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&cache)?
+                .write_all(&bytes)?;
+            let load = |build| {
+                Loaded::open_with_release_field_cache(
+                    &path,
+                    &source,
+                    &cache,
+                    terrain::sha256(&bytes),
+                    build,
+                )
+            };
+            let result = load(build);
+            if format == "v3" {
+                assert!(load([8; 32]).is_err());
+            }
+            std::fs::remove_file(cache)?;
+            let loaded = result?;
+            assert_eq!(loaded.field_cache_format(), format);
+            assert!(!loaded.field_routes().is_empty());
+            assert_eq!(loaded.count(), checked.count());
+            assert_eq!(loaded.field_routes(), checked.field_routes());
+            assert_eq!(loaded.input_digest(), checked.input_digest());
+            assert_eq!(loaded.profile_identity(base), client.identity());
+            assert!(loaded.field_cache_bytes().is_err());
+            assert!(loaded.release_field_cache_bytes(build).is_err());
+        }
         Ok(())
     }
 }

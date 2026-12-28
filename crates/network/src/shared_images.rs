@@ -240,11 +240,23 @@ pub(crate) fn verify(
 ) -> Result<()> {
     let file = File::open(path)?;
     let len = file.metadata()?.len();
-    verify_document(Some(path), root, images, schema, glb_json(file, len, schema >= 2)?)
+    verify_document(
+        Some(path),
+        root,
+        images,
+        schema,
+        glb_json(file, len, schema >= 2)?,
+    )
 }
 
 pub(crate) fn verify_embedded(bytes: &[u8], schema: u32) -> Result<()> {
-    verify_document(None, None, &[], schema, glb_json(bytes, bytes.len() as u64, schema >= 2)?)
+    verify_document(
+        None,
+        None,
+        &[],
+        schema,
+        glb_json(bytes, bytes.len() as u64, schema >= 2)?,
+    )
 }
 
 fn verify_document(
