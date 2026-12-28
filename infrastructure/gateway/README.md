@@ -135,9 +135,11 @@ The host does not poll while stopped.
 A wake request after a committed drain waits for the next EC2 boot.
 The host verifies the active game and join reservations before taking the
 shutdown claim. A local admission that races that claim is fenced by the
-server's admission lock. The host powers off only after the server's
-run-specific flush marker. A missing marker leaves the instance available
-for operator recovery and records an error. EC2 compute stops at power-off;
+server's admission lock. The host gives the server 45 seconds to write its
+run-specific flush marker. After the marker is written, it gives systemd a
+separate 45-second window to mark that service inactive. A missing marker, a
+service that does not exit, or a replacement game run leaves the instance
+available for operator recovery and records an error. EC2 compute stops at power-off;
 EBS, public IPv4 and service requests can still incur charges.
 
 ## Operator commands and rollback

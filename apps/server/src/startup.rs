@@ -4,7 +4,11 @@ use std::{collections::BTreeMap, fs::File, io::Read, path::PathBuf, time::Instan
 use theia_core::preparation;
 use theia_network::Result;
 
-fn executable_hash() -> Result<String> {
+pub(super) fn executable_digest() -> Result<[u8; 32]> {
+    static DIGEST: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+    if let Some(hash) = DIGEST.get() {
+        return Ok(*hash);
+    }
     let mut file = File::open(std::env::current_exe()?)?;
     let mut digest = Context::new(&SHA256);
     let mut buffer = vec![0; 1024 * 1024];
@@ -15,9 +19,14 @@ fn executable_hash() -> Result<String> {
         }
         digest.update(&buffer[..n]);
     }
+    let hash = digest.finish().as_ref().try_into()?;
+    Ok(*DIGEST.get_or_init(|| hash))
+}
+
+fn executable_hash() -> Result<String> {
     use std::fmt::Write;
     let mut value = String::new();
-    for byte in digest.finish().as_ref() {
+    for byte in executable_digest()? {
         write!(value, "{byte:02x}")?;
     }
     Ok(value)

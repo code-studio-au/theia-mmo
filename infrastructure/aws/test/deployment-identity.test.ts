@@ -66,3 +66,12 @@ test('CloudFormation can check for the named runtime identities before creating 
     });
   }
 });
+
+test('the executor can launch only the approved host type with IMDSv2', () => {
+  const roles = template.findResources('AWS::IAM::Role');
+  const executor = Object.values(roles).find((entry) => entry.Properties.RoleName === EXECUTION_ROLE)!;
+  const statements = executor.Properties.Policies[0].PolicyDocument.Statement;
+  const launch = statements.find((statement: { Sid: string }) => statement.Sid === 'LaunchTheiaInstance');
+  assert.equal(launch.Condition.StringEquals['ec2:InstanceType'], 'c6a.large');
+  assert.equal(launch.Condition.StringEquals['ec2:MetadataHttpTokens'], 'required');
+});

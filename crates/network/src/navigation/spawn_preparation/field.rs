@@ -2,8 +2,11 @@
 //! inherit the camp polygon or the road to their template group's camp.
 use super::{Checks, INTER_GROUP_SPACING, Prepared};
 use crate::{Result, procedural, targeting};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use theia_core::coordinates::GlobalPosition;
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::Arc,
+};
+use theia_core::coordinates::{ChunkId, GlobalPosition};
 
 type Proposal = (u64, f64, f64, f64);
 type Admission = std::result::Result<GlobalPosition, &'static str>;
@@ -17,44 +20,80 @@ pub struct FieldReport {
 }
 
 impl Checks<'_> {
+    /// Restore the exact ordered feet from a release artifact verified by the
+    /// population loader. Build the collision patches required by live actors.
+    pub(crate) fn restore_field(
+        &self,
+        prepared: &mut Prepared,
+        proposals: &[Proposal],
+        feet: Vec<GlobalPosition>,
+    ) -> Result<FieldReport> {
+        self.check_field_capacity(prepared, proposals.len())?;
+        if feet.len() != proposals.len() {
+            return Err("Checked field home count mismatch".into());
+        }
+        let existing: BTreeSet<_> = prepared.patches.iter().map(|patch| patch.owner).collect();
+        let owners = feet
+            .iter()
+            .map(|&point| procedural::owner(point).ok_or("Invalid cached field owner"))
+            .collect::<std::result::Result<BTreeSet<_>, _>>()?;
+        let owners = owners.difference(&existing).copied().collect::<Vec<_>>();
+        let patches = self.load_field_patches(&owners)?;
+        prepared.group_spacing = None;
+        prepared.points.extend(feet);
+        prepared.patches.extend(patches);
+        Ok(FieldReport {
+            accepted: proposals.to_vec(),
+            ..FieldReport::default()
+        })
+    }
+
+    fn load_field_patches(&self, owners: &[ChunkId]) -> Result<Vec<Arc<procedural::Patch>>> {
+        let load = |owners: &[ChunkId]| -> Result<Vec<_>> {
+            let mut ground = self.grounding_shared();
+            for &owner in owners {
+                ground.patch(owner)?;
+            }
+            Ok(ground.patches())
+        };
+        if owners.len() < 2 {
+            return load(owners);
+        }
+        std::thread::scope(|scope| {
+            let workers = owners
+                .chunks(owners.len().div_ceil(field_workers()))
+                .map(|slice| {
+                    std::thread::Builder::new()
+                        .name("field-patch".into())
+                        .spawn_scoped(scope, move || load(slice))
+                })
+                .collect::<std::io::Result<Vec<_>>>()?;
+            let mut patches = Vec::with_capacity(owners.len());
+            for worker in workers {
+                patches.extend(worker.join().map_err(|_| "Field patch worker failed")??);
+            }
+            Ok(patches)
+        })
+    }
+
+    fn check_field_capacity(&self, prepared: &Prepared, count: usize) -> Result<()> {
+        if prepared.source != self.store.identity()
+            || prepared.navigation != self.navigation
+            || count > targeting::MAX_FIELD_HOMES
+            || prepared.points.len() + count > targeting::MAX_POPULATION
+        {
+            return Err("Field population exceeds its checked world or capacity".into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn field(
         &self,
         prepared: &mut Prepared,
         proposals: &[Proposal],
         strict: bool,
     ) -> Result<FieldReport> {
-        self.admit_field(prepared, proposals, strict, None)
-    }
-
-    /// Only called after the release cache pin and exact input identity have
-    /// been checked. Keep capacity, spacing and collision patch verification
-    /// live, but reuse the offline navigation and clearance projections.
-    pub(crate) fn field_cached(
-        &self,
-        prepared: &mut Prepared,
-        proposals: &[Proposal],
-        feet: Vec<GlobalPosition>,
-    ) -> Result<FieldReport> {
-        if feet.len() != proposals.len() {
-            return Err("Cached field projection count mismatch".into());
-        }
-        self.admit_field(prepared, proposals, true, Some(feet))
-    }
-
-    fn admit_field(
-        &self,
-        prepared: &mut Prepared,
-        proposals: &[Proposal],
-        strict: bool,
-        cached: Option<Vec<GlobalPosition>>,
-    ) -> Result<FieldReport> {
-        if prepared.source != self.store.identity()
-            || prepared.navigation != self.navigation
-            || proposals.len() > targeting::MAX_FIELD_HOMES
-            || prepared.points.len() + proposals.len() > targeting::MAX_POPULATION
-        {
-            return Err("Field population exceeds its checked world or capacity".into());
-        }
+        self.check_field_capacity(prepared, proposals.len())?;
         let mut report = FieldReport::default();
         if proposals.is_empty() {
             return Ok(report);
@@ -79,15 +118,9 @@ impl Checks<'_> {
         // Check geometry in parallel, then arbitrate spacing in input order.
         // Neither thread scheduling nor an editor rejection can shift the
         // authority's effective priority among the rows which were published.
-        let checked = if cached.is_none() {
-            self.check_homes(proposals)?
-        } else {
-            Vec::new()
-        };
+        let checked = self.check_homes(proposals)?;
         profile.mark("field_projection");
-        let projected = cached.into_iter().flatten().map(Ok);
-        let results = checked.into_iter().chain(projected);
-        for (i, (&row, result)) in proposals.iter().zip(results).enumerate() {
+        for (i, (&row, result)) in proposals.iter().zip(checked).enumerate() {
             let result = result.and_then(|point| {
                 if spacing.overlaps(point) {
                     Err("spacing")
@@ -158,12 +191,9 @@ impl Checks<'_> {
         if proposals.len() < 256 {
             return check(proposals);
         }
-        let workers = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(8);
         std::thread::scope(|scope| {
             let handles = proposals
-                .chunks(proposals.len().div_ceil(workers))
+                .chunks(proposals.len().div_ceil(field_workers()))
                 .map(|rows| {
                     std::thread::Builder::new()
                         .name("field-check".into())
@@ -181,6 +211,12 @@ impl Checks<'_> {
             Ok(results)
         })
     }
+}
+
+fn field_workers() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(8)
 }
 
 /// Same horizontal distance test as Prepared::append. A cell covers one

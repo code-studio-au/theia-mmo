@@ -1,4 +1,4 @@
-//! Optional, operator-pinned patrols for cold starts on the development host.
+//! Optional, operator-pinned field homes and patrols for development host starts.
 //! Neither map metadata nor a client can opt the authority into this path.
 use std::{
     fs::{self, OpenOptions},
@@ -24,9 +24,9 @@ pub(super) fn prepare(package: &Path, legacy: bool) -> Result<()> {
     // The offline command always computes and validates every excursion.
     let loaded = Loaded::open(&package.join("population.json"), &source)?;
     let bytes = if legacy {
-        loaded.field_cache_bytes_v2()?
-    } else {
         loaded.field_cache_bytes()?
+    } else {
+        loaded.release_field_cache_bytes(super::startup::executable_digest()?)?
     };
     publish(package, &bytes)?;
     let digest = terrain::sha256(&bytes);
@@ -87,7 +87,13 @@ pub(super) fn load(path: &Path, source: &procedural::Source) -> Result<Loaded> {
     let started = Instant::now();
     let loaded = if let Some(pin) = std::env::var_os(PIN) {
         let expected = parse_pin(pin.to_str().ok_or("Invalid field route pin encoding")?)?;
-        Loaded::open_with_field_cache(path, source, &path.with_file_name(FILE), expected)?
+        Loaded::open_with_release_field_cache(
+            path,
+            source,
+            &path.with_file_name(FILE),
+            expected,
+            super::startup::executable_digest()?,
+        )?
     } else {
         Loaded::open(path, source)?
     };
@@ -152,38 +158,39 @@ mod tests {
         let source = procedural::Source::Authored(Arc::new(store));
         let base = targeting::profile_identity(source.identity());
         let checked = Loaded::open(&path, &source)?;
-        let client = Presentation::open(&path, &source)?;
-        assert_eq!(checked.profile_identity(base), client.identity());
-        assert!(!checked.field_routes().is_empty());
+        let build = [7; 32];
+        let bytes = checked.release_field_cache_bytes(build)?;
         let cache = std::env::temp_dir().join(format!("theia-patrols-{}.bin", std::process::id()));
-        for version in ["v2", "v3"] {
-            let bytes = if version == "v2" {
-                checked.field_cache_bytes_v2()?
-            } else {
-                checked.field_cache_bytes()?
-            };
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&cache)?
-                .write_all(&bytes)?;
-            let pin = terrain::sha256(&bytes);
-            let mut wrong = pin;
-            wrong[0] ^= 1;
-            let rejected = Loaded::open_with_field_cache(&path, &source, &cache, wrong).is_err();
-            let result = Loaded::open_with_field_cache(&path, &source, &cache, pin);
-            std::fs::remove_file(&cache)?;
-            assert!(rejected);
-            assert!(Loaded::open_with_field_cache(&path, &source, &cache, pin).is_err());
-            let loaded = result?;
-            assert_eq!(loaded.field_cache_format(), version);
-            assert_eq!(loaded.count(), checked.count());
-            assert_eq!(loaded.field_routes(), checked.field_routes());
-            assert_eq!(loaded.input_digest(), checked.input_digest());
-            assert_eq!(loaded.profile_identity(base), client.identity());
-            assert!(loaded.field_cache_bytes().is_err());
-            assert!(loaded.field_cache_bytes_v2().is_err());
-        }
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&cache)?
+            .write_all(&bytes)?;
+        let load = |build| {
+            Loaded::open_with_release_field_cache(
+                &path,
+                &source,
+                &cache,
+                terrain::sha256(&bytes),
+                build,
+            )
+        };
+        let result = load(build);
+        let mismatched = load([8; 32]);
+        std::fs::remove_file(cache)?;
+        assert!(mismatched.is_err());
+        let loaded = result?;
+        assert!(!loaded.field_routes().is_empty());
+        assert_eq!(loaded.count(), checked.count());
+        assert_eq!(loaded.field_routes(), checked.field_routes());
+        assert_eq!(
+            loaded.profile_identity(base),
+            checked.profile_identity(base)
+        );
+        let client = Presentation::open(&path, &source)?;
+        assert_eq!(loaded.profile_identity(base), client.identity());
+        assert!(loaded.field_cache_bytes().is_err());
+        assert!(loaded.release_field_cache_bytes(build).is_err());
         Ok(())
     }
 }

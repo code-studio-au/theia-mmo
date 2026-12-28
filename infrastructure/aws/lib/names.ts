@@ -1,5 +1,6 @@
 export const REGION = 'ap-southeast-2';
 export const HOST_STACK = 'TheiaDevelopmentHost';
+export const HOST_INSTANCE_TYPE = 'c6a.large';
 export const IDENTITY_STACK = 'TheiaDeploymentIdentity';
 export const PROJECT = 'TheiaMMO';
 export const BUDGET_NAME = 'TheiaMMO-development';

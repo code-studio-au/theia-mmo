@@ -146,7 +146,7 @@ impl Inputs {
     }
 }
 
-/// Fully prepared before simulation or network admission; never deserialized.
+/// Fully prepared before simulation or network admission.
 pub struct Loaded {
     prepared: navigation::spawn_preparation::Prepared,
     binding: Binding,
@@ -162,17 +162,35 @@ impl Loaded {
     pub fn open(path: &Path, source: &procedural::Source) -> Result<Self> {
         Ok(Self::load(path, source, false, None)?.0)
     }
-    /// Only for a trusted release pin supplied independently of the playtest
-    /// package. V3 reuses checked field feet; authored groups, spacing and
-    /// the collision patches required by the simulation remain live checks.
+    /// Legacy patrol cache. All homes and authored groups receive live checks.
     pub fn open_with_field_cache(
         path: &Path,
         source: &procedural::Source,
         cache_path: &Path,
         expected: [u8; 32],
     ) -> Result<Self> {
+        Self::load_cached(path, source, cache_path, expected, None)
+    }
+    /// Only for a trusted release pin supplied independently of the playtest
+    /// package. Restore prechecked field homes for the exact server executable.
+    pub fn open_with_release_field_cache(
+        path: &Path,
+        source: &procedural::Source,
+        cache_path: &Path,
+        expected: [u8; 32],
+        build: [u8; 32],
+    ) -> Result<Self> {
+        Self::load_cached(path, source, cache_path, expected, Some(build))
+    }
+    fn load_cached(
+        path: &Path,
+        source: &procedural::Source,
+        cache_path: &Path,
+        expected: [u8; 32],
+        build: Option<[u8; 32]>,
+    ) -> Result<Self> {
         let bytes = crate::content::read_bounded(cache_path, field_cache::MAX_BYTES)?;
-        let cache = field_cache::Cache::parse(&bytes, expected)?;
+        let cache = field_cache::Cache::parse(&bytes, expected, build)?;
         let loaded = Self::load(path, source, false, Some(cache))?.0;
         if loaded.route_identity() != cache.routes {
             return Err("Cached excursions disagree with the checked population identity".into());
@@ -181,32 +199,39 @@ impl Loaded {
     }
     /// Produce a release artifact only after full, strict offline validation.
     pub fn field_cache_bytes(&self) -> Result<Vec<u8>> {
-        self.encode_field_cache(true)
+        self.encode_field_cache(None)
     }
-    /// Qualification control. Generate legacy routes with the same strict loader.
-    pub fn field_cache_bytes_v2(&self) -> Result<Vec<u8>> {
-        self.encode_field_cache(false)
-    }
-    /// Report the parsed artifact format, independent of any operator label.
-    pub fn field_cache_format(&self) -> &'static str {
-        self.cache_format
-    }
-    fn encode_field_cache(&self, with_feet: bool) -> Result<Vec<u8>> {
-        let groups = self
-            .checked_groups
-            .as_deref()
-            .ok_or("Field cache requires a fully checked population with field homes")?;
+    /// Include the strictly checked spawn feet and pin them to the executable
+    /// that performed the validation.
+    pub fn release_field_cache_bytes(&self, build: [u8; 32]) -> Result<Vec<u8>> {
         let start = self
             .binding
             .field_start
             .ok_or("Missing checked field homes")?;
+        self.encode_field_cache(Some(field_cache::ReleaseHomes {
+            build,
+            feet: &self.prepared.points()[start..],
+        }))
+    }
+    /// Report the verified artifact format used for this load.
+    pub fn field_cache_format(&self) -> &'static str {
+        self.cache_format
+    }
+    fn encode_field_cache(
+        &self,
+        release: Option<field_cache::ReleaseHomes<'_>>,
+    ) -> Result<Vec<u8>> {
+        let groups = self
+            .checked_groups
+            .as_deref()
+            .ok_or("Field cache requires a fully checked population with field homes")?;
         field_cache::encode(
             self.binding.inputs.ok_or("Missing field input identity")?,
             self.route_identity(),
             self.field_routes(),
             groups,
             &self.binding.roaming,
-            with_feet.then(|| &self.prepared.points()[start..]),
+            release,
         )
     }
     /// Editor-only admission of proposed homes in a staging directory.
@@ -454,12 +479,15 @@ impl Loaded {
         milestone("groups");
         let report = if let Some(homes) = field {
             let start = prepared.points().len();
-            let cached_feet = match &mut cache {
-                Some(cache) => cache.field_feet(homes.rows.len())?,
-                None => None,
-            };
-            let report = if let Some(feet) = cached_feet {
-                checks.field_cached(&mut prepared, &homes.rows, feet)?
+            let feet = cache
+                .as_ref()
+                .map(|cache| cache.checked_feet(homes.rows.len()))
+                .transpose()?
+                .flatten();
+            let report = if let Some(feet) = feet {
+                let report = checks.restore_field(&mut prepared, &homes.rows, feet)?;
+                println!("reused_validated_field_homes={}", report.accepted.len());
+                report
             } else {
                 checks.field(&mut prepared, &homes.rows, !for_export)?
             };
@@ -506,7 +534,7 @@ impl Loaded {
                 destinations,
                 directory: root.to_path_buf(),
                 cache_format: match cache {
-                    Some(c) if c.has_feet => "v3",
+                    Some(c) if c.has_checked_feet() => "v3",
                     Some(_) => "v2",
                     None => "none",
                 },

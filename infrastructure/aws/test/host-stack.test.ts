@@ -12,16 +12,16 @@ const stack = new TheiaHostStack(app, 'TestTheiaHost', {
 });
 const template = Template.fromStack(stack);
 
-test('the test host has durable storage and limits CPU credit billing', () => {
+test('the test host has durable storage and non-burstable CPU capacity', () => {
   template.resourceCountIs('AWS::EC2::Instance', 1);
   template.hasResourceProperties('AWS::EC2::Instance', {
     ImageId: { Ref: 'UbuntuAmiId' },
-    InstanceType: 't3a.medium',
+    InstanceType: 'c6a.large',
     BlockDeviceMappings: [{
       DeviceName: '/dev/sda1',
       Ebs: { DeleteOnTermination: false, Encrypted: true, VolumeType: 'gp3', VolumeSize: 40 },
     }],
-    CreditSpecification: { CPUCredits: 'standard' },
+    CreditSpecification: Match.absent(),
     DisableApiTermination: true,
     InstanceInitiatedShutdownBehavior: 'stop',
     PropagateTagsToVolumeOnCreation: true,
