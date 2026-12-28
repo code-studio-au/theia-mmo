@@ -60,10 +60,11 @@ def validate(root, mode, pins):
             raise ValueError('Inconsistent population proof')
         return proof
     cache = root / release.CACHE
-    proof = release.header(cache, mode)
+    release.check_size(cache)
     # The trusted digests are supplied by the operator. Metadata is only a cross-check.
     if release.digest(cache) != pins[mode]:
         raise ValueError(f'{mode}: wrong independent cache pin')
+    proof = release.header(cache, mode, pins['binary'], HOMES)
     expected = dict(schema=2, server_version=pins['version'], server_binary_sha256=pins['binary'],
                     shared_sha256=pins['shared'], cache_format=mode, field_routes_sha256=pins[mode],
                     verified_field_homes=HOMES, field_routes_bytes=cache.stat().st_size, **proof)
@@ -81,7 +82,7 @@ def verify(binary, packages, pins):
         if any(bound[k] != proof[k] for k in bound):
             raise ValueError(f'{mode}: cache input or route digest differs from SHARED')
     sizes = [(packages[m] / release.CACHE).stat().st_size for m in MODES[1:]]
-    if sizes[1] - sizes[0] != 4 + HOMES * 3 * 8:
+    if sizes[1] - sizes[0] != release.release_delta(HOMES):
         raise ValueError('Unexpected V2/V3 size delta for R17')
     return proof
 

@@ -13,9 +13,9 @@ products and review the evidence before considering a release.
 | Pinned V2 | V2 server copy and its external SHA-256 | Replay checked patrols and successful group anchors, project field homes and check clearance |
 | Pinned V3 | V3 server copy and a different external SHA-256 | Also reuse the checked field positions in proposal order |
 
-V2 and V3 identify file formats. Both runs use one executable. V3 adds a
+V2 and V3 identify file formats. Both runs use one executable. V3 adds the 32-byte executable SHA-256, a
 little-endian u32 count and three f64 coordinates per field home. With identical
-routes and 66,726 homes the increase is `4 + 66,726 × 24 = 1,601,428` bytes
+routes and 66,726 homes the increase is `32 + 4 + 66,726 × 24 = 1,601,460` bytes
 (1.53 MiB). The total depends on excursion lengths. Each artifact must fit
 64 MiB. The build prints both sizes. PostgreSQL stores no cache data.
 

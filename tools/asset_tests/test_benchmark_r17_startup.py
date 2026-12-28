@@ -30,9 +30,11 @@ from pathlib import Path
 if sys.argv[1].startswith('--prepare'):
     assert not any(k.startswith('THEIA_') for k in os.environ)
     tag = 'v2' if sys.argv[1].endswith('-v2') else 'v3'
-    data = f'theia-field-excursions-{tag}\0'.encode() + b'\1'*32 + b'\2'*32 + bytes(8)
+    data = f'theia-field-excursions-{tag}\0'.encode() + b'\1'*32 + b'\2'*32
     if tag == 'v3':
-        data += bytes(4 + 66726*24)
+        data += sha256(Path(sys.argv[0]).read_bytes()).digest()
+        data += (66726).to_bytes(4, 'little') + bytes(66726*24)
+    data += bytes(8)
     (Path(sys.argv[2])/'field-routes.bin').write_bytes(data)
     print('verified_field_homes=66726')
     print('THEIA_FIELD_ROUTES_SHA256=' + sha256(data).hexdigest())

@@ -45,13 +45,28 @@ def payload_digest(root, *, staged=False):
     return stamp.hexdigest()
 
 
-def header(cache, fmt):
+def release_delta(homes):
+    # Rust ReleaseHomes adds executable SHA-256, LE u32 count and f64 triples.
+    return 32 + 4 + 24 * homes
+
+
+def check_size(cache):
     if not cache.is_file() or cache.is_symlink() or cache.stat().st_size > 64 * 1024**2:
         raise ValueError('Missing or oversized cache')
+
+
+def header(cache, fmt, binary_hash, homes):
+    check_size(cache)
     with cache.open('rb') as source:
         if source.read(len(MAGIC[fmt])) != MAGIC[fmt]:
             raise ValueError('Cache format mismatch')
         inputs, routes = source.read(32), source.read(32)
+        if fmt == 'v3':
+            if source.read(32).hex() != binary_hash:
+                raise ValueError('V3 executable digest mismatch')
+            if source.read(4) != homes.to_bytes(4, 'little'):
+                raise ValueError('V3 home count mismatch')
+            source.seek(24 * homes, 1)
         if len(routes) != 32 or len(source.read(8)) != 8:
             raise ValueError('Truncated cache header')
     return dict(inputs=inputs.hex(), routes=routes.hex())
@@ -92,12 +107,13 @@ def prepare(shared, destination, binary, version, fmt='v3', *, expected_binary):
         pins = re.findall(r'^THEIA_FIELD_ROUTES_SHA256=([0-9a-f]{64})$', result.stdout, re.M)
         counts = re.findall(r'^verified_field_homes=([0-9]+)$', result.stdout, re.M)
         cache = staged / CACHE
-        proof = header(cache, fmt)
+        check_size(cache)
         if (len(pins) != 1 or len(counts) != 1 or int(counts[0]) <= 0
                 or (staged / METADATA).exists()
                 or payload_digest(staged, staged=True) != payload_hash
                 or digest(cache) != pins[0] or digest(binary) != binary_hash):
             raise ValueError('Server preparation output or binary identity mismatch')
+        proof = header(cache, fmt, binary_hash, int(counts[0]))
         metadata = {
             'schema': 2, 'cache_format': fmt, 'shared_sha256': payload_hash, **proof,
             'server_version': version, 'server_binary_sha256': binary_hash,
@@ -131,7 +147,7 @@ def prepare_pair(shared, destination, binary, version, *, expected_binary):
         if (any(v2[key] != v3[key] for key in keys)
                 or v2['field_routes_sha256'] == v3['field_routes_sha256']
                 or v3['field_routes_bytes'] - v2['field_routes_bytes']
-                != 4 + 24 * v2['verified_field_homes']):
+                != release_delta(v2['verified_field_homes'])):
             raise ValueError('Preparation runs disagree on inputs, routes, homes or layout')
         if destination.exists() or destination.is_symlink():
             raise FileExistsError(destination)

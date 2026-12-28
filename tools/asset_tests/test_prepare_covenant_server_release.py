@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.prepare_covenant_server_release import MAGIC, prepare
+from tools.prepare_covenant_server_release import MAGIC, header, prepare
 
 
 class ServerPreparationTests(unittest.TestCase):
@@ -21,7 +21,17 @@ class ServerPreparationTests(unittest.TestCase):
             binary.write_bytes(b'compiled server')
             expected_binary = sha256(binary.read_bytes()).hexdigest()
             destination = root / 'release'
-            artifact = MAGIC['v3'] + bytes(72)
+            artifact = (MAGIC['v3'] + bytes(64) + bytes.fromhex(expected_binary)
+                        + (2).to_bytes(4, 'little') + bytes(48 + 8))
+            sample = root / 'sample'
+            sample.write_bytes(artifact)
+            with self.assertRaisesRegex(ValueError, 'executable'):
+                header(sample, 'v3', '00' * 32, 2)
+            with self.assertRaisesRegex(ValueError, 'count'):
+                header(sample, 'v3', expected_binary, 1)
+            sample.write_bytes(artifact[:-1])
+            with self.assertRaisesRegex(ValueError, 'Truncated'):
+                header(sample, 'v3', expected_binary, 2)
             expected = sha256(artifact).hexdigest()
 
             def run(args, **kwargs):
