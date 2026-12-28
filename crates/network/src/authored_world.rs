@@ -168,16 +168,13 @@ impl Store {
         }
         let visual =
             content::read_bounded(&path(&root, "terrain.glb")?, MAX_AUTHORED_GLB_BYTES as u64)?;
-        if sha256(&visual) != terrain.visual_sha256 {
-            return Err("Authored visual changed after collision admission".into());
-        }
+        package.verify_authored_visual(&visual)?;
         let particles = if package.has_particle_catalog() {
             let bytes = content::read_bounded(
                 &path(&root, "particles/catalog.json")?,
                 crate::particle_content::MAX_CATALOG_BYTES,
             )?;
             let catalog = package.verify_particle_catalog(&bytes)?;
-            package.verify_visual_for_particle_catalog(&path(&root, "terrain.glb")?, &bytes)?;
             // Validate exact dependency bytes at startup, without renderer or simulation I/O.
             catalog.read_effects(&path(&root, "particles/effects")?)?;
             catalog.read_textures(&path(&root, "particles/textures")?)?;

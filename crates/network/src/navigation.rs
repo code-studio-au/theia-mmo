@@ -422,9 +422,11 @@ impl Store {
         Ok(tile)
     }
     pub fn verify(&self) -> Result<()> {
-        for tile in &self.manifest.tiles {
-            self.tile(tile.id)?;
-        }
+        // Presentation needs validation only. Drop decoded geometry on each
+        // worker immediately and report failures in manifest order.
+        theia_core::preparation::ordered(&self.manifest.tiles, |tile| {
+            self.tile(tile.id).map(drop)
+        })?;
         Ok(())
     }
 }
