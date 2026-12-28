@@ -4,7 +4,7 @@ use std::{
     io::Read,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use theia_realm_gateway::{
     Host, Instance, Release, Result,
@@ -34,23 +34,51 @@ struct Drain {
     at: u64,
 }
 
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(45);
+const SERVICE_EXIT_TIMEOUT: Duration = Duration::from_secs(45);
+
 fn read<T: DeserializeOwned>(file: &Path) -> Result<Option<T>> {
+    Ok(read_observation(file)?.map(|(value, _)| value))
+}
+
+fn read_observation<T: DeserializeOwned>(file: &Path) -> Result<Option<(T, SystemTime)>> {
     let file = match fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(file)
     {
-        Ok(file) if file.metadata()?.is_file() => file,
-        Ok(_) => return Err("Lifecycle observation is not a regular file".into()),
+        Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err("Lifecycle observation is not a regular file".into());
+    }
     let mut data = Vec::new();
     file.take(4097).read_to_end(&mut data)?;
     if data.len() > 4096 {
         return Err("Lifecycle observation is too large".into());
     }
-    Ok(Some(serde_json::from_slice(&data)?))
+    Ok(Some((serde_json::from_slice(&data)?, metadata.modified()?)))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum AfterFlush {
+    Wait,
+    PowerOff,
+    Fail,
+}
+
+fn after_flush(service_state: &[u8], flush_age: Duration, replaced: bool) -> AfterFlush {
+    if replaced {
+        return AfterFlush::Fail;
+    }
+    match service_state {
+        b"inactive\n" => AfterFlush::PowerOff,
+        b"active\n" | b"deactivating\n" if flush_age < SERVICE_EXIT_TIMEOUT => AfterFlush::Wait,
+        _ => AfterFlush::Fail,
+    }
 }
 
 fn publish(dir: &Path, name: &str, value: &impl Serialize) -> Result<()> {
@@ -113,8 +141,10 @@ impl Controller {
                 self.clear_drain(false).await?;
                 return Ok(false);
             };
-            let flushed = read::<Drain>(&self.dir.join("game/flushed.json"))?;
-            if flushed.as_ref() == Some(&request) {
+            if let Some((flushed, written)) =
+                read_observation::<Drain>(&self.dir.join("game/flushed.json"))?
+                && flushed == request
+            {
                 let service = tokio::process::Command::new("/usr/bin/systemctl")
                     .args([
                         "show",
@@ -127,16 +157,18 @@ impl Controller {
                 if !service.status.success() {
                     return Err("Could not verify the game service stopped".into());
                 }
-                match service.stdout.as_slice() {
-                    b"inactive\n" => (),
-                    b"active\n" | b"deactivating\n"
-                        if at.saturating_sub(request.at) < 45
-                            && !game.as_ref().is_some_and(|game| game.run != request.run) =>
-                    {
-                        return Ok(false);
-                    }
-                    _ => {
+                let flush_age = SystemTime::now().duration_since(written)?;
+                let replaced = game.as_ref().is_some_and(|game| game.run != request.run);
+                match after_flush(&service.stdout, flush_age, replaced) {
+                    AfterFlush::PowerOff => (),
+                    AfterFlush::Wait => return Ok(false),
+                    AfterFlush::Fail => {
                         self.clear_drain(true).await?;
+                        eprintln!(
+                            "Idle shutdown aborted after persistence flush: service_state={} flush_age_seconds={} game_replaced={replaced}",
+                            String::from_utf8_lossy(&service.stdout).trim(),
+                            flush_age.as_secs(),
+                        );
                         return Err("The game service did not stay stopped after the flush".into());
                     }
                 }
@@ -151,7 +183,7 @@ impl Controller {
                 return Ok(true);
             }
             let elapsed = at.saturating_sub(request.at);
-            if elapsed >= 45 {
+            if elapsed >= FLUSH_TIMEOUT.as_secs() {
                 self.clear_drain(true).await?;
                 eprintln!(
                     "Idle shutdown cancelled because the server did not confirm a complete persistence flush"
@@ -350,4 +382,41 @@ async fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flushed_drain_can_wait_past_the_original_deadline_for_systemd() {
+        // Sydney wrote its marker 17 seconds into the drain, then exited
+        // around second 47. The old single 45-second deadline aborted the stop.
+        let flush_age = Duration::from_secs(47 - 17);
+        assert_eq!(after_flush(b"active\n", flush_age, false), AfterFlush::Wait,);
+        assert_eq!(
+            after_flush(b"deactivating\n", flush_age, false),
+            AfterFlush::Wait,
+        );
+        assert_eq!(
+            after_flush(b"inactive\n", flush_age, false),
+            AfterFlush::PowerOff,
+        );
+    }
+
+    #[test]
+    fn a_stalled_failed_or_replaced_service_cannot_trigger_poweroff() {
+        assert_eq!(
+            after_flush(b"deactivating\n", SERVICE_EXIT_TIMEOUT, false),
+            AfterFlush::Fail,
+        );
+        assert_eq!(
+            after_flush(b"failed\n", Duration::ZERO, false),
+            AfterFlush::Fail,
+        );
+        assert_eq!(
+            after_flush(b"inactive\n", Duration::ZERO, true),
+            AfterFlush::Fail,
+        );
+    }
 }
