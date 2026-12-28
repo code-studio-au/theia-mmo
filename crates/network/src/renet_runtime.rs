@@ -14,6 +14,7 @@ pub mod player_life;
 pub mod progression;
 pub mod quest_journal;
 pub mod quest_lifecycle;
+mod target_updates;
 pub mod test_players;
 mod tickets;
 use crate::{
@@ -219,6 +220,7 @@ pub struct ServerStats {
     pub cast_requests_rejected: u64,
     pub cast_requests_ignored: u64,
     pub target_states_sent: u64,
+    pub target_states_deferred: u64,
     pub target_selections_accepted: u64,
     pub target_selections_rejected: u64,
     pub terrain_peak_resident: usize,
@@ -730,6 +732,16 @@ fn admit_peer(
     Ok(Some(peer))
 }
 
+// Only record the ephemeral world actor and transport metrics. Never log
+// admission data, endpoint addresses, account identifiers or message contents.
+fn log_close(server: &RenetServer, id: u64, actor: u64, cause: &'static str) {
+    let available = server.channel_available_memory(id, EVENT_CHANNEL);
+    eprintln!(
+        "peer_close actor={actor} cause={cause} event_free_bytes={available} rtt_ms={:.1}",
+        server.rtt(id) * 1000.
+    );
+}
+
 // Combat events are ordered gameplay data. A full reliable queue closes that
 // peer instead of silently dropping an event or coalescing through a death.
 fn retire_peers(
@@ -764,6 +776,7 @@ fn publish_progression(
             return Err("Earned progression owner failed".into());
         }
         if view.closed {
+            log_close(server, id, peer.actor, "progression_closed");
             retired.push(id);
             continue;
         }
@@ -805,6 +818,7 @@ fn publish_progression(
             };
             let bytes = state.encode(&owner.port.profile)?;
             if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+                log_close(server, id, peer.actor, "progression_backpressure");
                 retired.push(id);
                 continue;
             }
@@ -824,6 +838,7 @@ fn publish_progression(
             };
             let bytes = state.encode(profile)?;
             if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+                log_close(server, id, peer.actor, "quest_backpressure");
                 retired.push(id);
                 continue;
             }
@@ -834,6 +849,7 @@ fn publish_progression(
         if let Some(mode) = &mut owner.journal
             && !mode.publish(server, id, world, actor, &owner.port, stats)?
         {
+            log_close(server, id, peer.actor, "journal_backpressure");
             retired.push(id);
         }
         if let (Some(mode), Some(profile), Some(progress)) =
@@ -848,6 +864,7 @@ fn publish_progression(
                 stats,
             )?
         {
+            log_close(server, id, peer.actor, "quest_lifecycle_backpressure");
             retired.push(id);
         }
     }
@@ -926,13 +943,17 @@ fn publish_inventory(
                 .ok_or("Inventory actor missing")?,
         )? {
             inventory::View::Loading => {}
-            inventory::View::Closed => retired.push(id),
+            inventory::View::Closed => {
+                log_close(server, id, peer.actor, "inventory_closed");
+                retired.push(id);
+            }
             inventory::View::State(state) => {
                 let bytes = match &inventory.port.documents {
                     Some(documents) => state.encode_with_documents(documents)?,
                     None => state.encode(&inventory.port.catalog, inventory.port.hash)?,
                 };
                 if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+                    log_close(server, id, peer.actor, "inventory_backpressure");
                     stats.inventory_backpressure_disconnects += 1;
                     retired.push(id);
                     continue;
@@ -951,6 +972,7 @@ fn publish_inventory(
                 .ok_or("Reward profile missing")?;
             let bytes = view.encode(profile.catalog(), profile.hash())?;
             if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+                log_close(server, id, peer.actor, "rewards_backpressure");
                 stats.inventory_backpressure_disconnects += 1;
                 retired.push(id);
                 continue;
@@ -1093,6 +1115,7 @@ fn publish_appearance(
         }
         let bytes = view.encode(&inventory.port.catalog, inventory.port.hash)?;
         if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+            log_close(server, id, peer.actor, "appearance_backpressure");
             stats.inventory_backpressure_disconnects += 1;
             slow.push(id);
             continue;
@@ -1168,6 +1191,7 @@ fn publish_combat_events(
                 batch.encode(catalog)?
             };
             if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+                log_close(server, id, peer.actor, "combat_events_backpressure");
                 slow.push(id);
                 break;
             }
@@ -1208,6 +1232,7 @@ fn publish_status_state(
         }
         let bytes = view.encode(catalog)?;
         if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+            log_close(server, id, peer.actor, "status_backpressure");
             slow.push(id);
             continue;
         }
@@ -1242,6 +1267,7 @@ fn publish_melee_state(
         }
         let bytes = crate::combat_wire::melee::encode_state(&view, catalog)?;
         if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+            log_close(server, id, peer.actor, "melee_backpressure");
             slow.push(id);
             continue;
         }
@@ -1279,6 +1305,7 @@ fn publish_combat_state(
         }
         let bytes = view.encode(catalog)?;
         if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+            log_close(server, id, peer.actor, "combat_state_backpressure");
             slow.push(id);
             continue;
         }
@@ -1344,7 +1371,10 @@ async fn run_server_inner(
                 previous_scheduled = Some(scheduled);
                 let mut revoked = Vec::new();
                 for (&id, peer) in &peers {
-                    if let Some(admission) = &peer.admission && !admission.live()? { revoked.push(id); }
+                    if let Some(admission) = &peer.admission && !admission.live()? {
+                        log_close(&server, id, peer.actor, "admission_revoked");
+                        revoked.push(id);
+                    }
                 }
                 retire_peers(&mut server, &mut peers, &mut world, &revoked)?;
                 for peer in peers.values_mut() {
@@ -1382,14 +1412,7 @@ async fn run_server_inner(
                     if world.targeting_enabled() {
                         let view = crate::targeting_wire::State::new(world.epoch(), snapshot.tick,
                             peer.target_sequence, peer.target_accepted, world.targeting_snapshot(peer.actor).unwrap());
-                        if peer.target_sent.as_ref().is_none_or(|old| !old.same_view(&view)) {
-                            let bytes = view.encode()?;
-                            if server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
-                                server.send_message(id, EVENT_CHANNEL, bytes);
-                                peer.target_sent = Some(view);
-                                stats.target_states_sent += 1;
-                            }
-                        }
+                        target_updates::publish(&mut server, id, &mut peer.target_sent, view, &mut stats)?;
                     }
                     if let Some(report) = &peer.pending_chunk_ack {
                         let bytes = encode(&ChunkEvent::Ack(ChunkAck::new(report, snapshot.tick)))?;
@@ -1447,11 +1470,12 @@ async fn run_server_inner(
                         ServerEvent::ClientConnected { client_id } => {
                             confirmations.connected(client_id, current, &mut server);
                         }
-                        ServerEvent::ClientDisconnected { client_id, .. } => {
+                        ServerEvent::ClientDisconnected { client_id, reason } => {
                             confirmations.disconnected(client_id);
                             pending.remove(&client_id);
                             if let Some(bridge)=&mut checkpoints {stats.checkpoint_publications+=u64::from(bridge.capture(&world,&peers));}
                             if let Some(peer) = peers.remove(&client_id) {
+                                eprintln!("peer_closed actor={} transport=renet reason={reason:?}", peer.actor);
                                 admissions::capture(&world,&peer)?;
                                 world.leave(peer.actor); println!("player_leave id={} transport=renet", peer.actor);
                             }
@@ -1512,12 +1536,12 @@ async fn run_server_inner(
                 let mut retired_combat_peers = Vec::new();
                 for (&id, peer) in &mut peers {
                     if let Some(admission) = &peer.admission && !admission.live()? {
-                        server.disconnect(id); retired_combat_peers.push(id); continue;
+                        log_close(&server, id, peer.actor, "admission_revoked"); server.disconnect(id); retired_combat_peers.push(id); continue;
                     }
                     if current.duration_since(peer.period) >= Duration::from_secs(1) { peer.period = current; peer.received = 0; peer.cast_requests = 0; peer.inventory_requests = 0; peer.lifecycle_requests = 0; }
                     if public_presentation_enabled && let Some(bytes)=server.receive_message(id, CRITICAL_PRESENTATION_CHANNEL) {
                         if crate::avatar_life_wire::is_state(&bytes) {stats.avatar_life_uploads_rejected+=1;} else {stats.public_attack_uploads_rejected+=1;}
-                        server.disconnect(id); retired_combat_peers.push(id); continue;
+                        log_close(&server, id, peer.actor, "invalid_presentation"); server.disconnect(id); retired_combat_peers.push(id); continue;
                     }
                     let mut controls = 0;
                     let mut invalid_control = false;
@@ -1660,17 +1684,17 @@ async fn run_server_inner(
                         }
                     }
                     stats.max_control_batch = stats.max_control_batch.max(controls);
-                    if invalid_control { peer.latest = None; server.disconnect(id); if world.combat_enabled() { retired_combat_peers.push(id); } continue; }
+                    if invalid_control { peer.latest = None; log_close(&server, id, peer.actor, "invalid_control"); server.disconnect(id); if world.combat_enabled() { retired_combat_peers.push(id); } continue; }
                     let mut batch = 0;
                     for _ in 0..32 {
                         let Some(bytes) = server.receive_message(id, MOVEMENT_CHANNEL) else { break; };
                         peer.received += 1;
                         batch += 1; stats.received_inputs += 1;
-                        if peer.received > 180 { stats.rejected_inputs += 1; peer.latest = None; server.disconnect(id); break; }
+                        if peer.received > 180 { stats.rejected_inputs += 1; peer.latest = None; log_close(&server, id, peer.actor, "input_limit"); server.disconnect(id); break; }
                         if world.prediction_enabled() {
                             match if world.classic_enabled() {crate::classic_wire::decode_commands(&bytes)} else {crate::prediction_wire::Commands::decode(&bytes)} {
                                 Ok(packet) => {stats.queued_commands += world.command(peer.actor,&packet) as u64;}
-                                Err(_) => {stats.rejected_inputs += 1; server.disconnect(id); break;}
+                                Err(_) => {stats.rejected_inputs += 1; log_close(&server, id, peer.actor, "invalid_command"); server.disconnect(id); break;}
                             }
                             continue;
                         }
@@ -1679,7 +1703,7 @@ async fn run_server_inner(
                                 if input.epoch != world.epoch() { stats.rejected_inputs += 1; continue; }
                                 if peer.latest.is_none_or(|old| input.sequence > old.sequence) { peer.latest = Some(input); }
                             }
-                            Err(_) => { stats.rejected_inputs += 1; peer.latest = None; server.disconnect(id); break; }
+                            Err(_) => { stats.rejected_inputs += 1; peer.latest = None; log_close(&server, id, peer.actor, "invalid_input"); server.disconnect(id); break; }
                         }
                     }
                     stats.max_input_batch = stats.max_input_batch.max(batch);
@@ -1731,6 +1755,13 @@ async fn run_server_inner(
     let final_capture = peers
         .values()
         .try_for_each(|peer| admissions::capture(&world, peer));
+    if !peers.is_empty() {
+        eprintln!(
+            "realm_close active_peers={} failed={}",
+            peers.len(),
+            result.is_err()
+        );
+    }
     transport.disconnect_all(&mut server);
     pending.clear();
     peers.clear();
