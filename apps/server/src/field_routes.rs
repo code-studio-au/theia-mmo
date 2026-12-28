@@ -1,6 +1,11 @@
-//! Optional, operator-pinned patrols for cold starts on the development host.
+//! Optional, operator-pinned field homes and patrols for development host starts.
 //! Neither map metadata nor a client can opt the authority into this path.
-use std::{fs::OpenOptions, io::Write, path::Path, sync::Arc};
+use std::{
+    fs::{File, OpenOptions},
+    io::{BufRead, BufReader, Write},
+    path::Path,
+    sync::Arc,
+};
 use theia_network::{
     Result, authored_world, procedural, simulation::population::configuration::Loaded, terrain,
 };
@@ -8,12 +13,26 @@ use theia_network::{
 const PIN: &str = "THEIA_FIELD_ROUTES_SHA256";
 const FILE: &str = "field-routes.bin";
 
+fn executable_digest() -> Result<[u8; 32]> {
+    let mut file = BufReader::new(File::open(std::env::current_exe()?)?);
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+    loop {
+        let bytes = file.fill_buf()?;
+        if bytes.is_empty() {
+            return Ok(digest.finish().as_ref().try_into()?);
+        }
+        digest.update(bytes);
+        let count = bytes.len();
+        file.consume(count);
+    }
+}
+
 pub(super) fn prepare(package: &Path) -> Result<()> {
     let store = authored_world::Store::open(&package.join("world"))?;
     let source = procedural::Source::Authored(Arc::new(store));
     // The offline command always computes and validates every excursion.
     let loaded = Loaded::open(&package.join("population.json"), &source)?;
-    let bytes = loaded.field_cache_bytes()?;
+    let bytes = loaded.release_field_cache_bytes(executable_digest()?)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -43,7 +62,13 @@ pub(super) fn load(path: &Path, source: &procedural::Source) -> Result<Loaded> {
         return Loaded::open(path, source);
     };
     let expected = parse_pin(pin.to_str().ok_or("Invalid field route pin encoding")?)?;
-    let loaded = Loaded::open_with_field_cache(path, source, &path.with_file_name(FILE), expected)?;
+    let loaded = Loaded::open_with_release_field_cache(
+        path,
+        source,
+        &path.with_file_name(FILE),
+        expected,
+        executable_digest()?,
+    )?;
     println!("verified_field_homes={}", loaded.field_routes().len());
     Ok(loaded)
 }
@@ -78,15 +103,27 @@ mod tests {
         let source = procedural::Source::Authored(Arc::new(store));
         let base = targeting::profile_identity(source.identity());
         let checked = Loaded::open(&path, &source)?;
-        let bytes = checked.field_cache_bytes()?;
+        let build = [7; 32];
+        let bytes = checked.release_field_cache_bytes(build)?;
         let cache = std::env::temp_dir().join(format!("theia-patrols-{}.bin", std::process::id()));
         OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&cache)?
             .write_all(&bytes)?;
-        let result = Loaded::open_with_field_cache(&path, &source, &cache, terrain::sha256(&bytes));
+        let load = |build| {
+            Loaded::open_with_release_field_cache(
+                &path,
+                &source,
+                &cache,
+                terrain::sha256(&bytes),
+                build,
+            )
+        };
+        let result = load(build);
+        let mismatched = load([8; 32]);
         std::fs::remove_file(cache)?;
+        assert!(mismatched.is_err());
         let loaded = result?;
         assert!(!loaded.field_routes().is_empty());
         assert_eq!(loaded.count(), checked.count());
@@ -98,6 +135,7 @@ mod tests {
         let client = Presentation::open(&path, &source)?;
         assert_eq!(loaded.profile_identity(base), client.identity());
         assert!(loaded.field_cache_bytes().is_err());
+        assert!(loaded.release_field_cache_bytes(build).is_err());
         Ok(())
     }
 }

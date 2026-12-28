@@ -6,6 +6,8 @@ use crate::terrain::sha256;
 use theia_zone::{Zone, spawn_groups::SpawnGroup};
 
 const MAGIC: &[u8] = b"theia-field-excursions-v2\0";
+const RELEASE_MAGIC: &[u8] = b"theia-field-excursions-v3\0";
+const POSITION_BYTES: usize = 3 * size_of::<f64>();
 pub(super) const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(super) fn roaming(group: &SpawnGroup) -> bool {
@@ -18,16 +20,39 @@ pub(super) struct Group {
     pub(super) slots: std::ops::Range<usize>,
 }
 
+pub(super) struct ReleaseHomes<'a> {
+    pub(super) build: [u8; 32],
+    pub(super) feet: &'a [GlobalPosition],
+}
+
 pub(super) fn encode(
     inputs: [u8; 32],
     routes: [u8; 32],
     field: &[Vec<Vec<GlobalPosition>>],
     groups: &[Group],
     all: &[Vec<Vec<GlobalPosition>>],
+    release: Option<ReleaseHomes<'_>>,
 ) -> Result<Vec<u8>> {
-    let mut bytes = MAGIC.to_vec();
+    let mut bytes = if release.is_some() {
+        RELEASE_MAGIC
+    } else {
+        MAGIC
+    }
+    .to_vec();
     bytes.extend(inputs);
     bytes.extend(routes);
+    if let Some(release) = release {
+        if release.feet.len() != field.len() || field.len() > crate::targeting::MAX_FIELD_HOMES {
+            return Err("Release cache field home count mismatch".into());
+        }
+        bytes.extend(release.build);
+        bytes.extend(u32::try_from(release.feet.len())?.to_le_bytes());
+        for point in release.feet {
+            for value in point.metres() {
+                bytes.extend(value.to_le_bytes());
+            }
+        }
+    }
     bytes.extend(u32::try_from(groups.len())?.to_le_bytes());
     for group in groups {
         bytes.extend(group.id.to_le_bytes());
@@ -91,22 +116,66 @@ fn position(bytes: &mut &[u8]) -> Result<GlobalPosition> {
 pub(super) struct Cache<'a> {
     pub(super) inputs: [u8; 32],
     pub(super) routes: [u8; 32],
+    checked_feet: Option<&'a [u8]>,
     body: &'a [u8],
 }
 
 impl<'a> Cache<'a> {
-    pub(super) fn parse(bytes: &'a [u8], expected: [u8; 32]) -> Result<Self> {
+    pub(super) fn parse(
+        bytes: &'a [u8],
+        expected: [u8; 32],
+        build: Option<[u8; 32]>,
+    ) -> Result<Self> {
         if sha256(bytes) != expected {
             return Err("Field cache differs from the trusted release pin".into());
         }
-        let mut body = bytes
-            .strip_prefix(MAGIC)
-            .ok_or("Unknown field cache format")?;
+        let (mut body, release) = if let Some(body) = bytes.strip_prefix(RELEASE_MAGIC) {
+            (body, true)
+        } else {
+            (
+                bytes
+                    .strip_prefix(MAGIC)
+                    .ok_or("Unknown field cache format")?,
+                false,
+            )
+        };
+        let inputs = take(&mut body)?;
+        let routes = take(&mut body)?;
+        let checked_feet = if release {
+            if Some(take(&mut body)?) != build {
+                return Err("Field cache belongs to a different server executable".into());
+            }
+            let count = u32::from_le_bytes(take(&mut body)?) as usize;
+            if count > crate::targeting::MAX_FIELD_HOMES {
+                return Err("Release cache exceeds the field home limit".into());
+            }
+            let (feet, rest) = body
+                .split_at_checked(count * POSITION_BYTES)
+                .ok_or("Truncated checked field homes")?;
+            body = rest;
+            Some(feet)
+        } else {
+            None
+        };
         Ok(Self {
-            inputs: take(&mut body)?,
-            routes: take(&mut body)?,
+            inputs,
+            routes,
+            checked_feet,
             body,
         })
+    }
+
+    pub(super) fn checked_feet(&self, count: usize) -> Result<Option<Vec<GlobalPosition>>> {
+        let Some(mut feet) = self.checked_feet else {
+            return Ok(None);
+        };
+        if feet.len() / POSITION_BYTES != count {
+            return Err("Release cache field home count mismatch".into());
+        }
+        (0..count)
+            .map(|_| position(&mut feet))
+            .collect::<Result<Vec<_>>>()
+            .map(Some)
     }
 
     /// A failed first anchor can change the selected homes. Replay exactly
@@ -258,11 +327,11 @@ mod tests {
         routes: [u8; 32],
         field: &[Vec<Vec<GlobalPosition>>],
     ) -> Result<Vec<u8>> {
-        encode(inputs, routes, field, &[], &[])
+        encode(inputs, routes, field, &[], &[], None)
     }
 
     fn decode_field(bytes: &[u8], pin: [u8; 32]) -> Result<Cache<'_>> {
-        let mut cache = Cache::parse(bytes, pin)?;
+        let mut cache = Cache::parse(bytes, pin, None)?;
         cache.anchors(&Zone::default(), &mut [])?;
         Ok(cache)
     }
@@ -316,6 +385,7 @@ mod tests {
             let mut cache = Cache {
                 inputs: [0; 32],
                 routes: [0; 32],
+                checked_feet: None,
                 body,
             };
             let mut binding = binding();
@@ -344,8 +414,8 @@ mod tests {
             anchor: [0.; 3],
             slots: 0..1,
         }];
-        let bytes = encode([0; 32], [0; 32], &[], &groups, &result.roaming).unwrap();
-        let mut cache = Cache::parse(&bytes, sha256(&bytes)).unwrap();
+        let bytes = encode([0; 32], [0; 32], &[], &groups, &result.roaming, None).unwrap();
+        let mut cache = Cache::parse(&bytes, sha256(&bytes), None).unwrap();
         let request = authoring::GroupRequest {
             group: &group,
             definition: result.definition,
@@ -353,6 +423,39 @@ mod tests {
         };
         let err = cache.anchors(&Zone::default(), &mut [request]).unwrap_err();
         assert!(err.to_string().contains("roster"));
+    }
+
+    #[test]
+    fn checked_homes_require_the_same_executable_pin_and_order() {
+        let field = [vec![], vec![]];
+        let feet = [point(17., -0.), point(-40., 2.)];
+        let build = [1; 32];
+        let bytes = encode(
+            [2; 32],
+            [3; 32],
+            &field,
+            &[],
+            &[],
+            Some(ReleaseHomes { build, feet: &feet }),
+        )
+        .unwrap();
+        let pin = sha256(&bytes);
+        let cache = Cache::parse(&bytes, pin, Some(build)).unwrap();
+        let restored = cache.checked_feet(feet.len()).unwrap().unwrap();
+        assert_eq!(restored, feet);
+        assert!(restored[0].metres()[1].is_sign_negative());
+        assert!(cache.checked_feet(1).is_err());
+        assert!(Cache::parse(&bytes, pin, None).is_err());
+        assert!(Cache::parse(&bytes, pin, Some([0; 32])).is_err());
+
+        let mut changed = bytes.clone();
+        changed[RELEASE_MAGIC.len() + 3 * 32 + size_of::<u32>()..][..size_of::<f64>()]
+            .copy_from_slice(&f64::NAN.to_le_bytes());
+        assert!(Cache::parse(&changed, pin, Some(build)).is_err());
+        let corrupt = Cache::parse(&changed, sha256(&changed), Some(build)).unwrap();
+        assert!(corrupt.checked_feet(feet.len()).is_err());
+        let truncated = &bytes[..RELEASE_MAGIC.len() + 3 * 32 + size_of::<u32>() + 1];
+        assert!(Cache::parse(truncated, sha256(truncated), Some(build)).is_err());
     }
 
     #[test]

@@ -17,19 +17,53 @@ pub struct FieldReport {
 }
 
 impl Checks<'_> {
+    /// Restore the exact ordered feet from a release artifact verified by the
+    /// population loader. Build the collision patches required by live actors.
+    pub(crate) fn restore_field(
+        &self,
+        prepared: &mut Prepared,
+        proposals: &[Proposal],
+        feet: Vec<GlobalPosition>,
+    ) -> Result<FieldReport> {
+        self.check_field_capacity(prepared, proposals.len())?;
+        if feet.len() != proposals.len() {
+            return Err("Checked field home count mismatch".into());
+        }
+        let existing: BTreeSet<_> = prepared.patches.iter().map(|patch| patch.owner).collect();
+        let owners = feet
+            .iter()
+            .map(|&point| procedural::owner(point).ok_or("Invalid cached field owner"))
+            .collect::<std::result::Result<BTreeSet<_>, _>>()?;
+        let mut ground = self.grounding_shared();
+        for &owner in owners.difference(&existing) {
+            ground.patch(owner)?;
+        }
+        prepared.points.extend(feet);
+        prepared.patches.extend(ground.patches());
+        Ok(FieldReport {
+            accepted: proposals.to_vec(),
+            ..FieldReport::default()
+        })
+    }
+
+    fn check_field_capacity(&self, prepared: &Prepared, count: usize) -> Result<()> {
+        if prepared.source != self.store.identity()
+            || prepared.navigation != self.navigation
+            || count > targeting::MAX_FIELD_HOMES
+            || prepared.points.len() + count > targeting::MAX_POPULATION
+        {
+            return Err("Field population exceeds its checked world or capacity".into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn field(
         &self,
         prepared: &mut Prepared,
         proposals: &[Proposal],
         strict: bool,
     ) -> Result<FieldReport> {
-        if prepared.source != self.store.identity()
-            || prepared.navigation != self.navigation
-            || proposals.len() > targeting::MAX_FIELD_HOMES
-            || prepared.points.len() + proposals.len() > targeting::MAX_POPULATION
-        {
-            return Err("Field population exceeds its checked world or capacity".into());
-        }
+        self.check_field_capacity(prepared, proposals.len())?;
         let mut report = FieldReport::default();
         if proposals.is_empty() {
             return Ok(report);

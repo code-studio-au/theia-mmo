@@ -88,7 +88,7 @@ the game systemd unit, release deployment, Cognito and the wake/idle controller
 are separate steps. The game and account endpoints remain closed until remote
 admission and TLS have been qualified.
 
-## Prepare field patrols before deploying a realm
+## Validate field homes and patrols once per server build
 
 For a schema 4 world with individual patrols, run the release server on the
 trusted build machine against a fresh copy of the server package. The command
@@ -103,26 +103,31 @@ strip --strip-all --remove-section=.debug_gdb_scripts --remove-section=.comment 
 sha256sum "$PACKAGE/theia-server" "$PACKAGE/field-routes.bin"
 ```
 
-The command verifies the terrain, collision, homes and every excursion,
-creates `field-routes.bin` beside `population.json` and prints
+The command checks every field home's navigation, collision support and spacing,
+validates the patrols, and records the exact checked positions and excursions
+in `field-routes.bin` beside `population.json`. It binds them to the SHA-256
+of the executable that performed the checks and prints
 `THEIA_FIELD_ROUTES_SHA256`. Record the printed value independently in the
 deployment configuration. Install the file read-only for the game service.
 Use a systemd service drop-in with `Environment=THEIA_FIELD_ROUTES_SHA256=<digest>`
 from the trusted build. Never take this pin from the incoming map or a client.
 
-On boot the server checks navigation, placement, spacing and the full
-population identity. For roaming groups it uses the successful access point
-from the offline run, checks access and placement again and verifies each
-restored excursion against the camp boundary and home radius. Fixed patrol
-paths, primary spawn and escort preparation still run on the server. A bad
-pin, changed input or inconsistent route aborts startup before admission.
-Without the environment variable the server computes all routes itself.
-Regenerate the file and pin on each release. Roll back the pin with its
+On boot, the server verifies the pin, executable, and population input and
+route identities. It verifies navigation tiles and builds the live query and
+collision patches. The startup log `reused_validated_field_homes` records
+the number of field homes restored without repeating the per-home geometry,
+navigation or spacing checks. Authored camps, fixed patrol paths, the primary
+spawn and escorts still go through their normal preparation. A bad pin,
+changed input, missing dependency or inconsistent route aborts startup before
+admission. Older patrol caches still run the live field home checks. Without
+the environment variable the server computes all homes and routes itself.
+Run preparation after the final binary is built and stripped. Regenerate the
+file and pin whenever the binary or inputs change. Roll back the pin with its
 matching server package.
 
 Before switching the active release, check the reported world identity against
-the exported client and time startup with low CPU credits. Allow for instance
-boot time within the launcher's 300-second wake window.
+the exported client and time startup on the realm instance. Allow for instance
+boot time within the launcher's initial 300-second wake window.
 
 ## Validate the template
 
