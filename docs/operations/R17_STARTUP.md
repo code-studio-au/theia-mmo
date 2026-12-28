@@ -5,6 +5,8 @@ qualification procedure for P4-03, P4-07 and P5-23. Keep the current release,
 its binary, independent pins and rollback artifacts intact. Qualify the five additional
 products and review the evidence before considering a release.
 
+See the [four-mode Linux measurements and limitations](R17_STARTUP_EVIDENCE.md).
+
 ## What the three runs measure
 
 | Mode | Server input | Work at startup |

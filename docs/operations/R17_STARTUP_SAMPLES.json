@@ -1,0 +1,1520 @@
+{
+  "bytes": {
+    "catalogue.json": 7280,
+    "collision.json": 626080,
+    "navigation.json": 22809861,
+    "placement.json": 801452,
+    "travel.json": 20414
+  },
+  "revision": "b59e6bd26dea6fb4c808daf9102fc46a73b333cb",
+  "samples": [
+    {
+      "account_game_ready_ms": 93561.614,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 4113,
+        "field_projection": 4857247,
+        "field_proposals": 10600,
+        "field_spacing": 81431,
+        "navigation_links": 4078060,
+        "navigation_meshes": 1660631,
+        "navigation_tiles": 2664809,
+        "population_assets": 25730,
+        "zone_ground": 939089,
+        "zone_parse": 37103,
+        "zone_validate": 157698
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "none",
+      "peak_rss_kib": 2981600,
+      "population_load_ms": {
+        "feet": 20868,
+        "groups": 15917,
+        "inputs": 1188,
+        "navigation": 9592,
+        "primary_escorts": 9713,
+        "routes": 87295
+      },
+      "population_ms": 87905,
+      "ready_ms": 93579.995,
+      "round": 1,
+      "startup_ms": {
+        "actors": 91315,
+        "contacts": 92997,
+        "contacts_start": 92024,
+        "follow": 93434,
+        "follow_start": 93035,
+        "persistence": 93526,
+        "persistence_start": 93496,
+        "population_loaded": 90037,
+        "population_start": 2132,
+        "registries": 93495,
+        "terrain_collision": 2126,
+        "terrain_start": 0,
+        "world": 2132
+      }
+    },
+    {
+      "account_game_ready_ms": 21092.949,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 10762,
+        "field_projection": 4606862,
+        "field_proposals": 16156,
+        "field_spacing": 80423,
+        "navigation_links": 4067809,
+        "navigation_meshes": 1096779,
+        "navigation_tiles": 2776987,
+        "population_assets": 93190,
+        "zone_ground": 1019347,
+        "zone_parse": 70854,
+        "zone_validate": 64168
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "v2",
+      "peak_rss_kib": 2974568,
+      "population_load_ms": {
+        "feet": 15761,
+        "groups": 11054,
+        "inputs": 1281,
+        "navigation": 9223,
+        "primary_escorts": 9345,
+        "routes": 15895
+      },
+      "population_ms": 16775,
+      "ready_ms": 21109.546,
+      "round": 1,
+      "startup_ms": {
+        "actors": 18885,
+        "contacts": 20513,
+        "contacts_start": 19542,
+        "follow": 20967,
+        "follow_start": 20549,
+        "persistence": 21068,
+        "persistence_start": 21046,
+        "population_loaded": 18225,
+        "population_start": 1449,
+        "registries": 21046,
+        "terrain_collision": 1446,
+        "terrain_start": 0,
+        "world": 1449
+      }
+    },
+    {
+      "account_game_ready_ms": 15752.358,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 1605733,
+        "field_projection": 6840,
+        "field_proposals": 9644,
+        "field_spacing": 46701,
+        "navigation_links": 3702329,
+        "navigation_meshes": 666526,
+        "navigation_tiles": 2087917,
+        "population_assets": 29054,
+        "zone_ground": 563845,
+        "zone_parse": 43461,
+        "zone_validate": 52975
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "v3",
+      "peak_rss_kib": 2975624,
+      "population_load_ms": {
+        "feet": 10903,
+        "groups": 9227,
+        "inputs": 718,
+        "navigation": 7175,
+        "primary_escorts": 7291,
+        "routes": 11016
+      },
+      "population_ms": 11825,
+      "ready_ms": 15755.503,
+      "round": 1,
+      "startup_ms": {
+        "actors": 13681,
+        "contacts": 15218,
+        "contacts_start": 14314,
+        "follow": 15655,
+        "follow_start": 15251,
+        "persistence": 15737,
+        "persistence_start": 15715,
+        "population_loaded": 13036,
+        "population_start": 1211,
+        "registries": 15714,
+        "terrain_collision": 1207,
+        "terrain_start": 0,
+        "world": 1211
+      }
+    },
+    {
+      "account_game_ready_ms": 13590.871,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 1371794,
+        "field_projection": 1152,
+        "field_proposals": 10205,
+        "field_spacing": 39100,
+        "navigation_links": 3679008,
+        "navigation_meshes": 566289,
+        "navigation_tiles": 2015056,
+        "population_assets": 38116,
+        "zone_ground": 935330,
+        "zone_parse": 32924,
+        "zone_validate": 42367
+      },
+      "domains": {
+        "catalogue": {
+          "compute_us": 0,
+          "hits": 4,
+          "misses": 0
+        },
+        "collision": {
+          "compute_us": 0,
+          "hits": 4491,
+          "misses": 0
+        },
+        "navigation": {
+          "compute_us": 0,
+          "hits": 4609,
+          "misses": 0
+        },
+        "placement": {
+          "compute_us": 0,
+          "hits": 774,
+          "misses": 0
+        },
+        "travel": {
+          "compute_us": 0,
+          "hits": 9,
+          "misses": 0
+        }
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "prepared",
+      "peak_rss_kib": 2994360,
+      "population_load_ms": {
+        "feet": 9274,
+        "groups": 7848,
+        "inputs": 1069,
+        "navigation": 7330,
+        "primary_escorts": 7379,
+        "routes": 9369
+      },
+      "population_ms": 9875,
+      "ready_ms": 13592.094,
+      "round": 1,
+      "startup_ms": {
+        "actors": 11844,
+        "contacts": 13432,
+        "contacts_start": 12517,
+        "follow": 13507,
+        "follow_start": 13462,
+        "persistence": 13580,
+        "persistence_start": 13568,
+        "population_loaded": 11278,
+        "population_start": 1402,
+        "registries": 13564,
+        "terrain_collision": 1400,
+        "terrain_start": 131,
+        "world": 1402
+      },
+      "verify_ms": 131
+    },
+    {
+      "account_game_ready_ms": 17366.082,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 6233,
+        "field_projection": 4110883,
+        "field_proposals": 10335,
+        "field_spacing": 88968,
+        "navigation_links": 3705770,
+        "navigation_meshes": 638187,
+        "navigation_tiles": 1818814,
+        "population_assets": 24884,
+        "zone_ground": 431235,
+        "zone_parse": 32420,
+        "zone_validate": 39171
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "v2",
+      "peak_rss_kib": 2974844,
+      "population_load_ms": {
+        "feet": 12759,
+        "groups": 8545,
+        "inputs": 545,
+        "navigation": 6708,
+        "primary_escorts": 6829,
+        "routes": 12870
+      },
+      "population_ms": 13512,
+      "ready_ms": 17368.013,
+      "round": 2,
+      "startup_ms": {
+        "actors": 15104,
+        "contacts": 16733,
+        "contacts_start": 15788,
+        "follow": 17281,
+        "follow_start": 16765,
+        "persistence": 17354,
+        "persistence_start": 17346,
+        "population_loaded": 14446,
+        "population_start": 933,
+        "registries": 17346,
+        "terrain_collision": 931,
+        "terrain_start": 0,
+        "world": 933
+      }
+    },
+    {
+      "account_game_ready_ms": 15622.861,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 1913532,
+        "field_projection": 2356,
+        "field_proposals": 13883,
+        "field_spacing": 67699,
+        "navigation_links": 3777021,
+        "navigation_meshes": 769648,
+        "navigation_tiles": 1945344,
+        "population_assets": 38576,
+        "zone_ground": 486331,
+        "zone_parse": 50356,
+        "zone_validate": 89606
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "v3",
+      "peak_rss_kib": 2975616,
+      "population_load_ms": {
+        "feet": 10986,
+        "groups": 8987,
+        "inputs": 695,
+        "navigation": 7188,
+        "primary_escorts": 7299,
+        "routes": 11100
+      },
+      "population_ms": 11886,
+      "ready_ms": 15651.701,
+      "round": 2,
+      "startup_ms": {
+        "actors": 13511,
+        "contacts": 15094,
+        "contacts_start": 14155,
+        "follow": 15531,
+        "follow_start": 15128,
+        "persistence": 15611,
+        "persistence_start": 15591,
+        "population_loaded": 12830,
+        "population_start": 943,
+        "registries": 15591,
+        "terrain_collision": 941,
+        "terrain_start": 0,
+        "world": 943
+      }
+    },
+    {
+      "account_game_ready_ms": 14541.578,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 1933145,
+        "field_projection": 6211,
+        "field_proposals": 9620,
+        "field_spacing": 63716,
+        "navigation_links": 4251219,
+        "navigation_meshes": 637211,
+        "navigation_tiles": 1831032,
+        "population_assets": 24471,
+        "zone_ground": 613767,
+        "zone_parse": 38547,
+        "zone_validate": 50352
+      },
+      "domains": {
+        "catalogue": {
+          "compute_us": 0,
+          "hits": 4,
+          "misses": 0
+        },
+        "collision": {
+          "compute_us": 0,
+          "hits": 4491,
+          "misses": 0
+        },
+        "navigation": {
+          "compute_us": 0,
+          "hits": 4609,
+          "misses": 0
+        },
+        "placement": {
+          "compute_us": 0,
+          "hits": 774,
+          "misses": 0
+        },
+        "travel": {
+          "compute_us": 0,
+          "hits": 9,
+          "misses": 0
+        }
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "prepared",
+      "peak_rss_kib": 2995064,
+      "population_load_ms": {
+        "feet": 10176,
+        "groups": 8157,
+        "inputs": 749,
+        "navigation": 7469,
+        "primary_escorts": 7519,
+        "routes": 10276
+      },
+      "population_ms": 10967,
+      "ready_ms": 14542.903,
+      "round": 2,
+      "startup_ms": {
+        "actors": 12802,
+        "contacts": 14372,
+        "contacts_start": 13433,
+        "follow": 14454,
+        "follow_start": 14403,
+        "persistence": 14528,
+        "persistence_start": 14519,
+        "population_loaded": 12225,
+        "population_start": 1257,
+        "registries": 14516,
+        "terrain_collision": 1254,
+        "terrain_start": 111,
+        "world": 1257
+      },
+      "verify_ms": 111
+    },
+    {
+      "account_game_ready_ms": 97741.319,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 4948,
+        "field_projection": 4790421,
+        "field_proposals": 17064,
+        "field_spacing": 35907,
+        "navigation_links": 4066518,
+        "navigation_meshes": 852887,
+        "navigation_tiles": 1955679,
+        "population_assets": 69077,
+        "zone_ground": 832435,
+        "zone_parse": 35442,
+        "zone_validate": 52219
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "none",
+      "peak_rss_kib": 2982168,
+      "population_load_ms": {
+        "feet": 19335,
+        "groups": 14498,
+        "inputs": 1017,
+        "navigation": 7893,
+        "primary_escorts": 8011,
+        "routes": 92416
+      },
+      "population_ms": 93079,
+      "ready_ms": 97756.13,
+      "round": 2,
+      "startup_ms": {
+        "actors": 95559,
+        "contacts": 97167,
+        "contacts_start": 96213,
+        "follow": 97636,
+        "follow_start": 97207,
+        "persistence": 97720,
+        "persistence_start": 97698,
+        "population_loaded": 94384,
+        "population_start": 1304,
+        "registries": 97698,
+        "terrain_collision": 1301,
+        "terrain_start": 0,
+        "world": 1304
+      }
+    },
+    {
+      "account_game_ready_ms": 17891.519,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 1814220,
+        "field_projection": 1235,
+        "field_proposals": 11884,
+        "field_spacing": 35463,
+        "navigation_links": 3578702,
+        "navigation_meshes": 807800,
+        "navigation_tiles": 3124925,
+        "population_assets": 56234,
+        "zone_ground": 979786,
+        "zone_parse": 54682,
+        "zone_validate": 72994
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "v3",
+      "peak_rss_kib": 2976808,
+      "population_load_ms": {
+        "feet": 12628,
+        "groups": 10759,
+        "inputs": 1196,
+        "navigation": 8709,
+        "primary_escorts": 8820,
+        "routes": 12751
+      },
+      "population_ms": 13456,
+      "ready_ms": 17914.132,
+      "round": 3,
+      "startup_ms": {
+        "actors": 15734,
+        "contacts": 17343,
+        "contacts_start": 16376,
+        "follow": 17776,
+        "follow_start": 17381,
+        "persistence": 17872,
+        "persistence_start": 17859,
+        "population_loaded": 15137,
+        "population_start": 1680,
+        "registries": 17859,
+        "terrain_collision": 1677,
+        "terrain_start": 0,
+        "world": 1680
+      }
+    },
+    {
+      "account_game_ready_ms": 13834.071,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 1730460,
+        "field_projection": 1170,
+        "field_proposals": 12313,
+        "field_spacing": 68377,
+        "navigation_links": 3550076,
+        "navigation_meshes": 796013,
+        "navigation_tiles": 1924460,
+        "population_assets": 26064,
+        "zone_ground": 631724,
+        "zone_parse": 35161,
+        "zone_validate": 41075
+      },
+      "domains": {
+        "catalogue": {
+          "compute_us": 0,
+          "hits": 4,
+          "misses": 0
+        },
+        "collision": {
+          "compute_us": 0,
+          "hits": 4491,
+          "misses": 0
+        },
+        "navigation": {
+          "compute_us": 0,
+          "hits": 4609,
+          "misses": 0
+        },
+        "placement": {
+          "compute_us": 0,
+          "hits": 774,
+          "misses": 0
+        },
+        "travel": {
+          "compute_us": 0,
+          "hits": 9,
+          "misses": 0
+        }
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "prepared",
+      "peak_rss_kib": 2995024,
+      "population_load_ms": {
+        "feet": 9473,
+        "groups": 7657,
+        "inputs": 756,
+        "navigation": 7027,
+        "primary_escorts": 7082,
+        "routes": 9584
+      },
+      "population_ms": 10343,
+      "ready_ms": 13835.738,
+      "round": 3,
+      "startup_ms": {
+        "actors": 12057,
+        "contacts": 13618,
+        "contacts_start": 12693,
+        "follow": 13715,
+        "follow_start": 13654,
+        "persistence": 13815,
+        "persistence_start": 13782,
+        "population_loaded": 11479,
+        "population_start": 1135,
+        "registries": 13779,
+        "terrain_collision": 1131,
+        "terrain_start": 134,
+        "world": 1135
+      },
+      "verify_ms": 133
+    },
+    {
+      "account_game_ready_ms": 100647.279,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 8054,
+        "field_projection": 4851071,
+        "field_proposals": 11345,
+        "field_spacing": 84897,
+        "navigation_links": 5157021,
+        "navigation_meshes": 1118577,
+        "navigation_tiles": 3838644,
+        "population_assets": 25436,
+        "zone_ground": 1011159,
+        "zone_parse": 35515,
+        "zone_validate": 43647
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "none",
+      "peak_rss_kib": 2980404,
+      "population_load_ms": {
+        "feet": 24393,
+        "groups": 19442,
+        "inputs": 1136,
+        "navigation": 11251,
+        "primary_escorts": 11483,
+        "routes": 95362
+      },
+      "population_ms": 96147,
+      "ready_ms": 100663.152,
+      "round": 3,
+      "startup_ms": {
+        "actors": 98459,
+        "contacts": 100074,
+        "contacts_start": 99157,
+        "follow": 100516,
+        "follow_start": 100111,
+        "persistence": 100616,
+        "persistence_start": 100581,
+        "population_loaded": 97342,
+        "population_start": 1195,
+        "registries": 100581,
+        "terrain_collision": 1192,
+        "terrain_start": 0,
+        "world": 1195
+      }
+    },
+    {
+      "account_game_ready_ms": 21778.033,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 11970,
+        "field_projection": 4542109,
+        "field_proposals": 23486,
+        "field_spacing": 84359,
+        "navigation_links": 4488442,
+        "navigation_meshes": 1010554,
+        "navigation_tiles": 3233323,
+        "population_assets": 186979,
+        "zone_ground": 1003410,
+        "zone_parse": 35038,
+        "zone_validate": 77752
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "v2",
+      "peak_rss_kib": 2975212,
+      "population_load_ms": {
+        "feet": 16616,
+        "groups": 11972,
+        "inputs": 1348,
+        "navigation": 10081,
+        "primary_escorts": 10199,
+        "routes": 16723
+      },
+      "population_ms": 17442,
+      "ready_ms": 21833.158,
+      "round": 3,
+      "startup_ms": {
+        "actors": 19578,
+        "contacts": 21166,
+        "contacts_start": 20234,
+        "follow": 21628,
+        "follow_start": 21197,
+        "persistence": 21762,
+        "persistence_start": 21724,
+        "population_loaded": 18986,
+        "population_start": 1544,
+        "registries": 21724,
+        "terrain_collision": 1538,
+        "terrain_start": 0,
+        "world": 1544
+      }
+    },
+    {
+      "account_game_ready_ms": 14605.354,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 1761501,
+        "field_projection": 7877,
+        "field_proposals": 10799,
+        "field_spacing": 85259,
+        "navigation_links": 4034002,
+        "navigation_meshes": 714180,
+        "navigation_tiles": 1783725,
+        "population_assets": 25535,
+        "zone_ground": 494785,
+        "zone_parse": 36268,
+        "zone_validate": 43426
+      },
+      "domains": {
+        "catalogue": {
+          "compute_us": 0,
+          "hits": 4,
+          "misses": 0
+        },
+        "collision": {
+          "compute_us": 0,
+          "hits": 4491,
+          "misses": 0
+        },
+        "navigation": {
+          "compute_us": 0,
+          "hits": 4609,
+          "misses": 0
+        },
+        "placement": {
+          "compute_us": 0,
+          "hits": 774,
+          "misses": 0
+        },
+        "travel": {
+          "compute_us": 0,
+          "hits": 9,
+          "misses": 0
+        }
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "prepared",
+      "peak_rss_kib": 2994440,
+      "population_load_ms": {
+        "feet": 9688,
+        "groups": 7812,
+        "inputs": 624,
+        "navigation": 7156,
+        "primary_escorts": 7207,
+        "routes": 9785
+      },
+      "population_ms": 10382,
+      "ready_ms": 14666.52,
+      "round": 4,
+      "startup_ms": {
+        "actors": 12743,
+        "contacts": 14380,
+        "contacts_start": 13435,
+        "follow": 14459,
+        "follow_start": 14418,
+        "persistence": 14577,
+        "persistence_start": 14536,
+        "population_loaded": 11655,
+        "population_start": 1272,
+        "registries": 14528,
+        "terrain_collision": 1268,
+        "terrain_start": 205,
+        "world": 1272
+      },
+      "verify_ms": 205
+    },
+    {
+      "account_game_ready_ms": 103604.238,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 7641,
+        "field_projection": 6357934,
+        "field_proposals": 21128,
+        "field_spacing": 107853,
+        "navigation_links": 4222287,
+        "navigation_meshes": 811648,
+        "navigation_tiles": 2089213,
+        "population_assets": 83092,
+        "zone_ground": 477310,
+        "zone_parse": 34166,
+        "zone_validate": 102213
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "none",
+      "peak_rss_kib": 2979808,
+      "population_load_ms": {
+        "feet": 20639,
+        "groups": 14158,
+        "inputs": 735,
+        "navigation": 7859,
+        "primary_escorts": 7972,
+        "routes": 98154
+      },
+      "population_ms": 98994,
+      "ready_ms": 103631.73,
+      "round": 4,
+      "startup_ms": {
+        "actors": 101173,
+        "contacts": 103014,
+        "contacts_start": 102075,
+        "follow": 103492,
+        "follow_start": 103057,
+        "persistence": 103582,
+        "persistence_start": 103558,
+        "population_loaded": 99991,
+        "population_start": 996,
+        "registries": 103558,
+        "terrain_collision": 994,
+        "terrain_start": 0,
+        "world": 996
+      }
+    },
+    {
+      "account_game_ready_ms": 21054.022,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 31377,
+        "field_projection": 4776635,
+        "field_proposals": 11374,
+        "field_spacing": 99469,
+        "navigation_links": 3574763,
+        "navigation_meshes": 971691,
+        "navigation_tiles": 2737932,
+        "population_assets": 55664,
+        "zone_ground": 1215114,
+        "zone_parse": 38442,
+        "zone_validate": 82132
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "v2",
+      "peak_rss_kib": 2973392,
+      "population_load_ms": {
+        "feet": 15569,
+        "groups": 10655,
+        "inputs": 1439,
+        "navigation": 8724,
+        "primary_escorts": 8854,
+        "routes": 15708
+      },
+      "population_ms": 16450,
+      "ready_ms": 21055.755,
+      "round": 4,
+      "startup_ms": {
+        "actors": 18788,
+        "contacts": 20466,
+        "contacts_start": 19519,
+        "follow": 20945,
+        "follow_start": 20502,
+        "persistence": 21034,
+        "persistence_start": 21017,
+        "population_loaded": 18133,
+        "population_start": 1683,
+        "registries": 21017,
+        "terrain_collision": 1680,
+        "terrain_start": 0,
+        "world": 1683
+      }
+    },
+    {
+      "account_game_ready_ms": 15741.179,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 1621632,
+        "field_projection": 8045,
+        "field_proposals": 11366,
+        "field_spacing": 68696,
+        "navigation_links": 4021609,
+        "navigation_meshes": 637935,
+        "navigation_tiles": 1828142,
+        "population_assets": 26656,
+        "zone_ground": 824118,
+        "zone_parse": 34695,
+        "zone_validate": 57564
+      },
+      "field_homes": 66726,
+      "kind": "sample",
+      "mode": "v3",
+      "peak_rss_kib": 2976468,
+      "population_load_ms": {
+        "feet": 11001,
+        "groups": 9281,
+        "inputs": 964,
+        "navigation": 7452,
+        "primary_escorts": 7577,
+        "routes": 11109
+      },
+      "population_ms": 11914,
+      "ready_ms": 15753.157,
+      "round": 4,
+      "startup_ms": {
+        "actors": 13648,
+        "contacts": 15244,
+        "contacts_start": 14320,
+        "follow": 15648,
+        "follow_start": 15275,
+        "persistence": 15724,
+        "persistence_start": 15703,
+        "population_loaded": 12997,
+        "population_start": 1083,
+        "registries": 15703,
+        "terrain_collision": 1080,
+        "terrain_start": 0,
+        "world": 1083
+      }
+    }
+  ],
+  "selective": [
+    {
+      "account_game_ready_ms": 41072.877,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 4999774,
+        "field_projection": 4106,
+        "field_proposals": 15843,
+        "field_spacing": 190270,
+        "navigation_links": 7856969,
+        "navigation_meshes": 4112000,
+        "navigation_tiles": 7794173,
+        "population_assets": 122152,
+        "zone_ground": 1917075,
+        "zone_parse": 70079,
+        "zone_validate": 182436
+      },
+      "domains": {
+        "catalogue": {
+          "compute_us": 0,
+          "hits": 4,
+          "misses": 0
+        },
+        "collision": {
+          "compute_us": 0,
+          "hits": 4491,
+          "misses": 0
+        },
+        "navigation": {
+          "compute_us": 0,
+          "hits": 4609,
+          "misses": 0
+        },
+        "placement": {
+          "compute_us": 0,
+          "hits": 774,
+          "misses": 0
+        },
+        "travel": {
+          "compute_us": 0,
+          "hits": 9,
+          "misses": 0
+        }
+      },
+      "field_homes": 66726,
+      "mode": "prepared",
+      "peak_rss_kib": 2995560,
+      "population_load_ms": {
+        "feet": 28727,
+        "groups": 23497,
+        "inputs": 2318,
+        "navigation": 22082,
+        "primary_escorts": 22155,
+        "routes": 29003
+      },
+      "population_ms": 30595,
+      "ready_ms": 41189.268,
+      "startup_ms": {
+        "actors": 36447,
+        "contacts": 39674,
+        "contacts_start": 37655,
+        "follow": 39889,
+        "follow_start": 39798,
+        "persistence": 40990,
+        "persistence_start": 40311,
+        "population_loaded": 35158,
+        "population_start": 4562,
+        "registries": 40243,
+        "terrain_collision": 4550,
+        "terrain_start": 358,
+        "world": 4557
+      },
+      "verify_ms": 358
+    },
+    {
+      "account_game_ready_ms": 53737.877,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 7282530,
+        "field_projection": 3950,
+        "field_proposals": 15198,
+        "field_spacing": 136167,
+        "navigation_links": 7213246,
+        "navigation_meshes": 4685932,
+        "navigation_tiles": 9752408,
+        "population_assets": 77108,
+        "zone_ground": 4947294,
+        "zone_parse": 206512,
+        "zone_validate": 400848
+      },
+      "domains": {
+        "catalogue": {
+          "compute_us": 0,
+          "hits": 4,
+          "misses": 0
+        },
+        "collision": {
+          "compute_us": 5117237,
+          "hits": 0,
+          "misses": 4491
+        },
+        "navigation": {
+          "compute_us": 0,
+          "hits": 4609,
+          "misses": 0
+        },
+        "placement": {
+          "compute_us": 0,
+          "hits": 774,
+          "misses": 0
+        },
+        "travel": {
+          "compute_us": 0,
+          "hits": 9,
+          "misses": 0
+        }
+      },
+      "field_homes": 66726,
+      "mode": "drop-collision",
+      "peak_rss_kib": 2993628,
+      "population_load_ms": {
+        "feet": 36772,
+        "groups": 29268,
+        "inputs": 5763,
+        "navigation": 27415,
+        "primary_escorts": 27507,
+        "routes": 37292
+      },
+      "population_ms": 39589,
+      "ready_ms": 53907.519,
+      "startup_ms": {
+        "actors": 48333,
+        "contacts": 52511,
+        "contacts_start": 50553,
+        "follow": 52917,
+        "follow_start": 52636,
+        "persistence": 53696,
+        "persistence_start": 53551,
+        "population_loaded": 45484,
+        "population_start": 5894,
+        "registries": 53495,
+        "terrain_collision": 5880,
+        "terrain_start": 438,
+        "world": 5894
+      },
+      "verify_ms": 437
+    },
+    {
+      "account_game_ready_ms": 59663.082,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 7272386,
+        "field_projection": 32106,
+        "field_proposals": 15387,
+        "field_spacing": 315425,
+        "navigation_links": 13595747,
+        "navigation_meshes": 4433234,
+        "navigation_tiles": 8049376,
+        "population_assets": 124516,
+        "zone_ground": 2870810,
+        "zone_parse": 54863,
+        "zone_validate": 187484
+      },
+      "domains": {
+        "catalogue": {
+          "compute_us": 0,
+          "hits": 4,
+          "misses": 0
+        },
+        "collision": {
+          "compute_us": 0,
+          "hits": 4491,
+          "misses": 0
+        },
+        "navigation": {
+          "compute_us": 0,
+          "hits": 4609,
+          "misses": 0
+        },
+        "placement": {
+          "compute_us": 18413641,
+          "hits": 0,
+          "misses": 774
+        },
+        "travel": {
+          "compute_us": 0,
+          "hits": 9,
+          "misses": 0
+        }
+      },
+      "field_homes": 66726,
+      "mode": "drop-placement",
+      "peak_rss_kib": 2995044,
+      "population_load_ms": {
+        "feet": 42997,
+        "groups": 35281,
+        "inputs": 3285,
+        "navigation": 29364,
+        "primary_escorts": 29672,
+        "routes": 43481
+      },
+      "population_ms": 47487,
+      "ready_ms": 59740.348,
+      "startup_ms": {
+        "actors": 54605,
+        "contacts": 58821,
+        "contacts_start": 56868,
+        "follow": 59206,
+        "follow_start": 58919,
+        "persistence": 59607,
+        "persistence_start": 59573,
+        "population_loaded": 52307,
+        "population_start": 4819,
+        "registries": 59487,
+        "terrain_collision": 4814,
+        "terrain_start": 593,
+        "world": 4819
+      },
+      "verify_ms": 593
+    },
+    {
+      "account_game_ready_ms": 41241.367,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 3991521,
+        "field_projection": 1068,
+        "field_proposals": 43750,
+        "field_spacing": 94757,
+        "navigation_links": 5500932,
+        "navigation_meshes": 5139876,
+        "navigation_tiles": 9472118,
+        "population_assets": 137413,
+        "zone_ground": 3581985,
+        "zone_parse": 141460,
+        "zone_validate": 136243
+      },
+      "domains": {
+        "catalogue": {
+          "compute_us": 272,
+          "hits": 0,
+          "misses": 4
+        },
+        "collision": {
+          "compute_us": 0,
+          "hits": 4491,
+          "misses": 0
+        },
+        "navigation": {
+          "compute_us": 0,
+          "hits": 4609,
+          "misses": 0
+        },
+        "placement": {
+          "compute_us": 0,
+          "hits": 774,
+          "misses": 0
+        },
+        "travel": {
+          "compute_us": 0,
+          "hits": 9,
+          "misses": 0
+        }
+      },
+      "field_homes": 66726,
+      "mode": "drop-catalogue",
+      "peak_rss_kib": 2994444,
+      "population_load_ms": {
+        "feet": 29698,
+        "groups": 25576,
+        "inputs": 4109,
+        "navigation": 24223,
+        "primary_escorts": 24288,
+        "routes": 29833
+      },
+      "population_ms": 31108,
+      "ready_ms": 41296.45,
+      "startup_ms": {
+        "actors": 38074,
+        "contacts": 40637,
+        "contacts_start": 39183,
+        "follow": 40822,
+        "follow_start": 40705,
+        "persistence": 41185,
+        "persistence_start": 41138,
+        "population_loaded": 37049,
+        "population_start": 5940,
+        "registries": 41123,
+        "terrain_collision": 5932,
+        "terrain_start": 447,
+        "world": 5940
+      },
+      "verify_ms": 442
+    },
+    {
+      "account_game_ready_ms": 53983.445,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 6041020,
+        "field_projection": 15847,
+        "field_proposals": 167618,
+        "field_spacing": 361270,
+        "navigation_links": 16596301,
+        "navigation_meshes": 3447545,
+        "navigation_tiles": 6480494,
+        "population_assets": 289970,
+        "zone_ground": 2203704,
+        "zone_parse": 100649,
+        "zone_validate": 282326
+      },
+      "domains": {
+        "catalogue": {
+          "compute_us": 0,
+          "hits": 4,
+          "misses": 0
+        },
+        "collision": {
+          "compute_us": 0,
+          "hits": 4500,
+          "misses": 0
+        },
+        "navigation": {
+          "compute_us": 0,
+          "hits": 4609,
+          "misses": 0
+        },
+        "placement": {
+          "compute_us": 0,
+          "hits": 774,
+          "misses": 0
+        },
+        "travel": {
+          "compute_us": 793237,
+          "hits": 0,
+          "misses": 9
+        }
+      },
+      "field_homes": 66726,
+      "mode": "drop-travel",
+      "peak_rss_kib": 2994636,
+      "population_load_ms": {
+        "feet": 38380,
+        "groups": 31825,
+        "inputs": 3143,
+        "navigation": 29668,
+        "primary_escorts": 29771,
+        "routes": 39287
+      },
+      "population_ms": 41887,
+      "ready_ms": 54071.158,
+      "startup_ms": {
+        "actors": 49113,
+        "contacts": 52604,
+        "contacts_start": 50443,
+        "follow": 53567,
+        "follow_start": 52700,
+        "persistence": 53932,
+        "persistence_start": 53904,
+        "population_loaded": 45930,
+        "population_start": 4034,
+        "registries": 53847,
+        "terrain_collision": 4026,
+        "terrain_start": 263,
+        "world": 4034
+      },
+      "verify_ms": 263
+    },
+    {
+      "account_game_ready_ms": 39131.962,
+      "actors": 67944,
+      "contacts": 606,
+      "detail_us": {
+        "field_patches": 4392034,
+        "field_projection": 1394,
+        "field_proposals": 15025,
+        "field_spacing": 473664,
+        "navigation_links": 10860860,
+        "navigation_meshes": 3648637,
+        "navigation_tiles": 6109132,
+        "population_assets": 235572,
+        "zone_ground": 2553654,
+        "zone_parse": 71292,
+        "zone_validate": 142169
+      },
+      "domains": {
+        "catalogue": {
+          "compute_us": 0,
+          "hits": 4,
+          "misses": 0
+        },
+        "collision": {
+          "compute_us": 0,
+          "hits": 4491,
+          "misses": 0
+        },
+        "navigation": {
+          "compute_us": 2154490,
+          "hits": 0,
+          "misses": 4609
+        },
+        "placement": {
+          "compute_us": 0,
+          "hits": 774,
+          "misses": 0
+        },
+        "travel": {
+          "compute_us": 0,
+          "hits": 9,
+          "misses": 0
+        }
+      },
+      "field_homes": 66726,
+      "mode": "drop-navigation",
+      "peak_rss_kib": 2971540,
+      "population_load_ms": {
+        "feet": 30041,
+        "groups": 25107,
+        "inputs": 3030,
+        "navigation": 23649,
+        "primary_escorts": 23822,
+        "routes": 30283
+      },
+      "population_ms": 32050,
+      "ready_ms": 39160.497,
+      "startup_ms": {
+        "actors": 36146,
+        "contacts": 38791,
+        "contacts_start": 37385,
+        "follow": 38918,
+        "follow_start": 38843,
+        "persistence": 39102,
+        "persistence_start": 39049,
+        "population_loaded": 34938,
+        "population_start": 2887,
+        "registries": 39044,
+        "terrain_collision": 2864,
+        "terrain_start": 127,
+        "world": 2887
+      },
+      "verify_ms": 127
+    }
+  ],
+  "summaries": [
+    {
+      "account_game_ready_ms": {
+        "first": 93561.614,
+        "maximum": 103604.238,
+        "median": 99194.299,
+        "minimum": 93561.614,
+        "restart_median": 100647.279
+      },
+      "detail_median_us": {
+        "field_patches": 6294.5,
+        "field_projection": 4854159.0,
+        "field_proposals": 14204.5,
+        "field_spacing": 83164.0,
+        "navigation_links": 4150173.5,
+        "navigation_meshes": 985732.0,
+        "navigation_tiles": 2377011.0,
+        "population_assets": 47403.5,
+        "zone_ground": 885762.0,
+        "zone_parse": 35478.5,
+        "zone_validate": 77216.0
+      },
+      "kind": "summary",
+      "mode": "none",
+      "peak_rss_kib": {
+        "first": 2981600,
+        "maximum": 2982168,
+        "median": 2981002.0,
+        "minimum": 2979808,
+        "restart_median": 2980404
+      },
+      "population_ms": {
+        "first": 87905,
+        "maximum": 98994,
+        "median": 94613.0,
+        "minimum": 87905,
+        "restart_median": 96147
+      },
+      "ready_ms": {
+        "first": 93579.995,
+        "maximum": 103631.73,
+        "median": 99209.641,
+        "minimum": 93579.995,
+        "restart_median": 100663.152
+      }
+    },
+    {
+      "account_game_ready_ms": {
+        "first": 21092.949,
+        "maximum": 21778.033,
+        "median": 21073.485500000003,
+        "minimum": 17366.082,
+        "restart_median": 21054.022
+      },
+      "detail_median_us": {
+        "field_patches": 11366.0,
+        "field_projection": 4574485.5,
+        "field_proposals": 13765.0,
+        "field_spacing": 86663.5,
+        "navigation_links": 3886789.5,
+        "navigation_meshes": 991122.5,
+        "navigation_tiles": 2757459.5,
+        "population_assets": 74427.0,
+        "zone_ground": 1011378.5,
+        "zone_parse": 36740.0,
+        "zone_validate": 70960.0
+      },
+      "kind": "summary",
+      "mode": "v2",
+      "peak_rss_kib": {
+        "first": 2974568,
+        "maximum": 2975212,
+        "median": 2974706.0,
+        "minimum": 2973392,
+        "restart_median": 2974844
+      },
+      "population_ms": {
+        "first": 16775,
+        "maximum": 17442,
+        "median": 16612.5,
+        "minimum": 13512,
+        "restart_median": 16450
+      },
+      "ready_ms": {
+        "first": 21109.546,
+        "maximum": 21833.158,
+        "median": 21082.6505,
+        "minimum": 17368.013,
+        "restart_median": 21055.755
+      }
+    },
+    {
+      "account_game_ready_ms": {
+        "first": 15752.358,
+        "maximum": 17891.519,
+        "median": 15746.7685,
+        "minimum": 15622.861,
+        "restart_median": 15741.179
+      },
+      "detail_median_us": {
+        "field_patches": 1717926.0,
+        "field_projection": 4598.0,
+        "field_proposals": 11625.0,
+        "field_spacing": 57200.0,
+        "navigation_links": 3739675.0,
+        "navigation_meshes": 718087.0,
+        "navigation_tiles": 2016630.5,
+        "population_assets": 33815.0,
+        "zone_ground": 693981.5,
+        "zone_parse": 46908.5,
+        "zone_validate": 65279.0
+      },
+      "kind": "summary",
+      "mode": "v3",
+      "peak_rss_kib": {
+        "first": 2975624,
+        "maximum": 2976808,
+        "median": 2976046.0,
+        "minimum": 2975616,
+        "restart_median": 2976468
+      },
+      "population_ms": {
+        "first": 11825,
+        "maximum": 13456,
+        "median": 11900.0,
+        "minimum": 11825,
+        "restart_median": 11914
+      },
+      "ready_ms": {
+        "first": 15755.503,
+        "maximum": 17914.132,
+        "median": 15754.33,
+        "minimum": 15651.701,
+        "restart_median": 15753.157
+      }
+    },
+    {
+      "account_game_ready_ms": {
+        "first": 13590.871,
+        "maximum": 14605.354,
+        "median": 14187.824499999999,
+        "minimum": 13590.871,
+        "restart_median": 14541.578
+      },
+      "detail_median_us": {
+        "field_patches": 1745980.5,
+        "field_projection": 3690.5,
+        "field_proposals": 10502.0,
+        "field_spacing": 66046.5,
+        "navigation_links": 3856505.0,
+        "navigation_meshes": 675695.5,
+        "navigation_tiles": 1877746.0,
+        "population_assets": 25799.5,
+        "zone_ground": 622745.5,
+        "zone_parse": 35714.5,
+        "zone_validate": 42896.5
+      },
+      "kind": "summary",
+      "mode": "prepared",
+      "peak_rss_kib": {
+        "first": 2994360,
+        "maximum": 2995064,
+        "median": 2994732.0,
+        "minimum": 2994360,
+        "restart_median": 2995024
+      },
+      "population_ms": {
+        "first": 9875,
+        "maximum": 10967,
+        "median": 10362.5,
+        "minimum": 9875,
+        "restart_median": 10382
+      },
+      "ready_ms": {
+        "first": 13592.094,
+        "maximum": 14666.52,
+        "median": 14189.3205,
+        "minimum": 13592.094,
+        "restart_median": 14542.903
+      }
+    }
+  ]
+}
