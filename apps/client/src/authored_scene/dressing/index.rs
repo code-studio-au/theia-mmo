@@ -109,13 +109,20 @@ fn stable_order_rejects_corrupt_stale_and_duplicate_indices() {
         key: hash(b"test"),
     };
     let cells = [Cell(1, 0, 0), Cell(0, 0, 0), Cell(1, 0, 0)];
-    index.store(&[1, 0, 2]).unwrap();
+    assert_eq!(index.order(&cells), [1, 0, 2]);
+    assert_eq!(index.order(&cells), [1, 0, 2]);
     assert_eq!(index.load(&cells).unwrap(), [1, 0, 2]);
     index.key = hash(b"changed");
     assert!(index.load(&cells).is_none());
     index.store(&[1, 0, 0]).unwrap();
     assert!(index.load(&cells).is_none());
+    index.store(&[1, 2, 0]).unwrap();
+    assert!(index.load(&cells).is_none()); // unstable tie
+    index.store(&[1, 0, 3]).unwrap();
+    assert!(index.load(&cells).is_none()); // out of range
     fs::write(&index.path, b"corrupt").unwrap();
     assert!(index.load(&cells).is_none());
+    assert_eq!(index.order(&cells), [1, 0, 2]);
+    assert_eq!(index.load(&cells).unwrap(), [1, 0, 2]);
     fs::remove_file(index.path).unwrap();
 }
