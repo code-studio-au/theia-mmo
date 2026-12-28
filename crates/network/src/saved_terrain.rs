@@ -9,6 +9,7 @@ use std::{
     io::Write,
     ops::Deref,
     path::Path,
+    sync::{Arc, Mutex},
 };
 use theia_core::{content::ContentId, coordinates::ChunkId};
 pub use theia_zone::height_tiles::{MANIFEST, Stats};
@@ -21,7 +22,8 @@ fn hash(bytes: &[u8]) -> [u8; 32] {
 fn name(id: ChunkId) -> String {
     format!("tile_{}_{}.height", id.x, id.z)
 }
-type Tiles = std::sync::Mutex<std::collections::BTreeMap<(i64, i64), std::sync::Arc<Vec<f32>>>>;
+type TileSlot = Arc<Mutex<Option<Arc<Vec<f32>>>>>;
+type Tiles = Mutex<std::collections::BTreeMap<(i64, i64), TileSlot>>;
 
 pub struct Store(theia_zone::height_tiles::Store, Option<Tiles>);
 impl Deref for Store {
@@ -45,25 +47,28 @@ impl Store {
         ))
     }
 
-    fn samples(&self, id: ChunkId) -> Result<std::sync::Arc<Vec<f32>>> {
+    fn samples(&self, id: ChunkId) -> Result<Arc<Vec<f32>>> {
         let Some(tiles) = &self.1 else {
-            return Ok(std::sync::Arc::new(self.heights(id)?));
+            return Ok(Arc::new(self.heights(id)?));
         };
         let key = (id.x, id.z);
-        let lock = || tiles.lock().map_err(|_| "Terrain cache unavailable");
-        if let Some(tile) = lock()?.get(&key) {
+        // Collision and multiple render LODs can race for the same tile.
+        // Serialize just that read. A failed validation leaves the slot empty.
+        let slot = {
+            let mut cache = tiles.lock().map_err(|_| "Terrain cache unavailable")?;
+            if cache.len() >= 256 && !cache.contains_key(&key) {
+                for _ in 0..32 {
+                    cache.pop_first();
+                }
+            }
+            cache.entry(key).or_default().clone()
+        };
+        let mut samples = slot.lock().map_err(|_| "Terrain tile unavailable")?;
+        if let Some(tile) = samples.as_ref() {
             return Ok(tile.clone());
         }
-        let tile = std::sync::Arc::new(self.heights(id)?);
-        let mut cache = lock()?;
-        // At most 256 tiles of 129 by 129 samples. Evict in small groups
-        // to preserve locality without moving nodes on each hit.
-        if cache.len() >= 256 {
-            for _ in 0..32 {
-                cache.pop_first();
-            }
-        }
-        cache.insert(key, tile.clone());
+        let tile = Arc::new(self.heights(id)?);
+        *samples = Some(tile.clone());
         Ok(tile)
     }
     pub fn geometry(&self, id: ChunkId, cells: usize) -> Result<Geometry> {

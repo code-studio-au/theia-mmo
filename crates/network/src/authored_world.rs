@@ -550,6 +550,37 @@ mod tests {
         (folder, anchor)
     }
     #[test]
+    fn client_lods_share_verified_reads_and_retry_failed_tiles() -> Result<()> {
+        let (folder, _) = imported_fixture();
+        let root = folder.0.join("heightfield");
+        let id = ChunkId { x: 64, z: 64 };
+        let path = root.join("tile_64_64.height");
+        let original = std::fs::read(&path)?;
+        let client = crate::saved_terrain::Store::open_client(&root)?;
+        let cold = crate::saved_terrain::Store::open(&root)?;
+        std::thread::scope(|scope| {
+            for cells in [8, 32, 64, 32] {
+                let (client, cold) = (&client, &cold);
+                scope.spawn(move || {
+                    assert_eq!(
+                        client.geometry(id, cells).unwrap().positions,
+                        cold.geometry(id, cells).unwrap().positions
+                    );
+                });
+            }
+        });
+        assert_eq!(client.stats().tile_reads, 1);
+        assert_eq!(cold.stats().tile_reads, 4);
+        let reopened = crate::saved_terrain::Store::open_client(&root)?;
+        std::fs::write(&path, [0; 24])?;
+        assert!(reopened.geometry(id, 32).is_err());
+        std::fs::write(&path, original)?;
+        assert!(reopened.geometry(id, 32).is_ok());
+        assert_eq!(reopened.stats().tile_reads, 2);
+        Ok(())
+    }
+
+    #[test]
     fn regional_trunks_are_digest_bound_and_only_block_nearby_imported_patches() {
         let (folder, mut anchor) = imported_fixture();
         let root = &folder.0;

@@ -115,6 +115,12 @@ fn tick(world: &mut World) {
 }
 fn prepare(world: &mut World, scene: &mut Scene) -> Result<(), String> {
     if scene.asset.is_none() {
+        // The roster uses its own preview assets. Start world loading and its
+        // timeout only on entry. Direct launches have no frontend resource.
+        if crate::frontend::active(world) {
+            scene.waiting_since = None;
+            return Ok(());
+        }
         scene.asset = Some(
             world
                 .resource::<AssetServer>()
@@ -317,6 +323,9 @@ fn observe(
     let Some(scene) = main.get_resource::<Scene>() else {
         return;
     };
+    if scene.asset.is_none() {
+        return;
+    }
     let cpu_ready = scene.cpu_ready;
     let empty_visual = scene.empty_visual;
     let entries: Vec<_> = main
