@@ -14,7 +14,7 @@ Player tooltip fields are rank-resolved placeholders; no numerical values are ap
 
 ## Shared abilities
 
-| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction  Player-facing tooltip (draft) | Stat placeholders |
+| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction | Player-facing tooltip (draft) | Stat placeholders |
 | ---: | --- | --- | --- | --- | --- |
 | 1 | Slash | 1, 12, 28, 48, 68 | Basic deliberate strike generates Momentum | Strike your enemy with your weapon. Use Slash to build Momentum for stronger attacks. | Damage `{damage_preview}`; Momentum gained `{momentum_gain}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
 | 2 | Pommel Jolt | 2 (single) | Close hit interrupts an eligible cast | Strike at close range to interrupt an interruptible enemy cast. Save it for dangerous spells. | Interrupt lockout `{interrupt_lockout_s}` s; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
@@ -29,7 +29,7 @@ Player tooltip fields are rank-resolved placeholders; no numerical values are ap
 
 ## Bastion — Tank
 
-| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction  Player-facing tooltip (draft) | Stat placeholders |
+| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction | Player-facing tooltip (draft) | Stat placeholders |
 | ---: | --- | --- | --- | --- | --- |
 | 10 | Shield Drive | 10, 26, 46, 66 | Shield strike with bonus threat | Drive your shield into an enemy to increase threat. Equip a shield and use to establish control. | Damage `{damage_preview}`; Threat `{threat_amount}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
 | 25 | Covering Stand | 25, 45, 65 | Mitigate damage to nearby selected ally | Protect a selected nearby ally from incoming damage. Use when an enemy turns towards a vulnerable companion. | Mitigation `{mitigation_pct}%`; Duration `{duration_s}` s; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
@@ -39,7 +39,7 @@ Player tooltip fields are rank-resolved placeholders; no numerical values are ap
 
 ## Breaker — Melee damage
 
-| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction  Player-facing tooltip (draft) | Stat placeholders |
+| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction | Player-facing tooltip (draft) | Stat placeholders |
 | ---: | --- | --- | --- | --- | --- |
 | 10 | Splintering Blow | 10, 26, 46, 66 | Heavy two-handed strike | Strike with a heavy two-handed weapon. Use as a high-impact attack when in melee range. | Damage `{damage_preview}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
 | 25 | Hammerfall | 25, 45, 65 | Spend Momentum for powerful frontal hit | Spend Momentum to deliver a powerful frontal hit. Face your target before striking. | Damage `{damage_preview}`; Momentum cost `{momentum_cost}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
@@ -49,7 +49,7 @@ Player tooltip fields are rank-resolved placeholders; no numerical values are ap
 
 ## Skirmisher — Melee damage
 
-| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction  Player-facing tooltip (draft) | Stat placeholders |
+| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction | Player-facing tooltip (draft) | Stat placeholders |
 | ---: | --- | --- | --- | --- | --- |
 | 10 | Twin Cut | 10, 26, 46, 66 | Dual-weapon attack generates Momentum | Attack with both weapons to build Momentum. Equip dual weapons and use as your combat opener or builder. | Damage `{damage_preview}`; Momentum gained `{momentum_gain}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
 | 25 | Running Edge | 25, 45, 65 | Spend Momentum for rapid weapon strike | Spend Momentum on a rapid weapon strike. Use to maintain pressure on a selected enemy. | Damage `{damage_preview}`; Momentum cost `{momentum_cost}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
