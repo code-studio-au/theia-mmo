@@ -1,6 +1,6 @@
-# Warrior specialisation trees — prototype v1
+# Warrior specialisation trees — proposed v1
 
-30 December 2026. Creator-approved direction: choose a specialisation at level 10, then present a single tree containing its existing five active unlocks and branching passive talents. The Warrior is the prototype; do not extend to other classes until reviewed. The tree below is a recommendation, not implemented or numerically balanced.
+30 December 2026. Creator-approved direction: choose a specialisation at level 10, then present a single tree containing its existing five active unlocks and branching passive talents. The Warrior is the prototype; extension to other classes requires creator direction. The creator reviewed the proposed version-one tree and requested player-facing descriptions and modest trade-offs on stronger talents. Effects remain proposals for numerical balancing and implementation.
 
 ## Shared progression contract
 
@@ -19,7 +19,7 @@ Personal resilience versus protecting the group.
 | 10 | Shield Drive | — | — |
 | 20 | — | Braced Footing — Settling Guard reduces a little more eligible physical damage while braced. | Holding Threat — Shield Drive generates additional threat against its struck enemy. |
 | 25 | Covering Stand | — | — |
-| 35 | — | Steady Footing — Settling Guard lasts longer. | Shieldmate — Covering Stand protects its selected ally more effectively within its existing limits. |
+| 35 | — | Steady Footing — Settling Guard lasts longer but has a modestly longer cooldown. | Shieldmate — Covering Stand protects its selected ally more effectively within its existing limits. |
 | 40 | Rampart | — | — |
 | 55 | — | Deep Rampart — Rampart costs less Momentum. | Rallying Steel — Rally of Steel lasts longer for affected allies. |
 | 60 | Hold the Line | — | — |
@@ -35,11 +35,11 @@ Specialise in breaking one hardened enemy or controlling a concentrated group.
 | 10 | Splintering Blow | — | — |
 | 20 | — | Keen Edge — Slash generates additional Momentum on a landed attack. | Wide Stroke — Broad Sweep deals more damage to secondary eligible targets, within its existing frontal arc and target cap. |
 | 25 | Hammerfall | — | — |
-| 35 | — | Tempered Impact — Splintering Blow gains damage against its primary target. | Controlled Fall — Hammerfall gains damage against secondary eligible targets without expanding its area or target cap. |
+| 35 | — | Devastating Hammerfall — Hammerfall deals more damage but costs more Momentum. | Sweeping Reach — Broad Sweep has a wider frontal arc without raising its target cap. |
 | 40 | Expose the Seam | — | — |
 | 55 | — | Finisher's Discipline — Hammerfall costs less Momentum. | Arc Preparation — Broad Sweep recovers faster, subject to the existing swing/cooldown rules. |
 | 60 | Crushing Arc | — | — |
-| 70 | — | Seam Reader — Expose the Seam's existing armour vulnerability lasts longer; its strength does not stack. | Cleaving Rhythm — Crushing Arc costs less Momentum. |
+| 70 | — | Seam Reader — Expose the Seam's existing armour vulnerability lasts longer but the ability takes modestly longer to recover; its strength does not stack. | Cleaving Rhythm — Crushing Arc costs less Momentum. |
 | 80 | Earthsplitter | — | — |
 
 ## Skirmisher — fast melee damage
@@ -51,14 +51,45 @@ Invest in sustained offensive tempo or mobile, resource-efficient attacks.
 | 10 | Twin Cut | — | — |
 | 20 | — | Paired Blades — Twin Cut generates more Momentum on successful hits, bounded per action. | Fleet Steps — Press Forward lasts longer without changing facing or attack eligibility. |
 | 25 | Running Edge | — | — |
-| 35 | — | Quickened Cut — Twin Cut gains damage on landed attacks. | Low Effort — Running Edge costs less Momentum. |
+| 35 | — | Quickened Cut — Twin Cut gains damage on landed attacks but generates slightly less Momentum per successful action. | Low Effort — Running Edge costs less Momentum. |
 | 40 | Crosscut | — | — |
-| 55 | — | Crosscut Precision — Crosscut deals more damage following its eligible landed-strike condition. | Finisher's Discipline — Crosscut costs less Momentum only if its reviewed cost profile includes a spend; otherwise improve recovery instead, never generate free Momentum. |
+| 55 | — | Crosscut Precision — Crosscut deals more damage following its eligible landed-strike condition. | Follow-through — Crosscut recovers faster, retaining its landed-strike condition. |
 | 60 | Measured Flurry | — | — |
-| 70 | — | Sustained Flurry — Measured Flurry lasts longer without changing its authoritative cadence constraints. | Free Footwork — Press Forward recovers faster; no immunity, dodge or forced movement is added. |
+| 70 | — | Sustained Flurry — Measured Flurry lasts longer but has a modestly longer cooldown, without changing its authoritative cadence constraints. | Free Footwork — Press Forward recovers faster; no immunity, dodge or forced movement is added. |
 | 80 | Steel Tempest | — | — |
+
+## Player-facing talent tooltips and tuning placeholders
+
+Each talent is a passive, one-rank, mutually exclusive choice at its displayed level within the chosen specialisation. Show its affected existing ability, required level, selected/available/locked state, benefit and any drawback. Show resolved actual values from the current learned ability rank; unresolved placeholders are design fields, not literal UI text. Numerical values are open. Percent bonuses here refer to the existing effect unless explicitly specified as a percentage point; final coefficient semantics require review. No drawback is required for every talent; powerful modifications may have a modest cost increase, cooldown or resource-generation trade-off. A stronger talent must remain useful in its intended situation. Test combined choices, not only isolated modifiers; enforce positive costs, bounded cooldowns and generation, sensible uptime and damage-per-resource. No additional active ability is created.
+
+| Specialisation | Level | Talent | Benefit (draft tooltip) | Drawback / limitation |
+| --- | ---: | --- | --- | --- |
+| Bastion | 20 | Braced Footing | Settling Guard reduces incoming eligible physical damage by an additional `{mitigation_pct}`%. | None |
+| Bastion | 20 | Holding Threat | Shield Drive generates `{threat_bonus_pct}`% more threat on its target. | None |
+| Bastion | 35 | Steady Footing | Settling Guard lasts `{duration_bonus_s}` seconds longer. | Cooldown increases by `{cooldown_increase_s}` seconds. |
+| Bastion | 35 | Shieldmate | Covering Stand protects your selected ally for `{protection_bonus_pct}`% more of its existing mitigation effect. | None |
+| Bastion | 55 | Deep Rampart | Rampart costs `{momentum_reduction}` less Momentum. | None |
+| Bastion | 55 | Rallying Steel | Rally of Steel lasts `{duration_bonus_s}` seconds longer. | None |
+| Bastion | 70 | Hardened Line | Last Stand's cooldown is reduced by `{cooldown_reduction_s}` seconds. | None |
+| Bastion | 70 | Shared Resolve | Hold the Line grants `{protection_bonus_pct}`% more of its existing group protection effect. | None |
+| Breaker | 20 | Keen Edge | Slash generates `{momentum_bonus}` more Momentum when your attack lands. | None |
+| Breaker | 20 | Wide Stroke | Broad Sweep deals `{secondary_damage_bonus_pct}`% more damage to secondary targets. | None; existing target cap remains. |
+| Breaker | 35 | Devastating Hammerfall | Hammerfall deals `{damage_bonus_pct}`% more damage. | Costs `{momentum_increase}` additional Momentum. |
+| Breaker | 35 | Sweeping Reach | Broad Sweep's frontal attack arc increases by `{arc_bonus_deg}` degrees. | None; existing target cap remains. |
+| Breaker | 55 | Finisher's Discipline | Hammerfall costs `{momentum_reduction}` less Momentum. | None |
+| Breaker | 55 | Arc Preparation | Broad Sweep's cooldown is reduced by `{cooldown_reduction_s}` seconds. | None |
+| Breaker | 70 | Seam Reader | Expose the Seam's armour vulnerability lasts `{duration_bonus_s}` seconds longer. | Cooldown increases by `{cooldown_increase_s}` seconds. |
+| Breaker | 70 | Cleaving Rhythm | Crushing Arc costs `{momentum_reduction}` less Momentum. | None |
+| Skirmisher | 20 | Paired Blades | Twin Cut generates `{momentum_bonus}` more Momentum on a successful attack. | None; bounded per action. |
+| Skirmisher | 20 | Fleet Steps | Press Forward lasts `{duration_bonus_s}` seconds longer. | None |
+| Skirmisher | 35 | Quickened Cut | Twin Cut deals `{damage_bonus_pct}`% more damage. | Generates `{momentum_reduction}` less Momentum per successful action. |
+| Skirmisher | 35 | Low Effort | Running Edge costs `{momentum_reduction}` less Momentum. | None |
+| Skirmisher | 55 | Crosscut Precision | Crosscut deals `{damage_bonus_pct}`% more damage after an eligible landed attack. | None |
+| Skirmisher | 55 | Follow-through | Crosscut's cooldown is reduced by `{cooldown_reduction_s}` seconds. | None; landed-strike requirement remains. |
+| Skirmisher | 70 | Sustained Flurry | Measured Flurry lasts `{duration_bonus_s}` seconds longer. | Cooldown increases by `{cooldown_increase_s}` seconds. |
+| Skirmisher | 70 | Free Footwork | Press Forward's cooldown is reduced by `{cooldown_reduction_s}` seconds. | None |
 
 ## Validation and review
 
-A complete Warrior retains 15 active class ability families and selects four passive talents from eight candidates in one path. All candidates modify an available ability at or before their tier; the Skirmisher Crosscut cost alternative is explicitly provisional until its profile is known. Choice rows reconverge with the shared active spine, allowing mixed builds and preventing mandatory passive picks. Show locked/eligible/learned states and preview applicable effects; no unlearned cast. Test exclusivity, level gates, prior active prerequisites, respec and saved character migration, tooltip/rank refresh, resource accounting, mitigation and threat, PvP control, and solo/group balance before adopting numbers or gameplay implementation. No existing catalogue is superseded mechanically until reviewed.
+A complete Warrior retains 15 active class ability families and selects four passive talents from eight candidates in one path. All candidates modify an available ability at or before their tier; Crosscut uses a recovery modifier rather than inventing a resource cost. Choice rows reconverge with the shared active spine, allowing mixed builds and preventing mandatory passive picks. Show locked/eligible/learned states and preview applicable effects; no unlearned cast. Test exclusivity, level gates, prior active prerequisites, respec and saved character migration, tooltip/rank refresh, resource accounting, mitigation and threat, PvP control, and solo/group balance before adopting numbers or gameplay implementation. No existing catalogue is superseded mechanically until reviewed.
 
