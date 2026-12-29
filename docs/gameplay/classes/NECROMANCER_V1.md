@@ -10,50 +10,52 @@ Status: first-pass recommendation, 30 December 2026; no runtime implementation o
 
 **Cultural identity and limitations:** Korrath ancestral preservation and Vorrath transformation. Fragile; dependence on setup and minion lifecycle; lore mechanisms provisional.
 
+Tooltip numbers are rank-resolved placeholders only; display applicable resolved fields and omit non-applicable range/timing/cost. Damage/healing previews are character-side; actual target outcomes vary. Periodic totals are potential rather than guaranteed. Text and stats must share authoritative ability data. Conditional effects must not claim guaranteed application.
+
 ## Shared abilities
 
-| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction |
-| ---: | --- | --- | --- |
-| 1 | Grave Dart | 1, 12, 28, 48, 68 | Mana-cost direct Life/Form damage |
-| 2 | Mortality Mark | 2, 14, 30, 50, 70 | Apply timed mark, qualifying resolution generates Essence |
-| 3 | Bone Splinter | 3, 16, 32, 52, 72 | Spend Essence on directed matter damage |
-| 4 | Wither | 4, 18, 34, 54, 74 | Mana-cost damage over time |
-| 6 | Grave Ward | 6 (single) | Spend Essence on personal protective ward |
-| 8 | Raise Husk | 8 (single) | Create one temporary minor construct, costs Mana and Essence |
-| 12 | Reclaim Remains | 12, 28, 48, 68 | Dismiss owned expendable husk for capped partial Essence recovery |
-| 16 | Pall of Ash | 16, 32, 52, 72 | Bounded slowing field |
-| 20 | Sever Link | 20 (single) | Interrupt eligible hostile cast |
-| 30 | Grave Release | 30, 48, 68 | Spend Essence on marked hostile damage |
+| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction | Player-facing tooltip (draft) | Stat placeholders |
+| ---: | --- | --- | --- | --- | --- |
+| 1 | Grave Dart | 1, 12, 28, 48, 68 | Mana-cost direct Life/Form damage | Cast a damaging Life/Form projectile at your target using Mana. Use as your ranged attack. | Damage `{damage_preview}`; Mana cost `{mana_cost}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 2 | Mortality Mark | 2, 14, 30, 50, 70 | Apply timed mark, qualifying resolution generates Essence | Mark your enemy; qualifying mark resolution generates capped Grave Essence. Use before preparing Essence spenders. | Duration `{duration_s}` s; Grave Essence gained `{grave_essence_gain}`; Grave Essence gain cap `{grave_essence_gain_cap}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 3 | Bone Splinter | 3, 16, 32, 52, 72 | Spend Essence on directed matter damage | Spend Grave Essence to strike your enemy with matter-shaped bone fragments. Build Essence before casting. | Damage `{damage_preview}`; Grave Essence cost `{grave_essence_cost}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 4 | Wither | 4, 18, 34, 54, 74 | Mana-cost damage over time | Apply lingering magical damage using Mana. Use against enemies likely to survive several ticks. | Damage per tick `{damage_per_tick}`; Tick interval `{tick_interval_s}` s; Duration `{duration_s}` s; Total potential damage `{total_damage_preview}`; Mana cost `{mana_cost}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 6 | Grave Ward | 6 (single) | Spend Essence on personal protective ward | Spend Grave Essence to erect a protective personal ward. Use before incoming damage. | Absorb `{absorb_amount}`; Grave Essence cost `{grave_essence_cost}`; Duration `{duration_s}` s; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 8 | Raise Husk | 8 (single) | Create one temporary minor construct, costs Mana and Essence | Spend Mana and Grave Essence to animate one temporary minor construct. Use when you need a controlled minion and have room within its cap. | Mana cost `{mana_cost}`; Grave Essence cost `{grave_essence_cost}`; Target/construct/effect cap `{max_targets_or_effects}`; Duration `{duration_s}` s; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 12 | Reclaim Remains | 12, 28, 48, 68 | Dismiss owned expendable husk for capped partial Essence recovery | Dismiss an expendable husk you own to recover a capped portion of Grave Essence. Use when you no longer need that construct. | Grave Essence gained `{grave_essence_gain}`; Grave Essence gain cap `{grave_essence_gain_cap}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 16 | Pall of Ash | 16, 32, 52, 72 | Bounded slowing field | Create a limited slowing field. Use to control enemies moving through the area. | Speed/slow change `{speed_change_pct}%`; Duration `{duration_s}` s; Radius `{radius_m}` m; Target/construct/effect cap `{max_targets_or_effects}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 20 | Sever Link | 20 (single) | Interrupt eligible hostile cast | Interrupt an eligible hostile cast. Use before a dangerous spell completes. | Interrupt lockout `{interrupt_lockout_s}` s; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 30 | Grave Release | 30, 48, 68 | Spend Essence on marked hostile damage | Spend Grave Essence to damage your marked enemy. Apply your mark before casting. | Damage `{damage_preview}`; Grave Essence cost `{grave_essence_cost}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
 
 ## Bonecaller — Minion damage
 
-| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction |
-| ---: | --- | --- | --- |
-| 10 | Marrow Sentinel | 10, 26, 46, 66 | Replace minor husk with one specialised construct |
-| 25 | Marrow Command | 25, 45, 65 | Spend Essence to direct owned minion attack |
-| 40 | Mend Frame | 40, 60, 76 | Mana-cost repair of owned construct |
-| 60 | Bone Phalanx | 60, 76 | Temporary capped additional expendable constructs |
-| 80 | Procession of Bone | 80 (single) | Capstone temporary command enhancement within minion cap |
+| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction | Player-facing tooltip (draft) | Stat placeholders |
+| ---: | --- | --- | --- | --- | --- |
+| 10 | Marrow Sentinel | 10, 26, 46, 66 | Replace minor husk with one specialised construct | Replace your minor husk with a specialised temporary construct. Use when the construct can be admitted under ownership limits. | Target/construct/effect cap `{max_targets_or_effects}`; Duration `{duration_s}` s; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 25 | Marrow Command | 25, 45, 65 | Spend Essence to direct owned minion attack | Spend Grave Essence to order your minion to strike the selected enemy. Use when the minion can reach it. | Damage `{damage_preview}`; Grave Essence cost `{grave_essence_cost}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 40 | Mend Frame | 40, 60, 76 | Mana-cost repair of owned construct | Spend Mana to repair your owned injured construct. Use when it needs recovery. | Mana cost `{mana_cost}`; Healing `{healing_preview}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 60 | Bone Phalanx | 60, 76 | Temporary capped additional expendable constructs | Create temporary expendable constructs within the allowed cap. Use when additional summons can be admitted. | Target/construct/effect cap `{max_targets_or_effects}`; Duration `{duration_s}` s; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 80 | Procession of Bone | 80 (single) | Capstone temporary command enhancement within minion cap | Temporarily enhance your command of existing constructs without exceeding their cap. Use while they can attack. | Effect magnitude `{effect_magnitude}`; Duration `{duration_s}` s; Target/construct/effect cap `{max_targets_or_effects}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
 
 ## Plaguewright — Attrition damage
 
-| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction |
-| ---: | --- | --- | --- |
-| 10 | Rotting Sigil | 10, 26, 46, 66 | Apply damage over time |
-| 25 | Ashen Fever | 25, 45, 65 | Mana-cost second bounded affliction |
-| 40 | Blight Echo | 40, 60, 76 | Spend Essence to intensify own timed effect |
-| 60 | Decay Ring | 60, 76 | Bounded area damage over time |
-| 80 | Lasting Ruin | 80 (single) | Capstone concentrate own afflictions on marked target |
+| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction | Player-facing tooltip (draft) | Stat placeholders |
+| ---: | --- | --- | --- | --- | --- |
+| 10 | Rotting Sigil | 10, 26, 46, 66 | Apply damage over time | Apply a rotting effect that damages an enemy periodically. Use against targets likely to survive several ticks. | Damage per tick `{damage_per_tick}`; Tick interval `{tick_interval_s}` s; Duration `{duration_s}` s; Total potential damage `{total_damage_preview}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 25 | Ashen Fever | 25, 45, 65 | Mana-cost second bounded affliction | Apply a second compatible, bounded affliction. Use after establishing your first effect. | Damage per tick `{damage_per_tick}`; Tick interval `{tick_interval_s}` s; Duration `{duration_s}` s; Total potential damage `{total_damage_preview}`; Target/construct/effect cap `{max_targets_or_effects}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 40 | Blight Echo | 40, 60, 76 | Spend Essence to intensify own timed effect | Spend Grave Essence to intensify your own timed affliction. Use while it is still active. | Grave Essence cost `{grave_essence_cost}`; Effect magnitude `{effect_magnitude}`; Duration `{duration_s}` s; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 60 | Decay Ring | 60, 76 | Bounded area damage over time | Create an area that deals damage over time. Use where enemies are likely to remain within the area. | Damage per tick `{damage_per_tick}`; Tick interval `{tick_interval_s}` s; Duration `{duration_s}` s; Total potential damage `{total_damage_preview}`; Radius `{radius_m}` m; Target/construct/effect cap `{max_targets_or_effects}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 80 | Lasting Ruin | 80 (single) | Capstone concentrate own afflictions on marked target | Concentrate your own afflictions on the marked enemy. Apply the mark and afflictions first. | Damage `{damage_preview}`; Effect magnitude `{effect_magnitude}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
 
 ## Mortuary — Defensive control/damage
 
-| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction |
-| ---: | --- | --- | --- |
-| 10 | Ossuary Guard | 10, 26, 46, 66 | Spend Essence for stronger ward |
-| 25 | Grave Bind | 25, 45, 65 | Eligible short slow and damage |
-| 40 | Hollow Shell | 40, 60, 76 | Sacrifice owned minor construct for protection |
-| 60 | Pallkeeper | 60, 76 | Mana-cost bounded group control field |
-| 80 | Stillness Rite | 80 (single) | Capstone bounded control and damage with immunity checks |
+| Unlock | Ability | Rank unlock levels (I onward) | Effect and resource interaction | Player-facing tooltip (draft) | Stat placeholders |
+| ---: | --- | --- | --- | --- | --- |
+| 10 | Ossuary Guard | 10, 26, 46, 66 | Spend Essence for stronger ward | Spend Grave Essence to create a stronger protective ward. Use before incoming damage. | Absorb `{absorb_amount}`; Grave Essence cost `{grave_essence_cost}`; Duration `{duration_s}` s; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 25 | Grave Bind | 25, 45, 65 | Eligible short slow and damage | Damage and briefly slow an eligible enemy. Use to restrict its movement. | Damage `{damage_preview}`; Speed/slow change `{speed_change_pct}%`; Duration `{duration_s}` s; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 40 | Hollow Shell | 40, 60, 76 | Sacrifice owned minor construct for protection | Sacrifice an owned minor construct to protect yourself. Use when you can afford to lose that construct. | Absorb `{absorb_amount}`; Duration `{duration_s}` s; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 60 | Pallkeeper | 60, 76 | Mana-cost bounded group control field | Spend Mana to create a limited group control field. Use where eligible enemies are clustered. | Mana cost `{mana_cost}`; Effect magnitude `{effect_magnitude}`; Duration `{duration_s}` s; Radius `{radius_m}` m; Target/construct/effect cap `{max_targets_or_effects}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
+| 80 | Stillness Rite | 80 (single) | Capstone bounded control and damage with immunity checks | Release a powerful bounded control and damage effect. Use against eligible targets, respecting immunity and control limits. | Damage `{damage_preview}`; Effect magnitude `{effect_magnitude}`; Duration `{duration_s}` s; Radius `{radius_m}` m; Target/construct/effect cap `{max_targets_or_effects}`; Range `{range_m}` m; Cast `{cast_s}` s; Cooldown `{cooldown_s}` s; Other applicable resource cost `{resource_cost}` (optional) |
 
 ## Proposed talent choices
 
