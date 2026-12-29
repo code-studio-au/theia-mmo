@@ -509,3 +509,49 @@ fn transfer_cannot_start_patrol_or_revive_a_returning_blocked_or_dead_encounter(
         assert_eq!(state, before);
     }
 }
+
+#[test]
+fn stalled_return_retries_only_its_anchor_then_resumes_on_supported_ground() {
+    for rate in [TickRate::Hz20, TickRate::Hz30, TickRate::Hz60] {
+        let hz = u64::from(rate.hz());
+        let mut state = State::new(settings(), key(1), rate).unwrap();
+        observe(&mut state, 0, 0., &[target(2, 8.)], None);
+        assert_eq!(observe(&mut state, 1, 5., &[], None).mode, Mode::Return);
+        let timeout = 1 + 30 * hz;
+        let nearby = [target(3, 5.1)];
+        for tick in [timeout, timeout + 5 * hz - 1] {
+            let blocked = observe(&mut state, tick, 5., &nearby, None);
+            assert_eq!(blocked.mode, Mode::Blocked);
+            assert_eq!(blocked.goal, None);
+        }
+        let retry = timeout + 5 * hz;
+        let directive = observe(&mut state, retry, 5., &nearby, None);
+        assert_eq!(directive.mode, Mode::Return);
+        assert_eq!(directive.goal, Some(p(0.)));
+        assert_eq!(directive.target, None);
+        assert!(!directive.can_attack);
+        for (i, dy, expected) in [(1, 0.26, Mode::Return), (2, 0.20, Mode::Patrol)] {
+            let mut point = p(0.08).metres();
+            point[1] += dy;
+            let result = state
+                .advance(
+                    retry + i,
+                    Observation {
+                        position: GlobalPosition::new(point).unwrap(),
+                        alive: true,
+                        candidates: &nearby,
+                        target: None,
+                        provoked: Some(nearby[0]),
+                        blocked: false,
+                    },
+                )
+                .unwrap();
+            assert_eq!(result.mode, expected);
+            assert!(!result.can_attack);
+        }
+        assert_eq!(
+            observe(&mut state, retry + 3, 0., &nearby, None).mode,
+            Mode::Patrol
+        );
+    }
+}

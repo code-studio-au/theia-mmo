@@ -37,14 +37,18 @@ or creature exceeding the leash from the original anchor causes Return.
 Return clears the target and attack permission, ignores new aggro, and points to
 the saved patrol anchor. Arrival resumes Patrol with a bounded reacquisition
 delay. A return that exceeds the bounded time becomes explicitly Blocked, with
-no movement goal; it does not teleport. A dead creature stays Dead until a new
+no movement goal. After five seconds of simulation it requests a fresh route
+to the same anchor. Neither state permits attacks or new aggro. The creature
+never teleports. Patrol resumes at the same tolerance as the final waypoint
+(0.10 m horizontally and 0.25 m vertically). Combat and leash distances remain
+three-dimensional. A dead creature stays Dead until a new
 state is constructed for its fresh actor key. Tick ordering and time overflow
 are checked; refusal preserves the complete prior state. Repeating a tick returns
 the existing directive without another transition.
 
 ## Concrete checks
 
-Eight policy tests cover nearest/visible/live/current-world selection and ties,
+Policy tests cover nearest/visible/live/current-world selection and ties,
 perception boundaries and candidate budget, fixed-anchor chase/attack/leash and
 return/reacquisition at 20/30/60 Hz, exact LOS-grace boundaries and recovery,
 first-attacker provocation, unchanged held targets, NPC leash crossings,

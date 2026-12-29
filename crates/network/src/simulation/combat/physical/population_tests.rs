@@ -1487,7 +1487,7 @@ fn qualify_shared_population_pursuit(reset: bool, threat: bool, public: bool) {
             assert!(
                 matches!(
                     reply.reply.outcome,
-                    super::super::Outcome::Rejected(super::super::Reason::NotReady)
+                    super::super::Outcome::Rejected(super::super::Reason::UnknownTarget)
                 ),
                 "{:?}",
                 reply.reply

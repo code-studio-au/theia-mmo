@@ -197,6 +197,36 @@ fn blocked_return_releases_its_mailbox_even_without_a_worker_reply() {
     assert_eq!(stalled.mode, Mode::Blocked);
     assert_eq!(scheduler.registered(), 0);
     assert!(scheduler.pending(npc).is_none());
+    let retry = 2 + 36 * u64::from(rate.hz());
+    assert_eq!(
+        runtime
+            .advance(retry - 1, npc, scheduler, observation)
+            .unwrap()
+            .mode,
+        Mode::Blocked
+    );
+    assert!(scheduler.pending(npc).is_none());
+    assert_eq!(
+        runtime
+            .advance(retry, npc, scheduler, observation)
+            .unwrap()
+            .mode,
+        Mode::Return
+    );
+    assert_eq!(scheduler.pending(npc).unwrap().end, feet(anchor).unwrap());
+    let arrived = runtime
+        .advance(
+            retry + 1,
+            npc,
+            scheduler,
+            policy::Observation {
+                position: anchor,
+                ..observation
+            },
+        )
+        .unwrap();
+    assert_eq!(arrived.mode, Mode::Patrol);
+    assert_eq!(scheduler.registered(), 0);
 }
 
 #[test]

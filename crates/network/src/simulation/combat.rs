@@ -873,6 +873,14 @@ impl Authority {
         let actor = world.players.get(&id).ok_or(Reason::Interrupted)?;
         let self_cast = ability.target() == theia_core::abilities::Target::SelfAlive;
         if !self_cast && !self.population_target_ready(target) {
+            use theia_core::pursuit::Mode;
+            if matches!(
+                self.population_encounter(target),
+                Some((Mode::Return | Mode::Blocked, _))
+            ) {
+                // Existing clients render this as "Target unavailable".
+                return Err(Reason::UnknownTarget);
+            }
             return Err(Reason::NotReady);
         }
         if !self.player_alive(id) {
