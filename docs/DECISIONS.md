@@ -4,6 +4,27 @@ Adopted decisions, with later explicit supersessions taking precedence. Historic
 their recorded checkpoint. Use the [documentation index](README.md) for current
 subject guides and the [archive](archive/README.md) for retired handoffs.
 
+30 December 2026 — Coupled combat and experience progression (approved design; deferred implementation)
+
+Balance the level 1–80 player-health, player-damage, enemy-health and enemy-damage
+curves together with cumulative XP thresholds and quest-completion XP rewards.
+Retain the approved rank-plus-character-stat damage model; do not add a second
+automatic player-level damage multiplier. Enemies use level baselines with
+archetype variation. Quest XP should reflect recommended level, duration,
+complexity and difficulty; account for mandatory encounter kill XP and optional
+content separately to avoid double-counting progression.
+
+For each of the eight racial 1–20 campaigns, validate a main-story-only route,
+a mixed route and a completionist route. Main-story play must reach level 20
+without grinding or optional prerequisites; optional content should give a
+meaningful reward without making subsequent combat trivial. Comparable pacing
+and difficulty matter more than identical quest counts across races.
+
+This is a creator-approved decision for a later numeric balancing and
+implementation pass, not approved numeric values or evidence of live runtime
+behavior. Keep the current quest-alignment work separate; do not merge, deploy
+or alter implementation on the class-design branch.
+
 27 December 2026 — Separate launcher and public distribution
 
 Keep the game client and server here. Build and test the desktop launcher
