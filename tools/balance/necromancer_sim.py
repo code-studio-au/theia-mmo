@@ -141,9 +141,9 @@ class Necromancer:
     def set_ward(self,t,n):
         if t<self.ward[1]:n=max(n,self.ward[0])
         self.ward=(n,t+32)
-    def absorb(self,t,n):
+    def absorb(self,t,n,floor=0.):
         if t>=self.ward[1]:return 0.
-        n=min(n*.8,self.ward[0]);self.ward=(self.ward[0]-n,self.ward[1]);self.absorbed+=n;return n
+        n=min(n*.8,self.ward[0],max(0.,n-floor));self.ward=(self.ward[0]-n,self.ward[1]);self.absorbed+=n;return n
     def minion_injure(self,n):
         for c in self.constructs:c.hp=max(0,c.hp-n)
         self.constructs=[c for c in self.constructs if c.hp>0]

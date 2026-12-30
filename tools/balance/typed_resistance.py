@@ -53,6 +53,7 @@ def mitigate(components, armour=0., resistances=None):
 CATALOGUE_COMPONENTS = {
     ("Mage", "Cinder Lance"): "fire",
     ("Mage", "Rime Lance"): "frost",
+    ("Mage", "Winter Pattern"): "frost",
     ("Mage", "Kindle"): "fire",
     ("Mage", "Burning Lattice"): "fire",
     ("Druid", "Root Dart"): "nature",
@@ -69,3 +70,68 @@ def deliver(hit, target, amount, kind, *args):
     """Use a typed sink when supplied; old two/three-argument sinks remain valid."""
     typed = getattr(hit, "typed", None)
     return typed(target, amount, kind, *args) if typed is not None else hit(target, amount, *args)
+
+
+def exposed_armour(armour, exposure):
+    """Reduce armour rating, not damage, using the existing A/(1+A) proxy."""
+    if not 0 <= armour <= .75 or not 0 <= exposure <= 1:
+        raise ValueError("invalid armour exposure")
+    rating=armour/(1-armour)*(1-exposure)
+    return rating/(1+rating)
+
+# Explicit weapon/form delivery, not inferred from a spell's name. Unresolved
+# trap payloads and magic-enhanced strike splits remain deliberately absent.
+for cls, names in {
+    "Warrior": ("Slash","Pommel Jolt","Driving Cut","Broad Sweep","Hewing Blow","Shield Drive",
+                "Splintering Blow","Hammerfall","Crushing Arc","Earthsplitter","Twin Cut","Running Edge","Crosscut","Steel Tempest"),
+    "Ranger": ("Measured Shot","Piercing Arrow","Pinning Shaft","Forked Volley","Sidearm Cut","Deep Draw",
+               "Horizon Shot","Needle Volley","Seamfinder","Farwatch Release","Coordinated Fang","Pack Accord","Ambush Volley","Closing Ring"),
+    "Rogue": ("Quick Cut","Needle Thrust","Twin Feint","Hampering Cut","Finishing Stroke","Duskwound",
+              "Shadowed Edge","Nightfall Strike","Twin Rake","Crossing Blades","Relentless Cut","Final Cut"),
+    "Druid": ("Wild Claw","Prowl Strike","Raking Claw","Pounce Cut","Wilderness Fury","Heavy Paw"),
+    "Paladin": ("Oathstrike","Shield of Vows","Dawn Cleave","Daybreak Verdict"),
+    "Shaman": ("Fault Strike","Mountain's Answer"),
+}.items():
+    CATALOGUE_COMPONENTS.update({(cls,name):"physical" for name in names})
+
+# Damage families with no approved school or no authored component split.
+# These are not secretly assigned the generic magic resistance.
+UNRESOLVED_DAMAGE = {
+    "Mage": ("Arc Spark","Rime Thread","Conflux Bolt","Prism Burst","Heatwake","Furnace Pulse","Crown of Embers",
+             "Frost Lattice","Fracture Script","Resonant Bolt","Pattern Cascade","Perfect Equation"),
+    "Necromancer": ("Grave Dart","Bone Splinter","Wither","Grave Release","Marrow Command","Rotting Sigil",
+                    "Ashen Fever","Blight Echo","Decay Ring","Lasting Ruin","Grave Bind","Stillness Rite"),
+    "Paladin": ("Radiant Edge","Oathfire"),
+    "Priest": ("Lifeward Bolt","Binding Ray","Admonishing Ray","Weight of Doubt","Piercing Litany","Final Reproof"),
+    "Ranger": ("Thornline Trap",),
+    "Rogue": ("Shattering Trick","Snarecraft Finale"),
+    "Shaman": ("Storm Spark","Stone Tap","Surge Ring","Thunder Needle","Rain Circuit","Chained Tempest","Skylance Rite","Stonebreaker"),
+    "Warlock": ("Cinder Hex","Lingering Brand","Pact Spark","Dread Thread","Rend the Seal","Seal Rupture","Binding Command",
+                "Wasting Script","Double Inscription","Withering Pattern","Quiet Decay","Final Inscription","Ruin Bolt",
+                "Break the Knot","Concentrated Ruin","Ruin Ascendant"),
+}
+# No direct damage on activation; some grant damage modifiers, summon
+# separately resolved entities, or provide healing/utility.
+NON_DAMAGE_FAMILIES = {
+    "Druid": ("Leaf Mend","Wild Shape","Vine Hold","Barkskin Ward","Life Bloom","Cleanse Blight","Wild Renewal","Hunting Mark",
+              "Feral Rhythm","Deep Bloom","Seed Ward","Grove Pulse","Living Canopy","Verdant Refuge","Ironhide Form",
+              "Guarding Growl","Stonebark","Ancient Hide"),
+    "Mage": ("Pattern Shield","Disrupt Pattern","Unbind","Quiet Study","Folded Ward","Shiver Field","Glacial Ward","Mirrored Thread"),
+    "Necromancer": ("Mortality Mark","Grave Ward","Raise Husk","Reclaim Remains","Pall of Ash","Sever Link","Marrow Sentinel",
+                    "Mend Frame","Bone Phalanx","Procession of Bone","Ossuary Guard","Hollow Shell","Pallkeeper"),
+    "Paladin": ("Mending Touch","Warding Sign","Call to Duty","Sanctifying Pulse","Seal of Resolve","Judgment Mark","Purifying Hand",
+                "Sacred Shelter","Intercession","Consecrated Guard","Vowkeeper","Citadel Oath","Sunbrand","Radiant Advance",
+                "Guiding Light","Mercy's Ward","Circle of Care","Steadfast Mercy","Beacon of Sanctuary"),
+    "Priest": ("Gentle Mend","Urgent Restoration","Protective Script","Cleanse Affliction","Lingering Renewal","Still Mind",
+               "Repose","Hearth Prayer","Deep Restoration","Shared Remedy","Measured Recovery","Restoring Rhythm","Life's Refuge",
+               "Sheltering Script","Living Aegis","Renewing Shelter","Hallowed Refuge","Sanctuary Unbroken","Rebuke Thought"),
+    "Ranger": ("Trail Snare","Field Remedy","Spotter's Mark","Fleet Step","Steady Breath","Call Companion","Field Dressing",
+               "Guard Command","Tripwire Bolt","Wilderness Screen"),
+    "Rogue": ("Conceal","Distracting Tap","Smoke Screen","Break Pursuit","Silent Mark","Veiled Passage","Tripline","Unsettle"),
+    "Shaman": ("Soothing Current","Grounding Sign","Break Chant","Ritual Focus","Ancestor's Echo","Clear Currents","Convergent Pulse",
+               "Storm Thread","Earthen Guard","Stone Ring","Restoring Current","Life Focus","Ancestral Shelter","Mending Cascade","Spirit Confluence"),
+    "Warlock": ("Binding Knot","Unravel","Protective Circle","Quiet Bargain","Bound Manifestation","Reinforce Bond","Recall Bond",
+                "Grand Binding","Fractured Seal"),
+    "Warrior": ("Settling Guard","Challenge","Rally of Steel","Press Forward","Last Stand","Covering Stand","Rampart","Hold the Line",
+                "Unbroken Bastion","Expose the Seam","Measured Flurry"),
+}

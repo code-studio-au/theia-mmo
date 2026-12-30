@@ -1,6 +1,7 @@
 """Paladin active-family candidate, not runtime combat authority."""
 from combat_outcomes import roll_site
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
+from typed_resistance import CATALOGUE_COMPONENTS,deliver
 from dataclasses import dataclass,field
 from fractions import Fraction as F
 from collections import Counter
@@ -183,9 +184,9 @@ class Paladin:
                 if self.advance_damage and t<self.advance_damage_until:
                     v*=1.25 if self.trait("Dawnsworn",3,0) else 1.20;self.advance_damage=False
                 if a=="Oathfire":
-                    for i,e in enumerate(sorted((e for e in mobs if e.hp>0 and abs(e.x-target.x)<=4),key=lambda e:(abs(e.x-target.x),e.id))[:3]):hit(e,v*(1 if i==0 else .65),F(1))
+                    for i,e in enumerate(sorted((e for e in mobs if e.hp>0 and abs(e.x-target.x)<=4),key=lambda e:(abs(e.x-target.x),e.id))[:3]):deliver(hit,e,v*(1 if i==0 else .65),None,F(1))
                 else:
-                    n=hit(target,v,F(23,10) if a=="Shield of Vows" and self.trait("Oathguard",0,0) else F(2) if a=="Shield of Vows" else F(1))
+                    n=deliver(hit,target,v,CATALOGUE_COMPONENTS.get(("Paladin",a)),F(23,10) if a=="Shield of Vows" and self.trait("Oathguard",0,0) else F(2) if a=="Shield of Vows" else F(1))
                     if n>0 and a in ("Oathstrike","Shield of Vows"):self.charge(2 if a=="Oathstrike" and self.trait("Dawnsworn",0,0) else 1)
         elif a=="Warding Sign":ward(target,.15,8)
         elif a=="Consecrated Guard":ward(self.actor_id,.25,10)
@@ -226,7 +227,7 @@ class Paladin:
         near=[e for e in mobs if e.hp>0 and abs(e.x-self.positions[self.actor_id])<=3]
         target=min(near,key=lambda e:((getattr(e,"owner",self.actor_id)!=self.actor_id) if self.path=="Oathguard" else getattr(e,"boss",False),e.table.victim==self.actor_id if self.path=="Oathguard" else False,e.hp,e.id),default=None)
         if offensive and target and t>=self.next_auto:
-            n=hit(target,.9*targets(self.level)[3]*WEAPON_PROFILE[self.path]*(1.5 if self.path=="Dawnsworn" else 1)*component(self,"physical")*weapon_ratio(self,12 if self.path=="Dawnsworn" else 8),F(1))
+            n=deliver(hit,target,.9*targets(self.level)[3]*WEAPON_PROFILE[self.path]*(1.5 if self.path=="Dawnsworn" else 1)*component(self,"physical")*weapon_ratio(self,12 if self.path=="Dawnsworn" else 8),"physical",F(1))
             record_auto(self,t,n>0)
             if n>0:self.charge()
             self.next_auto=t+weapon_ticks(self,12 if self.path=="Dawnsworn" else 8)

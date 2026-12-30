@@ -1,5 +1,6 @@
 """Shaman provisional balance fixture, not runtime authority."""
 from combat_outcomes import roll_site
+from typed_resistance import CATALOGUE_COMPONENTS,deliver
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from collections import Counter
@@ -128,8 +129,14 @@ class Shaman:
             r=roll_site(self,n,"physical" if a in {"Stone Tap","Stonebreaker","Fault Strike","Mountain's Answer"} else "magic")
             if not r.landed:return 0.
             n=r.amount
-        if a in ENERGY and t<self.marks.get(e.id,0):n*=1.20 if self.trait("Stormcaller",2,1) else 1.15
-        return hit(e,n)
+        kind=CATALOGUE_COMPONENTS.get(("Shaman",a))
+        if a in ENERGY and t<self.marks.get(e.id,0):
+            amplified=n*(1.20 if self.trait("Stormcaller",2,1) else 1.15)
+            multi=getattr(hit,"mixed",None)
+            if multi is not None:
+                return multi(e,((kind,n),("lightning",amplified-n)))
+            n=amplified
+        return deliver(hit,e,n,kind)
     def protection(self,t,a):
         w=self.wards.get(a,(0,0));g=self.guards.get(a,(0,0))
         return (w[0] if t<w[1] else 0,g[0] if t<g[1] else 0)
@@ -201,7 +208,7 @@ class Shaman:
         live=[e for e in mobs if e.hp>0 and abs(e.x-self.x())<=30]
         target=min(live,key=lambda e:(e.boss,e.hp,e.id),default=None)
         if self.path=="Stoneward" and offensive and target and abs(target.x-self.x())<=3 and t>=self.next_auto:
-            self.next_auto=t+weapon_ticks(self);record_auto(self,t,hit(target,targets(self.level)[3]*.60*component(self,"physical")*weapon_ratio(self))>0)
+            self.next_auto=t+weapon_ticks(self);record_auto(self,t,deliver(hit,target,targets(self.level)[3]*.60*component(self,"physical")*weapon_ratio(self),"physical")>0)
         for x,(nxt,left,n,credited) in list(self.hot.items()):
             if health.get(x,0)<=0:self.hot.pop(x);continue
             if t>=nxt:

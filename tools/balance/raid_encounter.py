@@ -19,7 +19,7 @@ from shaman_sim import Shaman,PATHS as SHAMAN_PATHS
 from druid_sim import Druid,PATHS as DRUID_PATHS
 from warrior_damage_group import WarriorDamage,PATHS as WARRIOR_DAMAGE_PATHS
 from threat_sim import Table,damage_threat,heal_threat
-from typed_resistance import Component,mitigate,CATALOGUE_COMPONENTS
+from typed_resistance import Component,mitigate,CATALOGUE_COMPONENTS,canonical_type,exposed_armour
 from consumables import Consumables
 from equipment_sim import generate,physical_reduction
 from action_scaling import factor as action_factor,outcome as action_outcome
@@ -79,12 +79,21 @@ TANK_PATHS={"Bastion","Oathguard","Ironhide"}
 HEAL_PATHS={"Mender","Sanctuary","Lightwarden","Spiritweaver","Grovekeeper"}
 DAMAGE_PATHS=set(WARRIOR_DAMAGE_PATHS)|{"Emberwright","Frostbinder","Arcanist","Penitent","Dawnsworn","Stormcaller","Stoneward","Wildheart"}|set(ROGUE_PATHS)|set(RANGER_PATHS)|set(NECRO_PATHS)|set(WARLOCK_PATHS)
 
-def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None,druid_path=None,lineup=None,gear_health=1.,gear_output=1.,waves=1,rest_seconds=0,potion_stock=12,route=None,rest_plan=None,equipment=None,action_scaling=False,explicit_outcomes=False,enemy_armour=None,enemy_resistances=None):
+def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None,druid_path=None,lineup=None,gear_health=1.,gear_output=1.,waves=1,rest_seconds=0,potion_stock=12,route=None,rest_plan=None,equipment=None,action_scaling=False,explicit_outcomes=False,enemy_armour=None,enemy_resistances=None,player_resistances=None,encounter_damage_types=None):
     typed_defence=enemy_armour is not None or enemy_resistances is not None
     enemy_armour=0. if enemy_armour is None else enemy_armour
     enemy_resistances={} if enemy_resistances is None else dict(enemy_resistances)
     mitigate([],enemy_armour,enemy_resistances)
     typed_raw=Counter();typed_prevented=Counter()
+    typed_incoming=player_resistances is not None or encounter_damage_types is not None
+    player_resistances={} if player_resistances is None else {a:dict(r) for a,r in player_resistances.items()}
+    encounter_damage_types={} if encounter_damage_types is None else dict(encounter_damage_types)
+    if set(encounter_damage_types)-{"cast","hazard","pulse","enrage"}:raise ValueError("unknown encounter damage event")
+    encounter_damage_types={k:canonical_type(v) for k,v in encounter_damage_types.items()}
+    if "physical" in encounter_damage_types.values():raise ValueError("spell event must have nonphysical damage type")
+    for r in player_resistances.values():mitigate([],resistances=r)
+    incoming_by_type={};incoming_resisted={};incoming_prevented={}
+
     if explicit_outcomes and not action_scaling:raise ValueError("explicit outcomes require action scaling")
     if action_scaling and equipment is None:raise ValueError("action scaling requires equipment")
     if equipment is not None and not action_scaling and any("weapon_speed" in v for v in equipment.values()):raise ValueError("weapon speed override requires action scaling")
@@ -110,6 +119,10 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     if level<10:raise ValueError("boss profiles start at specialization unlock")
     groups,tanks,healer_ids,mage_ids=roster(size)
     actors=set(tanks+healer_ids+mage_ids)
+    if set(player_resistances)-actors:raise ValueError("unknown resistance profile actor")
+    incoming_by_type={a:Counter() for a in actors}
+    incoming_resisted={a:Counter() for a in actors}
+    incoming_prevented={a:Counter() for a in actors}
     hp,ehp,ttk,raw=targets(level)
     health={a:float(hp)*gear_health for a in actors};maximum=health.copy()
     positions={a:12. if a in tanks else -2. if a in healer_ids else 0. for a in actors}
@@ -226,16 +239,21 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     t=0
     def live():return [e for e in mobs if e.hp>1e-8]
     def alive():return sorted(a for a in actors if health[a]>0)
-    def hit(e,v,actor,ability=F(1),kind=None):
+    def hit(e,v,actor,ability=F(1),kind=None,parts=None,exposure=0.):
         nonlocal add_kills
         if e.hp<=0 or health[actor]<=0:return 0
-        v*=(1. if typed_defence else .8)*gear_output*(((1 if explicit_outcomes and actor in rolled_damage else action_outcome(gear[actor])) if action_scaling else gear[actor].damage_factor) if actor in gear else 1)*(1+supplies.output_bonus(actor,t))*(rng.uniform(.95,1.05) if mechanics=="role" else 1)
+        raw_amount=v
+        multiplier=(1. if typed_defence else .8)*gear_output*(((1 if explicit_outcomes and actor in rolled_damage else action_outcome(gear[actor])) if action_scaling else gear[actor].damage_factor) if actor in gear else 1)*(1+supplies.output_bonus(actor,t))*(rng.uniform(.95,1.05) if mechanics=="role" else 1)
         if typed_defence:
-            # Unsupported components retain historical reduction, explicitly reported.
-            landed=v*.8 if kind is None else mitigate([Component(kind,v)],enemy_armour,enemy_resistances)[0][1]
-            typed_raw[kind or "unclassified"]+=v
-            typed_prevented[kind or "unclassified"]+=v-landed
-            v=landed
+            armour=exposed_armour(enemy_armour,exposure) if exposure else enemy_armour
+            v=0.
+            for k,raw_component in parts if parts is not None else ((kind,raw_amount),):
+                amount=raw_component*multiplier
+                landed=amount*.8 if k is None else mitigate([Component(k,amount)],armour,enemy_resistances)[0][1]
+                typed_raw[k or "unclassified"]+=amount
+                typed_prevented[k or "unclassified"]+=amount-landed
+                v+=landed
+        else:v*=multiplier
         n=min(e.hp,v);e.hp-=n;damage[actor]+=n
         damage_threat(e.table,actor,F(str(n)),F(3,2) if actor in tanks else F(1),ability)
         if e.hp<=0 and not e.boss:add_kills+=1
@@ -243,6 +261,9 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     def typed_sink(actor):
         def sink(e,n,ability=F(1)):return hit(e,n,actor,ability)
         sink.typed=lambda e,n,kind,ability=F(1):hit(e,n,actor,ability,kind)
+        if typed_defence:
+            sink.mixed=lambda e,parts:hit(e,sum(n for _,n in parts),actor,parts=parts)
+            sink.exposed=lambda e,n,exposure:hit(e,n,actor,kind="physical",exposure=exposure)
         return sink
     def kill(a):
         deaths.append((a,t/4))
@@ -260,7 +281,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         for p in paladins.values():
             p.wards.pop(a,None);p.guards.pop(a,None)
             if a==p.actor_id:p.pending=None
-    def injure(a,n,physical=True):
+    def injure(a,n,physical=True,event=None):
         nonlocal incoming_total,effective_damage
         if a not in health or health[a]<=0:return
         n*=rng.uniform(.90,1.10) if mechanics=="role" else 1
@@ -269,6 +290,15 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         reduction=.30 if (a in tanks or a in paladins or a in warrior_damage) and physical else .20 if (a in rogues or a in rangers or a in shamans) and physical else .10 if physical else 0.
         if a in druids and physical:reduction=.30 if druids[a].form=="ironhide" else .20
         if a in gear:reduction=physical_reduction(reduction,gear[a].armour_ratio) if physical else gear[a].resistance
+        school="physical" if physical else encounter_damage_types.get(event)
+        if typed_incoming:
+            label=school or "unclassified"
+            incoming_by_type[a][label]+=n
+            if school and not physical:
+                # Replace the old generic resistance, never add both.
+                _,landed,prevented=mitigate([Component(school,n)],resistances=player_resistances.get(a,{}))[0]
+                reduction=prevented/n if n else 0.
+                incoming_resisted[a][label]+=prevented
         if a in tanks and t<tank_guard[a]:reduction=1-(1-reduction)*.8
         resolved=max(floor,n*(1-reduction));actor_armour[a]+=n-resolved
         active=[(max(0,p.wards.get(a,(0,0))[0]) if t<p.wards.get(a,(0,0))[1] else 0,
@@ -290,16 +320,19 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         if a in warlocks:
             r=warlocks[a]
             if not physical:r.minion_injure(t,.15*resolved)
-            resolved-=r.absorb(t,resolved)
+            resolved-=r.absorb(t,resolved,floor if typed_incoming else 0.)
         if a in necros:
             r=necros[a]
             if not physical:r.minion_injure(.12*resolved)
-            resolved-=r.absorb(t,resolved)
+            resolved-=r.absorb(t,resolved,floor if typed_incoming else 0.)
         if a in rangers:
             r=rangers[a]
             if not physical:r.pet_injure(.15*resolved) # abstract nearby companion splash
-            resolved-=r.protect(t,resolved)
+            resolved-=r.protect(t,resolved,floor if typed_incoming else 0.)
         if a in warrior_damage:resolved-=warrior_damage[a].protect(t,resolved,physical,floor)
+        if typed_incoming:
+            assert resolved>=floor-1e-8,"mitigation exceeded 80% ordinary damage cap"
+            incoming_prevented[a][label]+=n-resolved
         actual=min(health[a],resolved);health[a]-=actual;effective_damage+=actual;actor_taken[a]+=actual;min_health[a]=min(min_health[a],health[a])
         for p in priests.values():p.injured[a]=t
         if a in priests:
@@ -483,11 +516,11 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         for a,p in paladins.items():
             if health[a]<=0:continue
             p.hp=health[a];p.consumable_heal_bonus=healing_bonus(a,t)
-            p.tick(t,health,maximum,[e.table for e in live()],live(),lambda e,n,m:hit(e,n,a,m),offensive=not (p.path=="Dawnsworn" and t%80<round(melee_downtime*4)),allow_taunt=coordinated and a in tanks)
+            p.tick(t,health,maximum,[e.table for e in live()],live(),typed_sink(a),offensive=not (p.path=="Dawnsworn" and t%80<round(melee_downtime*4)),allow_taunt=coordinated and a in tanks)
             p.hp=health[a]
         for a,r in warrior_damage.items():
             if resting and health[a]>0:r.rest(t)
-            elif health[a]>0:r.tick(t,health[a],maximum[a],live(),lambda e,n:hit(e,n,a),offensive=not (t%80<round(melee_downtime*4)),coordinated=coordinated)
+            elif health[a]>0:r.tick(t,health[a],maximum[a],live(),typed_sink(a),offensive=not (t%80<round(melee_downtime*4)),coordinated=coordinated)
         for a,r in rogues.items():
             if health[a]<=0:continue
             r.tick(t,health[a],maximum[a],live(),typed_sink(a),in_combat=not resting,offensive=not (t%80<round(melee_downtime*4)),coordinated=coordinated)
@@ -498,7 +531,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 heal_threat([e.table for e in live()],a,a,F(str(n)))
                 return n
             # Owner-attributed companion threat, separate companion damage/health.
-            r.tick(t,health[a],maximum[a],live(),lambda e,n:hit(e,n,a),ranger_heal,
+            r.tick(t,health[a],maximum[a],live(),typed_sink(a),ranger_heal,
                    in_combat=not resting,moving=t%80<round(ranged_movement*4),coordinated=coordinated)
         for a,r in necros.items():
             if health[a]>0:r.tick(t,health[a],maximum[a],live(),lambda e,n:hit(e,n,a),coordinated=coordinated)
@@ -507,7 +540,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         for a,r in shamans.items():
             if health[a]>0:
                 r.consumable_heal_bonus=healing_bonus(a,t)
-                r.tick(t,health,maximum,[e.table for e in live()],live(),lambda e,n:hit(e,n,a),offensive=not (r.path=="Stoneward" and t%80<round(melee_downtime*4)),coordinated=coordinated)
+                r.tick(t,health,maximum,[e.table for e in live()],live(),typed_sink(a),offensive=not (r.path=="Stoneward" and t%80<round(melee_downtime*4)),coordinated=coordinated)
         for a,r in druids.items():
             if health[a]>0 and (a not in tanks or resting):
                 r.consumable_heal_bonus=healing_bonus(a,t)
@@ -531,7 +564,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 e.next_hit=t+8
             if e.cast_end and t>=e.cast_end:
                 failed_casts+=1
-                for a in alive():injure(a,({"ordinary":.035,"elite":.075}.get(e.kind,.055))*hp*scale*(1+.10*phase),False)
+                for a in alive():injure(a,({"ordinary":.035,"elite":.075}.get(e.kind,.055))*hp*scale*(1+.10*phase),False,"cast")
                 e.cast_end=0
             elif e.can_cast and not e.cast_end and t>=max(e.next_cast,e.lock):
                 e.cast_end=t+12;e.next_cast=t+(60 if e.boss else 80)
@@ -559,13 +592,13 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                             if p.pending and p.pending[0]=="Living Aegis":p.wards.pop(p.pending[1],None)
                             p.pending=None
                     else:
-                        hazard_hits+=1;injure(a,.16*hp*scale*(1+.10*phase),False)
+                        hazard_hits+=1;injure(a,.16*hp*scale*(1+.10*phase),False,"hazard")
             hazards=[h for h in hazards if h[0]>t]
         if boss.hp>0 and (t-wave_start)%48==0:
-            for a in alive():injure(a,.065*hp*scale*(1+.15*phase),False)
+            for a in alive():injure(a,.065*hp*scale*(1+.15*phase),False,"pulse")
         if boss.hp>0 and t-wave_start>limit*.8 and (t-wave_start)%16==0:
             # Enrage pressure: finite encounter clock, no invulnerable phase.
-            for a in alive():injure(a,.04*hp*scale,False)
+            for a in alive():injure(a,.04*hp*scale,False,"enrage")
         for a,p in mana_actors.items():
             fraction=100*p.mana/p.maximum
             mana_min[a]=min(mana_min[a],fraction)
@@ -604,7 +637,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                     "healing":round(getattr(adapters.get(a),"healing",0),2),
                     "absorbed":round(getattr(adapters.get(a),"absorbed",0),2),
                     "actions":dict(getattr(adapters.get(a),"uses",getattr(adapters.get(a),"casts",{})))} for a in sorted(actors)}
-    return dict(typed_defence=typed_defence,typed_raw=dict(typed_raw),typed_prevented=dict(typed_prevented),explicit_outcomes=explicit_outcomes,outcome_telemetry={a:dict(getattr(adapters.get(a),"outcome_counts",{})) for a in sorted(actors)},weapon_telemetry={a:dict(attempts=getattr(adapters.get(a),"auto_attempts",tank_auto_attempts[a]),landed=getattr(adapters.get(a),"auto_landed",tank_auto_landed[a]),off_attempts=getattr(adapters.get(a),"off_attempts",0)) for a in sorted(actors)},action_scaling=action_scaling,role_telemetry={a:dict(incoming=round(actor_incoming[a],2),taken=round(actor_taken[a],2),prevention=round(actor_armour[a],2),min_health_pct=round(100*min_health[a]/maximum[a],2),target_ticks=actor_threat_ticks[a]) for a in sorted(actors)},equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
+    return dict(typed_incoming=typed_incoming,incoming_by_type={a:dict(v) for a,v in sorted(incoming_by_type.items())},incoming_resisted={a:dict(v) for a,v in sorted(incoming_resisted.items())},incoming_prevented={a:dict(v) for a,v in sorted(incoming_prevented.items())},typed_defence=typed_defence,typed_raw=dict(typed_raw),typed_prevented=dict(typed_prevented),explicit_outcomes=explicit_outcomes,outcome_telemetry={a:dict(getattr(adapters.get(a),"outcome_counts",{})) for a in sorted(actors)},weapon_telemetry={a:dict(attempts=getattr(adapters.get(a),"auto_attempts",tank_auto_attempts[a]),landed=getattr(adapters.get(a),"auto_landed",tank_auto_landed[a]),off_attempts=getattr(adapters.get(a),"off_attempts",0)) for a in sorted(actors)},action_scaling=action_scaling,role_telemetry={a:dict(incoming=round(actor_incoming[a],2),taken=round(actor_taken[a],2),prevention=round(actor_armour[a],2),min_health_pct=round(100*min_health[a]/maximum[a],2),target_ticks=actor_threat_ticks[a]) for a in sorted(actors)},equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
                 mechanics=mechanics,placement=placement,seed=seed,hazard_hits=hazard_hits,hazard_avoids=hazard_avoids,cleared=complete,clean_clear=complete and not deaths,time=t/4,boss_remaining_pct=round(100*boss.hp/boss.maximum,2),
                 deaths=len(deaths),death_order=deaths,tank_deaths=sum(a in tanks for a,_ in deaths),
                 mage_mana=mana(casters.values()),priest_mana=mana([p for a,p in mana_actors.items() if a in healer_ids]),

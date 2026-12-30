@@ -4,6 +4,7 @@ from collections import Counter
 import random
 from action_scaling import component,warrior_stats,record_auto
 from combat_outcomes import roll_site
+from typed_resistance import deliver
 from warrior_utility import DATA,rank,amount
 from warrior_sim import ROTATIONS,targets
 
@@ -56,9 +57,11 @@ class WarriorDamage:
         n=r.amount
         # The common resolver already applies 20% baseline armour; exposure
         # changes armour rating, not a second blanket damage reduction.
-        v,end=self.expose.get(e.id,(0,0));n*=1.25/(1+.25*(1-v)) if t<end else 1
+        v,end=self.expose.get(e.id,(0,0));exposure=v if t<end else 0
+        exposed=getattr(hit,"exposed",None)
+        if exposed is None:n*=1.25/(1+.25*(1-exposure)) if exposure else 1
         v,end=self.marks.get(e.id,(0,0));n*=1+v if t<end else 1
-        actual=hit(e,n*CANDIDATE_POWER[self.path])
+        actual=exposed(e,n*CANDIDATE_POWER[self.path],exposure) if exposed else deliver(hit,e,n*CANDIDATE_POWER[self.path],"physical")
         if actual>0:self.last_hit=t
         return actual
     def protect(self,t,n,physical,floor):

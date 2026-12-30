@@ -74,3 +74,90 @@ class Tests(unittest.TestCase):
         for kind,ratio in {"physical":.5,"poison":.25,"fire":.1,"frost":0.,"unclassified":.2}.items():
             self.assertGreater(row["typed_raw"][kind],0)
             self.assertAlmostEqual(row["typed_prevented"][kind],row["typed_raw"][kind]*ratio)
+
+    def test_catalogue_every_family_accounted_for(self):
+        from pathlib import Path
+        from typed_resistance import CATALOGUE_COMPONENTS,UNRESOLVED_DAMAGE,NON_DAMAGE_FAMILIES
+        root=Path(__file__).resolve().parents[2]/"docs/gameplay/classes"
+        self.assertEqual(len(NON_DAMAGE_FAMILIES),10)
+        total=0
+        for cls,no in NON_DAMAGE_FAMILIES.items():
+            p=root/(cls.upper()+"_V1.md")
+            authored={line.split("|")[2].strip() for line in p.read_text().splitlines()
+                      if line.startswith("| ") and line.split("|")[1].strip().isdigit()}
+            mapped={n for c,n in CATALOGUE_COMPONENTS if c==cls and n!="Storm Thread follow-up"}
+            pending=set(UNRESOLVED_DAMAGE.get(cls,()))
+            self.assertFalse(mapped&pending or mapped&set(no) or pending&set(no),cls)
+            self.assertEqual(authored,mapped|pending|set(no),cls)
+            total+=len(authored)
+        self.assertEqual(total,250)
+
+    def test_storm_thread_mixed_component(self):
+        from shaman_sim import Shaman
+        from rogue_calibration import enemy
+        def run(marked):
+            p=Shaman(80,"Stormcaller")
+            e=enemy(0)
+            if marked:p.marks[e.id]=100
+            events=[]
+            def sink(e,n):self.fail("untyped sink")
+            def typed(e,n,kind):events.append(((kind,n),));return n
+            def mixed(e,parts):events.append(parts);return sum(n for _,n in parts)
+            sink.typed=typed;sink.mixed=mixed
+            total=p.strike(1,"Thunder Needle",e,100,sink)
+            self.assertEqual(len(events),1)
+            return total,events[0]
+        base,components=run(False)
+        self.assertEqual(components,((None,base),))
+        total,components=run(True)
+        self.assertAlmostEqual(total,base*1.15)
+        self.assertEqual(components[0],(None,base))
+        self.assertEqual(components[1][0],"lightning")
+        self.assertAlmostEqual(components[1][1],base*.15)
+
+    def test_exposure_changes_rating_not_raw_damage(self):
+        from typed_resistance import exposed_armour
+        self.assertEqual(exposed_armour(0,.14),0)
+        self.assertAlmostEqual(1-exposed_armour(.2,.14),1/(1+.25*(1-.14)))
+        self.assertLess(exposed_armour(.75,.14),.75)
+
+    def test_incoming_profiles_isolate_and_cap(self):
+        from raid_encounter import simulate
+        lineup={"tank0":"Bastion","priest0":"Mender","mage0_0":"Stormcaller",
+                "mage0_1":"Saboteur","mage0_2":"Frostbinder"}
+        r=simulate(80,5,mode="full",mechanics="role",lineup=lineup,coordinated=False,
+                   enemy_armour=.2,enemy_resistances={"lightning":.25},
+                   player_resistances={"mage0_0":{"poison":.15,"fire":.25}},
+                   encounter_damage_types={"cast":"fire","hazard":"frost","pulse":"poison","enrage":"lightning"})
+        self.assertGreater(r["typed_raw"]["lightning"],0)
+        self.assertAlmostEqual(r["typed_prevented"]["lightning"],r["typed_raw"]["lightning"]*.25)
+        seen=set()
+        for a,kinds in r["incoming_by_type"].items():
+            for k,raw in kinds.items():
+                seen.add(k)
+                if k!="physical":
+                    ratio={"poison":.15,"fire":.25}.get(k,0) if a=="mage0_0" else 0
+                    self.assertAlmostEqual(r["incoming_resisted"][a][k],raw*ratio)
+                self.assertLessEqual(r["incoming_prevented"][a][k],raw*.8+1e-6)
+        self.assertTrue({"physical","poison","fire","frost"}<=seen,seen)
+
+    def test_personal_absorbs_respect_original_floor(self):
+        from warlock_sim import Warlock
+        from necromancer_sim import Necromancer
+        from ranger_sim import Ranger
+        for p in (Warlock(80,"Binder"),Necromancer(80,"Bonecaller")):
+            p.ward=(100,100)
+            self.assertEqual(p.absorb(1,25,20),5)
+            self.assertEqual(p.ward[0],95)
+        p=Ranger(80,"Beastwarden");p.guard=100;p.pet_hp=100
+        self.assertEqual(p.protect(1,25,20),5)
+        self.assertEqual(p.pet_hp,95)
+
+    def test_invalid_incoming_profiles(self):
+        from raid_encounter import simulate
+        for kwargs in ({"player_resistances":{"missing":{"fire":.1}}},
+                       {"player_resistances":{"tank0":{"fire":.5}}},
+                       {"encounter_damage_types":{"cast":"magic"}},
+                       {"encounter_damage_types":{"hazard":"physical"}},
+                       {"encounter_damage_types":{"unknown":"fire"}}):
+            with self.assertRaises(ValueError):simulate(80,5,**kwargs)

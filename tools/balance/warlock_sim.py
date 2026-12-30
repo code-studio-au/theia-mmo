@@ -132,8 +132,8 @@ class Warlock:
         if not self.pet_hp:self.pet_lock=max(self.pet_lock,t+80)
     def cancel(self):
         if self.pending:self.pending=None;self.cancelled+=1
-    def absorb(self,t,n):
-        actual=min(n*.8,self.ward[0]) if t<self.ward[1] else 0.
+    def absorb(self,t,n,floor=0.):
+        actual=min(n*.8,self.ward[0],max(0.,n-floor)) if t<self.ward[1] else 0.
         self.ward=(self.ward[0]-actual,self.ward[1]);self.absorbed+=actual
         if n-actual>0 and self.pending and self.pending[0]=="Quiet Bargain":self.cancel()
         return actual

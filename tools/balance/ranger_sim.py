@@ -1,5 +1,6 @@
 """Provisional Ranger active-family model; no runtime companion authority."""
 from combat_outcomes import roll_site
+from typed_resistance import deliver
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from collections import Counter
@@ -113,7 +114,7 @@ class Ranger:
         reach=40 if a=="Horizon Shot" else 30
         if a=="Horizon Shot" and self.trait("Longsight",0,1):reach+=5
         return dist<=reach
-    def strike(self,t,e,n,hit,pet=False,melee=False):
+    def strike(self,t,e,n,hit,pet=False,melee=False,kind="physical"):
         if e.hp<=0:return 0.
         r=roll_site(self,n,"physical")
         if not r.landed:self.misses+=1;return 0.
@@ -121,7 +122,7 @@ class Ranger:
         if not pet and not melee:
             if t<self.marks.get(e.id,0):n*=1.1
             if abs(e.x-self.x)<=3:n*=.65
-        actual=hit(e,n)
+        actual=deliver(hit,e,n,kind)
         if pet:self.pet_damage+=actual
         return actual
     def eligible(self,t,a,e,mobs,in_combat,moving):
@@ -182,8 +183,8 @@ class Ranger:
     def pet_injure(self,n):
         actual=min(self.pet_hp,max(0,n));self.pet_hp-=actual;self.pet_received+=actual
         return actual
-    def protect(self,t,n):
-        return self.pet_injure(.25*n) if self.pet_hp>0 and t<self.guard else 0.
+    def protect(self,t,n,floor=0.):
+        return self.pet_injure(min(.25*n,max(0.,n-floor))) if self.pet_hp>0 and t<self.guard else 0.
     def tick(self,t,hp,hmax,mobs,hit,heal,in_combat=True,moving=False,coordinated=True,ally=None):
         if hp<=0:return
         if t%4==0:self.gain(4 if in_combat else 7)
@@ -195,7 +196,7 @@ class Ranger:
                 if nearby:
                     e=min(nearby,key=lambda z:z.id);self.trap=None;self.sprung=(x,t+32)
                     if not e.boss:self.slows[e.id]=t+(32 if a=="Trail Snare" and self.trait("Trailkeeper",0,1) else 24)
-                    if a=="Thornline Trap":self.strike(t,e,self.amount(a),hit)
+                    if a=="Thornline Trap":self.strike(t,e,self.amount(a),hit,kind=None)
         if self.pending:
             a,e,end=self.pending
             if moving or not self.target_ok(a,e,mobs):self.pending=None;self.interrupted+=1

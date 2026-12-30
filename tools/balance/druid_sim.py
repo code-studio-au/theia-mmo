@@ -145,7 +145,7 @@ class Druid:
         if not r.landed:return 0.
         n=r.amount
         if a in {"Wild Claw","Raking Claw","Pounce Cut","Prowl Strike","Wilderness Fury"} and t<self.marks.get(e.id,0):n*=1.20 if self.trait("Wildheart",1,0) else 1.15
-        return deliver(hit,e,n,CATALOGUE_COMPONENTS["Druid","Root Dart"] if a=="Root Dart" else "physical",threat)
+        return deliver(hit,e,n,CATALOGUE_COMPONENTS.get(("Druid",a)),threat)
     def apply(self,t,a,target,health,maximum,tables,mobs,hit,offensive=True):
         if not self.gate(a) or self.pending or t<self.gcd or t<self.ready.get(a,0):return False
         self.expire_form(t)
