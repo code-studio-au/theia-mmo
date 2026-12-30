@@ -129,7 +129,7 @@ class Shaman:
             r=roll_site(self,n,"physical" if a in {"Stone Tap","Stonebreaker","Fault Strike","Mountain's Answer"} else "magic")
             if not r.landed:return 0.
             n=r.amount
-        kind=CATALOGUE_COMPONENTS.get(("Shaman",a))
+        kind=CATALOGUE_COMPONENTS["Shaman",a]
         if a in ENERGY and t<self.marks.get(e.id,0):
             amplified=n*(1.20 if self.trait("Stormcaller",2,1) else 1.15)
             multi=getattr(hit,"mixed",None)

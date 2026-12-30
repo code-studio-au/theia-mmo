@@ -152,7 +152,7 @@ class Rogue:
             v=r.amount;self.crits+=int(r.critical)
             if t<self.vial.get(target.id,0):
                 v*=1.10;self.vial.pop(target.id,None)
-            return deliver(hit,target,v,CATALOGUE_COMPONENTS.get(("Rogue",a)))
+            return deliver(hit,target,v,CATALOGUE_COMPONENTS["Rogue",a])
         v=self.amount(a)
         if a in ("Duskwound","Shadowed Edge") and t<self.marks.get(target.id,0):
             v*=1.25 if a=="Duskwound" and self.trait("Nightblade",1,0) or a=="Shadowed Edge" and self.trait("Nightblade",3,0) else 1.20

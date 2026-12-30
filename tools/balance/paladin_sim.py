@@ -1,7 +1,7 @@
 """Paladin active-family candidate, not runtime combat authority."""
 from combat_outcomes import roll_site
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
-from typed_resistance import CATALOGUE_COMPONENTS,deliver
+from typed_resistance import CATALOGUE_COMPONENTS,deliver,deliver_hybrid
 from dataclasses import dataclass,field
 from fractions import Fraction as F
 from collections import Counter
@@ -184,9 +184,9 @@ class Paladin:
                 if self.advance_damage and t<self.advance_damage_until:
                     v*=1.25 if self.trait("Dawnsworn",3,0) else 1.20;self.advance_damage=False
                 if a=="Oathfire":
-                    for i,e in enumerate(sorted((e for e in mobs if e.hp>0 and abs(e.x-target.x)<=4),key=lambda e:(abs(e.x-target.x),e.id))[:3]):deliver(hit,e,v*(1 if i==0 else .65),None,F(1))
+                    for i,e in enumerate(sorted((e for e in mobs if e.hp>0 and abs(e.x-target.x)<=4),key=lambda e:(abs(e.x-target.x),e.id))[:3]):deliver(hit,e,v*(1 if i==0 else .65),CATALOGUE_COMPONENTS["Paladin",a],F(1))
                 else:
-                    n=deliver(hit,target,v,CATALOGUE_COMPONENTS.get(("Paladin",a)),F(23,10) if a=="Shield of Vows" and self.trait("Oathguard",0,0) else F(2) if a=="Shield of Vows" else F(1))
+                    n=deliver_hybrid(hit,target,v,"Paladin",a,F(1)) if a=="Radiant Edge" else deliver(hit,target,v,CATALOGUE_COMPONENTS["Paladin",a],F(23,10) if a=="Shield of Vows" and self.trait("Oathguard",0,0) else F(2) if a=="Shield of Vows" else F(1))
                     if n>0 and a in ("Oathstrike","Shield of Vows"):self.charge(2 if a=="Oathstrike" and self.trait("Dawnsworn",0,0) else 1)
         elif a=="Warding Sign":ward(target,.15,8)
         elif a=="Consecrated Guard":ward(self.actor_id,.25,10)

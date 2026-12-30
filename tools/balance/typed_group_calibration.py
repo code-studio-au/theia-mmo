@@ -10,6 +10,7 @@ import argparse
 TYPES={k for k in DAMAGE_TYPES if k!="physical"}
 EVENTS={"cast":"fire","hazard":"frost","pulse":"poison","enrage":"lightning"}
 UNIFORM={"enemy_armour":.2,"enemy_resistances":dict.fromkeys(TYPES,.2)}
+PROFILE={"fire":.25,"frost":.1,"poison":.15,"lightning":.2,"nature":.05,"arcane":.18,"radiant":.12,"necrotic":.22,"psychic":.08,"shadow":.16}
 # Fixture schools are explicitly supplied, not canonical monster ability types.
 def case(args):
     name,level,seed=args
@@ -19,11 +20,12 @@ def case(args):
     uniform=simulate(**common,**UNIFORM)
     keys=("cleared","deaths","time","actor_damage")
     equivalent=all(legacy[k]==uniform[k] for k in keys)
-    profiles={a:{"fire":.25,"frost":.1,"poison":.15,"lightning":.2,"nature":.05}
-              for a in lineup}
+    profiles={a:dict(PROFILE) for a in lineup}
     typed=simulate(**common,enemy_armour=.35,
-                   enemy_resistances={"fire":.25,"frost":.1,"poison":.15,"lightning":.2,"nature":.05},
+                   enemy_resistances=PROFILE,
                    player_resistances=profiles,encounter_damage_types=EVENTS)
+    for k,raw in typed["typed_raw"].items():
+        if k not in DAMAGE_TYPES:raise AssertionError((name,level,seed,k,"unknown outgoing school"))
     for a,kinds in typed["incoming_by_type"].items():
         for k,raw in kinds.items():
             if typed["incoming_prevented"][a][k]>raw*.8+1e-6:
@@ -48,5 +50,6 @@ def main():
     print("legacy/typed deaths:",sum(r[6] for r in rows),sum(r[7] for r in rows))
     print("pre-overkill typed raw shares:",{k:round(100*v/sum(raw.values()),2) for k,v in sorted(raw.items())})
     if missed:raise SystemExit("baseline difference")
+    if set(raw)!=DAMAGE_TYPES:raise SystemExit("missing or unknown damage school in matrix")
 
 if __name__=="__main__":main()

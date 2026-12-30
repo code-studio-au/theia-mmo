@@ -1,5 +1,6 @@
 """Provisional Warlock fixture; no runtime servant/curse authority."""
 from combat_outcomes import roll_site
+from typed_resistance import CATALOGUE_COMPONENTS,deliver
 from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
@@ -116,14 +117,21 @@ class Warlock:
         for p,i,k,b in [("Binder",1,0,"Binding Command"),("Hexwright",0,0,"Wasting Script"),("Ruinweaver",0,0,"Ruin Bolt"),("Ruinweaver",1,0,"Break the Knot"),("Ruinweaver",2,1,"Rend the Seal"),("Ruinweaver",3,0,"Concentrated Ruin")]:
             if a==b and self.trait(p,i,k):n*=1.18
         return n
-    def strike(self,t,e,n,hit,periodic=False,pet=False):
+    def strike(self,t,e,n,hit,periodic=False,pet=False,ability=None,inherited=None):
+        original=n
         if e.hp<=0:return 0.
         if not periodic:
             r=roll_site(self,n,"magic")
             if not r.landed:return 0.
             n=r.amount
         if not pet and t<self.vulnerable.get(e.id,0):n*=1.12
-        actual=hit(e,n)
+        kind=CATALOGUE_COMPONENTS["Warlock",ability] if ability else None
+        multi=getattr(hit,"mixed",None)
+        if inherited is not None and original>0 and multi is not None:
+            school,amount=inherited
+            second=n*(amount/original)
+            actual=multi(e,((kind,n-second),(school,second)))
+        else:actual=deliver(hit,e,n,kind) if kind else hit(e,n)
         if pet:self.summon_damage+=actual
         return actual
     def minion_injure(self,t,n):
@@ -194,12 +202,13 @@ class Warlock:
             for target in sorted((m for m in mobs if m.hp>0 and m is not e and abs(m.x-e.x)<=8 and not any(c.target is m and c.name==d.name for c in self.curses)),key=lambda m:m.id)[:2]:
                 self.add_curse(t,target,d.name,d.value*5*.65,min(d.left+int(self.trait("Hexwright",3,0)),5))
             return True
-        n=self.amount(a)
+        n=self.amount(a);inherited=None
         if a=="Rend the Seal":self.marks.pop(e.id,None)
         if a=="Final Inscription":
-            d=max(own,key=lambda d:d.left*d.value);n+=d.value*d.left*.7;self.curses.remove(d)
+            d=max(own,key=lambda d:d.left*d.value);bonus=d.value*d.left*.7
+            n+=bonus;inherited=(CATALOGUE_COMPONENTS["Warlock",d.name],bonus);self.curses.remove(d)
         if a=="Ruin Ascendant":n*=c/2
-        actual=self.strike(t,e,n,hit,pet=a=="Binding Command")
+        actual=self.strike(t,e,n,hit,pet=a=="Binding Command",ability=a,inherited=inherited)
         if a=="Cinder Hex" and actual>0:self.marks[e.id]=t+40
         return True
     def tick(self,t,hp,hmax,mobs,hit,coordinated=True):
@@ -211,14 +220,14 @@ class Warlock:
         target=min(live,key=lambda e:(e.boss,e.hp,e.id),default=None)
         if self.pet_hp and t>=self.pet_until:self.pet_hp=0
         if self.pet_hp and target and t>=self.pet_next:
-            self.pet_next=t+8;actual=self.strike(t,target,targets(self.level)[3]*.90*POWER[self.path]*(1.35 if t<self.empowered else 1)*component(self,"companion_magic"),hit,pet=True)
+            self.pet_next=t+8;actual=self.strike(t,target,targets(self.level)[3]*.90*POWER[self.path]*(1.35 if t<self.empowered else 1)*component(self,"companion_magic"),hit,pet=True,ability="manifestation autoattack")
             if actual>0:
                 self.pet_landed+=1
                 if self.pet_landed==3:self.gain_charge(t,1)
         for d in list(self.curses):
             if d.target.hp<=0 or not d.left:self.curses.remove(d);continue
             if t>=d.next_tick:
-                n=self.strike(t,d.target,d.value,hit,periodic=True);d.left-=1;d.next_tick+=8
+                n=self.strike(t,d.target,d.value,hit,periodic=True,ability=d.name);d.left-=1;d.next_tick+=8
                 if n>0 and d.awards:
                     d.awards-=1;self.gain_charge(t,2 if self.trait("Binder",0,0) or self.trait("Ruinweaver",1,1) else 1)
                 if not d.left:self.curses.remove(d)
@@ -227,7 +236,7 @@ class Warlock:
             if t<end:return
             self.pending=None
             if a=="Quiet Bargain":self.gain(.22*self.maximum)
-            elif e in live:self.strike(t,e,n,hit)
+            elif e in live:self.strike(t,e,n,hit,ability=a)
             self.gcd=t+6;return
         if not target or t<self.gcd:return
         rot=[]

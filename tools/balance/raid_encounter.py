@@ -249,7 +249,8 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
             v=0.
             for k,raw_component in parts if parts is not None else ((kind,raw_amount),):
                 amount=raw_component*multiplier
-                landed=amount*.8 if k is None else mitigate([Component(k,amount)],armour,enemy_resistances)[0][1]
+                if k is None:raise ValueError("unclassified outgoing damage in typed encounter")
+                landed=mitigate([Component(k,amount)],armour,enemy_resistances)[0][1]
                 typed_raw[k or "unclassified"]+=amount
                 typed_prevented[k or "unclassified"]+=amount-landed
                 v+=landed
@@ -262,7 +263,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         def sink(e,n,ability=F(1)):return hit(e,n,actor,ability)
         sink.typed=lambda e,n,kind,ability=F(1):hit(e,n,actor,ability,kind)
         if typed_defence:
-            sink.mixed=lambda e,parts:hit(e,sum(n for _,n in parts),actor,parts=parts)
+            sink.mixed=lambda e,parts,ability=F(1):hit(e,sum(n for _,n in parts),actor,ability,parts=parts)
             sink.exposed=lambda e,n,exposure:hit(e,n,actor,kind="physical",exposure=exposure)
         return sink
     def kill(a):
@@ -365,8 +366,8 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
             m.dots.extend((t+8*i,target,amount(name,a)/5) for i in range(1,6))
         elif name=="Prism Burst":
             candidates=sorted(live(),key=lambda e:(abs(e.x-target.x),e.id))[:3]
-            for i,e in enumerate(candidates):hit(e,amount(name,a)*(1 if i==0 else .7),a)
-        else:hit(target,amount(name,a),a,kind=CATALOGUE_COMPONENTS.get(("Mage",name)))
+            for i,e in enumerate(candidates):hit(e,amount(name,a)*(1 if i==0 else .7),a,kind=CATALOGUE_COMPONENTS["Mage",name])
+        else:hit(target,amount(name,a),a,kind=CATALOGUE_COMPONENTS["Mage",name])
 
     adapters={**mana_actors,**rogues,**rangers,**warrior_damage}
     def snapshot():
@@ -511,7 +512,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         for a,p in priests.items():
             if health[a]<=0:continue
             p.hp=health[a];p.consumable_heal_bonus=healing_bonus(a,t)
-            p.tick(t,health,maximum,[e.table for e in live()],live(),lambda e,n:hit(e,n,a),offensive=p.path=="Penitent",regen=.01+getattr(p,"gear_regen_delta",0))
+            p.tick(t,health,maximum,[e.table for e in live()],live(),typed_sink(a),offensive=p.path=="Penitent",regen=.01+getattr(p,"gear_regen_delta",0))
             p.hp=health[a]
         for a,p in paladins.items():
             if health[a]<=0:continue
@@ -534,9 +535,9 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
             r.tick(t,health[a],maximum[a],live(),typed_sink(a),ranger_heal,
                    in_combat=not resting,moving=t%80<round(ranged_movement*4),coordinated=coordinated)
         for a,r in necros.items():
-            if health[a]>0:r.tick(t,health[a],maximum[a],live(),lambda e,n:hit(e,n,a),coordinated=coordinated)
+            if health[a]>0:r.tick(t,health[a],maximum[a],live(),typed_sink(a),coordinated=coordinated)
         for a,r in warlocks.items():
-            if health[a]>0:r.tick(t,health[a],maximum[a],live(),lambda e,n:hit(e,n,a),coordinated=coordinated)
+            if health[a]>0:r.tick(t,health[a],maximum[a],live(),typed_sink(a),coordinated=coordinated)
         for a,r in shamans.items():
             if health[a]>0:
                 r.consumable_heal_bonus=healing_bonus(a,t)

@@ -1,6 +1,6 @@
 """Provisional Ranger active-family model; no runtime companion authority."""
 from combat_outcomes import roll_site
-from typed_resistance import deliver
+from typed_resistance import deliver,CATALOGUE_COMPONENTS
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from collections import Counter
@@ -196,7 +196,7 @@ class Ranger:
                 if nearby:
                     e=min(nearby,key=lambda z:z.id);self.trap=None;self.sprung=(x,t+32)
                     if not e.boss:self.slows[e.id]=t+(32 if a=="Trail Snare" and self.trait("Trailkeeper",0,1) else 24)
-                    if a=="Thornline Trap":self.strike(t,e,self.amount(a),hit,kind=None)
+                    if a=="Thornline Trap":self.strike(t,e,self.amount(a),hit,kind=CATALOGUE_COMPONENTS["Ranger",a])
         if self.pending:
             a,e,end=self.pending
             if moving or not self.target_ok(a,e,mobs):self.pending=None;self.interrupted+=1

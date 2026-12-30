@@ -1,5 +1,6 @@
 """Priest active-family balance fixture. Candidate numbers, not game authority."""
 from combat_outcomes import roll_site
+from typed_resistance import CATALOGUE_COMPONENTS,deliver
 from action_scaling import component
 from dataclasses import dataclass, field
 from fractions import Fraction as F
@@ -213,9 +214,9 @@ class Priest:
                 if self.marks.get(target.id,0)>t:
                     self.marks.pop(target.id,None)
                     for i,e in enumerate(sorted((e for e in mobs if e.hp>0 and abs(e.x-target.x)<=5),key=lambda e:(abs(e.x-target.x),e.id))[:3]):
-                        hit(e,self.amount(a)*(1 if i==0 else .65))
+                        deliver(hit,e,self.amount(a)*(1 if i==0 else .65),CATALOGUE_COMPONENTS["Priest",a])
             else:
-                hit(target,self.amount(a)*(1+(.30 if self.trait("Penitent",3,0) else .25) if a=="Piercing Litany" and self.marks.get(target.id,0)>t else 1))
+                deliver(hit,target,self.amount(a)*(1+(.30 if self.trait("Penitent",3,0) else .25) if a=="Piercing Litany" and self.marks.get(target.id,0)>t else 1),CATALOGUE_COMPONENTS["Priest",a])
         elif a=="Cleanse Affliction":self.afflictions.pop(target,None);self.cleanses+=1
         elif a=="Still Mind":self.still_until=t+24+(8 if self.trait("Penitent",1,1) else 0)
         elif a=="Protective Script":ward(target,.15)
@@ -257,7 +258,7 @@ class Priest:
             if tick==t:restore(actor,n)
         self.echoes=[e for e in self.echoes if e[0]>t]
         for tick,target,n in self.dots:
-            if tick==t and hit and target.hp>0:hit(target,n)
+            if tick==t and hit and target.hp>0:deliver(hit,target,n,CATALOGUE_COMPONENTS["Priest","Weight of Doubt"])
         self.dots=[d for d in self.dots if d[0]>t and d[1].hp>0]
         for actor,queue in list(self.afflictions.items()):
             for tick,n in queue:
@@ -276,7 +277,7 @@ class Priest:
             elif a=="Restoring Rhythm" and (end-t)%4==0:
                 for x in sorted((x for x in health if health[x]>0 and (self.group is None or x in self.group)),key=lambda k:(health[k]/maximum[k],k))[:3]:
                     restore(x,self.amount(a)/4)
-            elif a=="Binding Ray" and (end-t)%4==0 and hit and actor.hp>0:hit(actor,self.amount(a)/3)
+            elif a=="Binding Ray" and (end-t)%4==0 and hit and actor.hp>0:deliver(hit,actor,self.amount(a)/3,CATALOGUE_COMPONENTS["Priest",a])
             elif t==end and a not in ("Living Aegis","Repose","Restoring Rhythm","Binding Ray"):
                 self.effect(t,a,actor,health,maximum,tables,mobs,hit)
             if t>=end:self.pending=None

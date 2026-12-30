@@ -1,14 +1,12 @@
 """Candidate component mitigation, based on UNIFIED_DAMAGE_MODEL_V1.
 
-This fixture does not invent a damage component for an untyped ability.
-The initial confirmed resistance categories are physical, fire, frost and
-poison; nature and lightning are explicitly named in the class catalogue.
-Further catalogue terms require an explicit mapping before adoption.
+Classification v1: creator authorised the recommended school mapping.
+School identifies mitigation, not spell discipline, scaling, or delivery.
 """
 from dataclasses import dataclass
 import math
 
-DAMAGE_TYPES = frozenset(("physical", "fire", "frost", "poison", "nature", "lightning"))
+DAMAGE_TYPES = frozenset(("physical", "fire", "frost", "poison", "nature", "lightning", "arcane", "radiant", "necrotic", "psychic", "shadow"))
 ALIASES = {"ice": "frost", "venom": "poison"}
 
 def canonical_type(name):
@@ -79,8 +77,7 @@ def exposed_armour(armour, exposure):
     rating=armour/(1-armour)*(1-exposure)
     return rating/(1+rating)
 
-# Explicit weapon/form delivery, not inferred from a spell's name. Unresolved
-# trap payloads and magic-enhanced strike splits remain deliberately absent.
+# Explicit weapon/form delivery.
 for cls, names in {
     "Warrior": ("Slash","Pommel Jolt","Driving Cut","Broad Sweep","Hewing Blow","Shield Drive",
                 "Splintering Blow","Hammerfall","Crushing Arc","Earthsplitter","Twin Cut","Running Edge","Crosscut","Steel Tempest"),
@@ -94,22 +91,58 @@ for cls, names in {
 }.items():
     CATALOGUE_COMPONENTS.update({(cls,name):"physical" for name in names})
 
-# Damage families with no approved school or no authored component split.
-# These are not secretly assigned the generic magic resistance.
-UNRESOLVED_DAMAGE = {
-    "Mage": ("Arc Spark","Rime Thread","Conflux Bolt","Prism Burst","Heatwake","Furnace Pulse","Crown of Embers",
-             "Frost Lattice","Fracture Script","Resonant Bolt","Pattern Cascade","Perfect Equation"),
-    "Necromancer": ("Grave Dart","Bone Splinter","Wither","Grave Release","Marrow Command","Rotting Sigil",
-                    "Ashen Fever","Blight Echo","Decay Ring","Lasting Ruin","Grave Bind","Stillness Rite"),
-    "Paladin": ("Radiant Edge","Oathfire"),
-    "Priest": ("Lifeward Bolt","Binding Ray","Admonishing Ray","Weight of Doubt","Piercing Litany","Final Reproof"),
-    "Ranger": ("Thornline Trap",),
-    "Rogue": ("Shattering Trick","Snarecraft Finale"),
-    "Shaman": ("Storm Spark","Stone Tap","Surge Ring","Thunder Needle","Rain Circuit","Chained Tempest","Skylance Rite","Stonebreaker"),
-    "Warlock": ("Cinder Hex","Lingering Brand","Pact Spark","Dread Thread","Rend the Seal","Seal Rupture","Binding Command",
-                "Wasting Script","Double Inscription","Withering Pattern","Quiet Decay","Final Inscription","Ruin Bolt",
-                "Break the Knot","Concentrated Ruin","Ruin Ascendant"),
-}
+# Component taxonomy recommended and authorised 30 December 2026.
+# Generic un-aspected Energy is Arcane; thematic fire/frost/storm attacks
+# receive their concrete schools; Matter-shaped impact is physical.
+for cls, schools in {
+    "Mage": {
+        "arcane": ("Arc Spark","Conflux Bolt","Prism Burst","Fracture Script","Resonant Bolt","Pattern Cascade","Perfect Equation"),
+        "fire": ("Heatwake","Furnace Pulse","Crown of Embers"),
+        "frost": ("Rime Thread","Frost Lattice"),
+    },
+    "Necromancer": {
+        "necrotic": ("Grave Dart","Wither","Grave Release","Rotting Sigil","Ashen Fever","Decay Ring","Lasting Ruin","Grave Bind","Stillness Rite"),
+        "physical": ("Bone Splinter","Marrow Command","construct autoattack"),
+    },
+    "Paladin": {"radiant": ("Oathfire",)},
+    "Priest": {
+        "radiant": ("Lifeward Bolt","Binding Ray","Admonishing Ray","Piercing Litany","Final Reproof"),
+        "psychic": ("Weight of Doubt",),
+    },
+    "Ranger": {"physical": ("Thornline Trap",)},
+    "Rogue": {"physical": ("Shattering Trick","Snarecraft Finale")},
+    "Shaman": {
+        "lightning": ("Storm Spark","Surge Ring","Thunder Needle","Rain Circuit","Chained Tempest","Skylance Rite"),
+        "physical": ("Stone Tap","Stonebreaker"),
+    },
+    "Warlock": {
+        "fire": ("Cinder Hex",),
+        "shadow": ("Lingering Brand","Pact Spark","Rend the Seal","Seal Rupture","Binding Command","Wasting Script",
+                   "Double Inscription","Final Inscription","manifestation autoattack"),
+        "psychic": ("Dread Thread",),
+        "arcane": ("Ruin Bolt","Break the Knot","Concentrated Ruin","Ruin Ascendant"),
+    },
+}.items():
+    for kind,names in schools.items():
+        CATALOGUE_COMPONENTS.update({(cls,name):kind for name in names})
+
+# Existing single damage budgets are partitioned, not duplicated.
+HYBRID_FAMILIES = {("Paladin","Radiant Edge"):(("physical",.60),("radiant",.40))}
+# These amplify or copy existing periodic damage, preserving the source type.
+# Final Inscription adds a shadow base and consumes an additional amount of
+# the selected curse's original school; its base is listed above.
+INHERITED_FAMILIES = {"Necromancer": ("Blight Echo",),
+                      "Warlock": ("Withering Pattern","Quiet Decay")}
+UNRESOLVED_DAMAGE = {}
+
+def deliver_hybrid(hit,target,amount,cls,name,*args):
+    parts=HYBRID_FAMILIES[cls,name]
+    multi=getattr(hit,"mixed",None)
+    if multi is not None:
+        first=amount*parts[0][1]
+        return multi(target,((parts[0][0],first),(parts[1][0],amount-first)),*args)
+    return hit(target,amount,*args)
+
 # No direct damage on activation; some grant damage modifiers, summon
 # separately resolved entities, or provide healing/utility.
 NON_DAMAGE_FAMILIES = {
@@ -135,3 +168,21 @@ NON_DAMAGE_FAMILIES = {
     "Warrior": ("Settling Guard","Challenge","Rally of Steel","Press Forward","Last Stand","Covering Stand","Rampart","Hold the Line",
                 "Unbroken Bastion","Expose the Seam","Measured Flurry"),
 }
+
+
+def catalogue_label(cls,name):
+    """Presentation projection for authored active-family catalogue rows."""
+    key=(cls,name)
+    if key in HYBRID_FAMILIES:
+        return "60% physical / 40% radiant (candidate split)"
+    if name in INHERITED_FAMILIES.get(cls,()):
+        return "Inherits original periodic effect type"
+    if key==("Warlock","Final Inscription"):
+        return "Shadow + consumed curse type"
+    if key==("Shaman","Storm Thread"):
+        return "Lightning follow-up bonus; no application damage"
+    if key in CATALOGUE_COMPONENTS:
+        return CATALOGUE_COMPONENTS[key].capitalize()
+    if name in NON_DAMAGE_FAMILIES.get(cls,()):
+        return "—"
+    raise ValueError(f"unknown authored family: {key}")

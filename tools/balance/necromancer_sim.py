@@ -1,5 +1,6 @@
 """Provisional Necromancer active-family fixture, not runtime minion authority."""
 from combat_outcomes import roll_site
+from typed_resistance import CATALOGUE_COMPONENTS,deliver
 from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
@@ -122,13 +123,13 @@ class Necromancer:
         for p,i,c,b in [("Bonecaller",1,0,"Marrow Command"),("Plaguewright",0,0,"Rotting Sigil"),("Plaguewright",1,0,"Ashen Fever")]:
             if a==b and self.trait(p,i,c):v*=1.15
         return v
-    def strike(self,t,e,n,hit,summon=False,periodic=False):
+    def strike(self,t,e,n,hit,summon=False,periodic=False,ability=None):
         if e.hp<=0:return 0.
         if not periodic:
             r=roll_site(self,n,"magic")
             if not r.landed:self.misses+=1;return 0.
             n=r.amount
-        actual=hit(e,n)
+        actual=deliver(hit,e,n,CATALOGUE_COMPONENTS["Necromancer",ability]) if ability else hit(e,n)
         if actual>0 and t<self.marks.get(e.id,0) and e.id not in self.resolved:
             self.resolved.add(e.id);self.gain_essence(30 if self.trait("Bonecaller",0,0) else 25)
         if summon:self.summon_damage+=actual
@@ -192,7 +193,7 @@ class Necromancer:
                 if not m.boss:
                     self.slows[m.id]=t+(28 if a=="Pall of Ash" and self.trait("Mortuary",0,1) else 20)
                     if a!="Pall of Ash":self.controlled[m.id]=t+8
-                if a=="Stillness Rite":self.strike(t,m,self.amount(a)*(1 if m is e else .5),hit)
+                if a=="Stillness Rite":self.strike(t,m,self.amount(a)*(1 if m is e else .5),hit,ability=a)
             return True
         if a in DOTS:
             if not roll_site(self,1,"magic",critical=False).landed:self.misses+=1;return True
@@ -210,9 +211,9 @@ class Necromancer:
         n=self.amount(a)
         if a=="Marrow Command":
             c=max(self.constructs,key=lambda c:c.hp)
-            actual=self.strike(t,e,n*(1.2 if t<self.procession else 1),hit,True);c.contributed|=actual>0;return True
+            actual=self.strike(t,e,n*(1.2 if t<self.procession else 1),hit,True,ability=a);c.contributed|=actual>0;return True
         if a=="Lasting Ruin":n*=1+.10*min(3,len(owned))
-        actual=self.strike(t,e,n,hit)
+        actual=self.strike(t,e,n,hit,ability=a)
         if a=="Grave Bind" and actual>0 and not e.boss:self.slows[e.id]=t+(28 if self.trait("Mortuary",1,1) else 20)
         return True
     def tick(self,t,hp,hmax,mobs,hit,coordinated=True):
@@ -229,17 +230,17 @@ class Necromancer:
             if target and t>=c.next_attack:
                 c.next_attack=t+8
                 n=targets(self.level)[3]*{"husk":.43,"sentinel":.78,"phalanx":.35}[c.kind]*POWER[self.path]*component(self,"companion_magic")
-                actual=self.strike(t,target,n*(1.2 if t<self.procession else 1),hit,True);c.contributed|=actual>0
+                actual=self.strike(t,target,n*(1.2 if t<self.procession else 1),hit,True,ability="construct autoattack");c.contributed|=actual>0
         for d in list(self.dots):
             if d.target.hp<=0 or d.remaining<=0:self.dots.remove(d);continue
             if t==d.next_tick:
-                self.strike(t,d.target,d.value,hit,periodic=True);d.remaining-=1;d.next_tick+=8
+                self.strike(t,d.target,d.value,hit,periodic=True,ability=d.name);d.remaining-=1;d.next_tick+=8
                 if d.remaining<=0:self.dots.remove(d)
         if self.ring:
             x,next_tick,left,n=self.ring
             if t==next_tick:
                 radius=7 if self.trait("Plaguewright",3,0) else 5
-                for e in sorted((e for e in live if abs(e.x-x)<=radius),key=lambda e:e.id)[:3]:self.strike(t,e,n,hit,periodic=True)
+                for e in sorted((e for e in live if abs(e.x-x)<=radius),key=lambda e:e.id)[:3]:self.strike(t,e,n,hit,periodic=True,ability="Decay Ring")
                 self.ring=(x,t+8,left-1,n) if left>1 else None
         if not target or t<self.gcd:return
         rot=[]

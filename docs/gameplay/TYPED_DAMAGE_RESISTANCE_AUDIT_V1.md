@@ -131,3 +131,75 @@ migration fallback. No live runtime, final tuning or deployment is implied.
 The matrix runs level 20/40/80 for five- and ten-player fixtures, plus level 80
 for twenty- and forty-player fixtures, with two seeds per case. No Rust runtime
 or live multiplayer tests were performed; modifications are Python/docs only.
+
+
+## Pass 3 — authorised school catalogue (30 December 2026)
+
+P3-06 / P6-04. The creator directed use of the recommended types for all
+remaining ability families. This supersedes the unresolved-family list and
+migration fallback above. The following are damage schools, not new magic
+disciplines or independently stackable elemental tags.
+
+| School | Resolving defence | Definition / typical source |
+| --- | --- | --- |
+| Physical | Armour | Weapon, bodily, trap impact, physical bleeding, shaped matter/bone strikes |
+| Fire | Fire resistance | Ignition, flame, heat, burning periodic effects |
+| Frost | Frost resistance | Ice, cold, chilling damage |
+| Lightning | Lightning resistance | Stormcaller energy and storm follow-ups |
+| Nature | Nature resistance | Nature-aspected living-world attacks |
+| Poison | Poison resistance | Explicit poison/venom, including Stinging Vial; not all disease or decay |
+| Arcane | Arcane resistance | Un-aspected magical energy, pattern disruption and raw Ruinweaver workings |
+| Radiant | Radiant resistance | Light/holy-aspected energy from Paladin and Priest |
+| Necrotic | Necrotic resistance | Grave magic, life-draining effects and magical decay/rot |
+| Psychic | Psychic resistance | Mind/Form hostile mental damage |
+| Shadow | Shadow resistance | Warlock pact and curse energy, distinct from necrotic decay |
+
+Every one of the 250 class catalogue rows now has a damage-type column.
+Of these, 116 are single-school base damage families (including Final
+Inscription's shadow base), one is a fixed mixed-school family (Radiant Edge),
+three are inherited effect modifiers/spreads rather than new damage budgets, and
+130 are non-damaging activations. Storm Thread's follow-up and the two companion
+autoattack classifications are separately recorded. No ability school remains
+unknown.
+
+Specific authoring decisions: Mage fire/frost spec attack patterns use their
+thematic school, un-aspected core/Arcanist uses arcane. Shaman storm Energy is
+lightning, Matter-enhanced melee is one physical impact; no bonus damage
+component is added. Necromancer bone fragments and construct attacks deal
+physical impact; Grave and Plaguewright magic is necrotic, not poison.
+Priest hostile light is radiant; Weight of Doubt is psychic. Paladin
+Radiant Edge partitions its existing amount 60% physical / 40% radiant as a
+candidate numerical ratio, with one threat event. Oathfire is radiant.
+Ranger Thornline Trap and Rogue trap attacks are physical; Stinging Vial
+remains the explicitly authored poison ability. Warlock Cinder Hex is fire,
+Dread Thread psychic, Ruinweaver raw energy arcane, pact/curse damage and
+manifestation attacks shadow. Final Inscription resolves its existing shadow
+base plus the consumed curse contribution in that curse's original type, with
+one hit/crit roll and one damage application. Curse and affliction intensifiers
+and spread effects preserve the original school. No new scaling coefficients,
+resource amounts, extra DoT, pet stat source or damage budget are introduced.
+The old Fractured Seal numerical proxy still boosts eligible owner damage
+regardless of school; narrowing it to its authored energy scope and other
+typed stat modifiers is a separate modifier-policy calibration, not silently
+changed by this school-classification pass.
+
+Typed group encounters now reject unclassified outgoing components. The
+legacy baseline is retained; Mage's reduced group rotations do not exercise
+all 25 families, and the standalone class fixtures do not all yet expose
+typed enemy profiles. Incoming synthetic encounter events retain the ability
+to explicitly supply a school. Missing incoming school definitions remain
+reported as unclassified rather than guessed: actual enemy ability authoring
+is a separate gate. The numerical resistance caps/diminishing returns and
+temporary invulnerability remain open, as do the runtime and UI integration.
+
+
+Regression: 115 balance calibration tests passed, including 20 typed
+resistance tests. Re-running the 66 combinations (198 encounter simulations)
+preserved all 66 uniform-defence baselines, with 66/66 clears and four deaths
+in both legacy and nonuniform typed profiles. Every one of the 11 outgoing
+schools was exercised; zero outgoing events were unclassified. Aggregate
+pre-overkill raw mix: physical 52.01%, arcane 9.47%, fire 7.84%, frost 0.84%,
+lightning 4.76%, nature 2.93%, poison 0.17%, necrotic 8.77%, psychic 1.57%,
+radiant 1.73%, shadow 9.90%. These are fixture rotation shares, not tuning
+targets. Tests cover isolated school prevention, hybrid budget conservation,
+consumed curse school preservation, catalogue coverage and incoming 80% floor.
