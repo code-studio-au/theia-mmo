@@ -201,7 +201,7 @@ class Warlock:
         return True
     def tick(self,t,hp,hmax,mobs,hit,coordinated=True):
         if hp<=0:return
-        self.gain(.011*self.maximum/4)
+        self.gain((.011+getattr(self,"gear_regen_delta",0))*self.maximum/4)
         if self.charges and t-self.last_gain>=60:
             self.charges-=1;self.expired+=1;self.last_gain=t
         live=[e for e in mobs if e.hp>0 and abs(e.x-self.x)<=30]

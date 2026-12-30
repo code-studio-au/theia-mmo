@@ -214,7 +214,7 @@ class Necromancer:
         return True
     def tick(self,t,hp,hmax,mobs,hit,coordinated=True):
         if hp<=0:return
-        self.gain(.013*self.maximum/4)
+        self.gain((.013+getattr(self,"gear_regen_delta",0))*self.maximum/4)
         live=[e for e in mobs if e.hp>0 and abs(e.x-self.x)<=30]
         target=min(live,key=lambda e:(e.boss,e.hp,e.id),default=None)
         for c in list(self.constructs):
@@ -265,3 +265,4 @@ class Necromancer:
         assert 0<=self.mana<=self.maximum+1e-9 and abs(self.maximum+self.gained-self.spent-self.mana)<1e-6
         assert len(self.constructs)<=3 and sum(c.kind!="phalanx" for c in self.constructs)<=1
         assert all(0<c.hp<=c.maximum for c in self.constructs)
+

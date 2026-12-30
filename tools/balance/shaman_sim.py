@@ -194,7 +194,7 @@ class Shaman:
         self.resolve(t,"Energy" if a in ENERGY else "Matter",actual);return True
     def tick(self,t,health,maximum,tables,mobs,hit,offensive=True,coordinated=True):
         if health.get(self.actor_id,0)<=0:return
-        self.gain(.013*self.maximum/4)
+        self.gain((.013+getattr(self,"gear_regen_delta",0))*self.maximum/4)
         live=[e for e in mobs if e.hp>0 and abs(e.x-self.x())<=30]
         target=min(live,key=lambda e:(e.boss,e.hp,e.id),default=None)
         if self.path=="Stoneward" and offensive and target and abs(target.x-self.x())<=3 and t>=self.next_auto:

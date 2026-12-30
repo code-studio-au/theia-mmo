@@ -211,7 +211,7 @@ class Paladin:
                 for x in targets_:guard(x,.15,6,False)
     def tick(self,t,health,maximum,tables,mobs,hit,offensive=True,allow_taunt=False):
         if health.get(self.actor_id,0)<=0:return
-        self.gain(.01*self.maximum/4)
+        self.gain((.01+getattr(self,"gear_regen_delta",0))*self.maximum/4)
         for when,x,v,token in self.hot:
             if when==t and health.get(x,0)>0:
                 n=min(maximum[x]-health[x],v);health[x]+=n;self.healing+=n;self.overhealing+=v-n
@@ -326,3 +326,4 @@ class Tests(unittest.TestCase):
         p=Paladin(80,"Dawnsworn");p.charge(20);self.assertEqual(p.conviction,5)
         p.effect(1,"Seal of Resolve","paladin",{"paladin":1},{"paladin":1},[],[],None)
         self.assertFalse(p.interrupt(2));self.assertTrue(p.interrupt(3));p.check()
+
