@@ -126,3 +126,9 @@ remain group-endurance liabilities, not contradicted by a solo clear.
   varied elemental/mixed incoming sources and multi-target encounter
   fixtures. Validate class core gates, quest XP and actual runtime
   implementation separately. PvP remains explicitly deferred.
+
+Follow-up completed: [five-family solo PvE stress matrix](SOLO_PVE_STRESS_MATRIX_V1.md)
+covers all 30 specialisations and eight allocation policies at five
+milestones (39,600 primary and 954 targeted follow-up runs). All ordinary
+controls retain their clear status; remaining difficult-case failures
+are explicitly retained in that report. PvP remains deferred.

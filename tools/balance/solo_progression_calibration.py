@@ -43,14 +43,17 @@ def case(job):
         result,seconds,hp,mana=adapter_case(cls,path,l,seed,profile,g)
     return dict(r,result=result,seconds=seconds,ratio=round(seconds/ttk,3),min_hp=round(hp,2),min_mana=mana)
 
-def adapter_case(cls,path,l,seed,profile,g):
+def adapter_case(cls,path,l,seed,profile,g,stress=None):
     a="solo";refhp,ehp,ttk,_=targets(l)
     hmax=max(1.,refhp+g.health_bonus);health={a:hmax};maximum={a:hmax}
     melee=cls in ("Rogue","Paladin","Druid") or path=="Stoneward"
     pos={a:12. if melee else 0.}
-    table=Table({a:F(0)},a,eligible={a},melee={a} if melee else set())
-    e=Mob(0,float(ehp),12.,table,float(ehp),a,next_cast=12,can_cast=profile=="caster")
-    mobs=[e];tables=[table]
+    def spawn(start,offset):
+        hp=stress.enemy_hp if stress else ehp
+        return [Mob(offset+i,float(hp),12.,Table({a:F(0)},a,eligible={a},melee={a} if melee else set()),
+                    float(hp),a,next_hit=start+8,next_cast=start+12,can_cast=profile=="caster")
+                for i in range(stress.count if stress else 1)]
+    mobs=spawn(0,0);tables=[e.table for e in mobs]
     options=dict(actor_id=a,seed=seed,talents=TALENTS)
     if cls in ("Druid","Shaman","Paladin","Priest"):options.update(group={a},positions=pos)
     p=ADAPTERS[cls](l,path=path,**options)
@@ -63,9 +66,12 @@ def adapter_case(cls,path,l,seed,profile,g):
     enemy_ratings={k:rating_for_fraction(.2,l,k) for k in DAMAGE_TYPES}
     def mixed(target,parts,ability=F(1)):
         if target.hp<=0 or health[a]<=0:return 0.
-        rows,_=resolve([DamagePart(k,n) for k,n in parts],l,target.hp,enemy_ratings)
-        n=sum(row.landed for row in rows)
-        target.hp=max(0.,target.hp-n);damage_threat(table,a,F(str(n)),ability=ability)
+        if stress:n=sum(stress.outgoing(k,v) for k,v in parts)
+        else:
+            rows,_=resolve([DamagePart(k,n) for k,n in parts],l,target.hp,enemy_ratings)
+            n=sum(row.landed for row in rows)
+        n=min(n,target.hp)
+        target.hp=max(0.,target.hp-n);damage_threat(target.table,a,F(str(n)),ability=ability)
         return n
     def hit(target,n,ability=F(1)):
         raise AssertionError((cls,path,"untyped outgoing damage"))
@@ -75,39 +81,66 @@ def adapter_case(cls,path,l,seed,profile,g):
         actual=min(hmax-health[a],n);health[a]+=actual;return actual
     if cls=="Ranger":p.apply(0,"Call Companion",None,mobs,hit,heal,in_combat=False)
     if cls=="Rogue" and path=="Nightblade":p.apply(0,"Conceal",None,mobs,hit,False)
-    raw=.25*refhp/ttk/.7
-    def hurt(t,n,physical):
+    raw=stress.pressure if stress else .25*refhp/ttk/.7
+    def hurt(t,n,physical,school=None):
         reduction=(.30 if cls=="Paladin" or cls=="Druid" and p.form=="ironhide" else .20 if cls in ("Rogue","Ranger","Shaman","Druid") else .10) if physical else .10
-        floor=.2*n;after=n*(1-reduction)
+        floor=.2*n;after=stress.incoming(school,n,reduction) if stress else n*(1-reduction)
         if cls=="Ranger":after-=p.protect(t,after,floor)
         elif cls in ("Necromancer","Warlock"):after-=p.absorb(t,after,floor)
         elif cls in ("Druid","Shaman","Paladin","Priest"):after-=p.absorb(t,a,after,floor)
         assert after>=floor-1e-6,(path,l,after,floor)
         health[a]=max(0.,health[a]-after)
         if cls=="Priest":p.hurt(after)
-    for t in range(1,481):
-        if e.hp<=1e-8 or health[a]<=0:break
-        if e.can_cast and not e.cast_end and t>=e.next_cast and t>=e.lock:
-            e.cast_end=t+8;e.next_cast=t+32
-        if cls=="Rogue":p.tick(t,health[a],hmax,mobs,hit)
-        elif cls=="Ranger":p.tick(t,health[a],hmax,mobs,hit,heal)
+    def tick(t,in_combat=True):
+        if cls=="Rogue":p.tick(t,health[a],hmax,mobs,hit,in_combat=in_combat)
+        elif cls=="Ranger":p.tick(t,health[a],hmax,mobs,hit,heal,in_combat=in_combat)
         elif cls in ("Necromancer","Warlock"):p.tick(t,health[a],hmax,mobs,hit)
         elif cls=="Priest":
             p.hp=health[a];p.tick(t,health,maximum,tables,mobs,hit,offensive=True,regen=.01+g.regen_delta,solo=True);p.hp=health[a]
         elif cls=="Shaman":p.tick(t,health,maximum,tables,mobs,hit,offensive=True,solo=True)
         else:p.tick(t,health,maximum,tables,mobs,hit,offensive=True)
-        if minmana is not None:minmana=min(minmana,100*p.mana/p.maximum)
-        if e.hp>1e-8:
-            if e.can_cast:
-                if e.cast_end and t>=e.cast_end:e.cast_end=0;hurt(t,raw*3,False)
-            elif t%8==0:hurt(t,raw*2,True)
-        low=min(low,health[a])
+    kills=0;clock=0;combat=0;result="timeout"
+    for pull in range(stress.pulls if stress else 1):
+        if pull:
+            mobs=spawn(clock,pull*10);tables=[e.table for e in mobs]
+        for elapsed in range(1,481):
+            t=clock+elapsed
+            if all(e.hp<=1e-8 for e in mobs) or health[a]<=0:break
+            for e in mobs:
+                if e.hp>0 and e.can_cast and not e.cast_end and t>=e.next_cast and t>=e.lock:
+                    e.cast_end=t+8;e.next_cast=t+32
+            tick(t)
+            if minmana is not None:minmana=min(minmana,100*p.mana/p.maximum)
+            for e in mobs:
+                if e.hp<=1e-8 or health[a]<=0:continue
+                if stress and t<getattr(p,"controlled",{}).get(e.id,0):continue
+                if e.can_cast:
+                    if e.cast_end and t>=e.cast_end:e.cast_end=0;hurt(t,raw*3,False,"fire")
+                elif t>=e.next_hit:
+                    e.next_hit=t+8
+                    if stress:
+                        for school,share in stress.incoming_parts:
+                            if health[a]>0:hurt(t,raw*2*share,school=="physical",school)
+                    else:hurt(t,raw*2,True)
+            low=min(low,health[a])
+        clock+=elapsed;combat+=elapsed
+        result="kill" if all(e.hp<=1e-8 for e in mobs) else "death" if health[a]<=0 else "timeout"
+        if result!="kill":break
+        kills+=1
+        if stress and pull<stress.pulls-1:
+            # No replacement actor, full reset, external healer, or replenished pet.
+            # Allow existing periodic/self-recovery and normal out-of-combat resource clocks.
+            mobs=[];tables=[]
+            for t in range(clock+1,clock+stress.rest*4+1):
+                health[a]=min(hmax,health[a]+hmax*.025/4);tick(t,False)
+                if minmana is not None:minmana=min(minmana,100*p.mana/p.maximum)
+            clock+=stress.rest*4
     if hasattr(p,"check"):p.check()
     elif hasattr(p,"mana"):
         assert 0<=p.mana<=p.maximum+1e-6
         assert abs(p.maximum+p.gained-p.spent-p.mana)<1e-5
-    result="kill" if e.hp<=1e-8 else "death" if health[a]<=0 else "timeout"
-    return result,t/4,100*low/hmax,None if minmana is None else round(minmana,2)
+    row=(result,combat/4,100*low/hmax,None if minmana is None else round(minmana,2))
+    return (*row,kills,100*health[a]/hmax,None if minmana is None else 100*p.mana/p.maximum) if stress else row
 
 def jobs(quick=False):
     for cls,paths in CLASS_PATHS.items():
