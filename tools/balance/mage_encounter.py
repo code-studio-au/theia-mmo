@@ -6,6 +6,7 @@ from mage_sim import DATA as CORE, PATHS, ALLOCATIONS, targets, maxmana, roundha
 from mage_utility import DATA as EXTRA
 from threat_sim import Table,damage_threat
 from warrior_sim import rank_base
+from priest_sim import Priest
 D={**CORE}
 for a,(g,w,c,cd,cast) in EXTRA.items():D[a]=(g,w,c,cast,cd)
 # Canonical numbers for the approved rank gates, before experimental cost discount.
@@ -31,7 +32,9 @@ class Mob:
     pattern:int=0
     burn:list=field(default_factory=list)
     heat:list=field(default_factory=list)
-def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0,0),lead=2.,adaptive=True):
+def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0,0),lead=2.,adaptive=True,priest=False,seed=0):
+    if priest and not duo:raise ValueError("Priest requires party")
+    healer=Priest(L,seed) if priest else None
     hp,ehp,ttk,raw=targets(L);pool=2*(L-1)
     intel=pool if alloc=="intellect" else pool/2 if alloc=="mixed" else 0
     sta=pool if alloc=="stamina" else pool/4 if alloc=="mixed" else 0
@@ -40,9 +43,10 @@ def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0
     maxm=max(1,maxmana(L)+4*(intel-pool/2));mana=maxm;sp=max(0,.8*raw+.35*(intel-pool/2))
     regen=max(.005,min(.03,.015+.00004*(spirit-pool/4)))
     actors={"mage","tank"} if duo else {"mage"}
+    if healer:actors.add("priest")
     mobs=[Mob(i,ehp*scale,12+i*(6 if spread else 1.5),Table({"tank" if duo else "mage":F(0)},"tank" if duo else "mage",eligible=set(actors),melee={"tank"} if duo else set()),ward=ehp*.12 if i==0 and L>=12 and count>1 else 0) for i in range(count)]
     gcd=0;ready={};pending=None;resonant=0;cinders=[];shield=0;shieldend=0;wardend=0;wardpct=0
-    mom=0;tgcd=0;tr={};tank_x=12;uses={};mage_dmg=tank_dmg=0;mage_ticks=tank_ticks=0;interrupts=ticks=0;minmana=mana;spent=gained=0.;t=0
+    mom=0;tgcd=0;tr={};tank_x=12;uses={};mage_dmg=tank_dmg=0;mage_ticks=tank_ticks=priest_ticks=0;interrupts=ticks=0;minmana=mana;spent=gained=0.;t=0
     incoming=.25*hp/ttk/.7*scale
     def live():return [e for e in mobs if e.hp>1e-8]
     def rk(a):return sum(L>=g for g in D[a][0])-1
@@ -62,14 +66,19 @@ def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0
     def aoe(e,rad,cap):
         return sorted((x for x in live() if abs(x.x-e.x)<=rad),key=lambda x:(abs(x.x-e.x),x.id))[:cap]
     def risk(e):
-        ts=e.table.threat;return (e.table.victim!="tank",ts.get("mage",0)-ts.get("tank",0),-e.hp)
+        ts=e.table.threat;return (e.table.victim!="tank",max(ts.get("mage",0),ts.get("priest",0))-ts.get("tank",0),-e.hp)
     def take(actor,n):
         nonlocal mh,th,shield,pending
+        floor=.2*n
         if actor=="tank":
-            th=max(0,th-n*max(.2,.7*(1-wardpct if t<wardend else 1)))
+            n*=max(.2,.7*(1-wardpct if t<wardend else 1))
+            th=max(0,th-n+(healer.absorb(t,actor,n,floor) if healer else 0))
+        elif actor=="priest":
+            n*=.9;healer.hurt(n-healer.absorb(t,actor,n,floor))
         else:
             n*=.9;absorb=min(shield,max(0,n-n*.2/.9)) if t<shieldend else 0
-            shield-=absorb;mh=max(0,mh-n+absorb)
+            shield-=absorb;remaining=n-absorb
+            mh=max(0,mh-remaining+(healer.absorb(t,actor,remaining,floor) if healer else 0))
             if pending and pending[0]=="Quiet Study":pending=None
     def effect(a,e):
         nonlocal shield,shieldend,wardend,wardpct,cinders,resonant,interrupts
@@ -129,7 +138,7 @@ def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0
             if t<e.pattern and t<resonant:hit(e,v);e.pattern=resonant=0
         else:hit(e,v)
     for t in range(1,721):
-        if not live() or mh<=0 or (duo and th<=0):break
+        if not live() or mh<=0 or (duo and th<=0) or (healer and healer.hp<=0):break
         gain(regen*maxm/4)
         for e in live():
             for attr in ("burn","heat"):
@@ -167,18 +176,25 @@ def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0
         for e in live():
             victim=e.table.select(t/4)
             if victim=="tank":tank_ticks+=1
+            elif victim=="priest":priest_ticks+=1
             else:mage_ticks+=1
             if t<e.distract:continue
             if e.id%3==2:
                 if e.cast_end and t>=e.cast_end:take(victim,incoming*3);e.cast_end=0
                 elif not e.cast_end and t>=max(e.next_cast,e.lock):e.cast_end=t+8;e.next_cast=t+32
             else:
-                dest=tank_x if victim=="tank" else 0
+                dest=tank_x if victim=="tank" else -2 if victim=="priest" else 0
                 if t>=e.root:
                     step=1*(1-e.slow if t<e.slow_end else 1)
                     e.x+=max(-step,min(step,dest-e.x))
                 if abs(e.x-dest)<=3 and t>=e.next_hit and t>=e.root:take(victim,incoming*2);e.next_hit=t+8
-        if not live() or mh<=0 or (duo and th<=0):break
+        if not live() or mh<=0 or (duo and th<=0) or (healer and healer.hp<=0):break
+        if healer:
+            for a in list(healer.wards):
+                if t>=healer.wards[a][1]:healer.wards.pop(a)
+            health={"tank":th,"mage":mh,"priest":healer.hp}
+            healer.tick(t,health,{"tank":hp,"mage":maxhp,"priest":healer.maxhp},[e.table for e in live()])
+            th,mh,healer.hp=health["tank"],health["mage"],health["priest"]
         if pending or t<gcd or (duo and t<lead*4):continue
         target=min(live(),key=lambda x:(x.hp,x.id));rot=[]
         if duo and th/hp<.65:rot+=["Folded Ward"]
@@ -235,7 +251,11 @@ def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0
             else:effect(a,e)
             break
     assert abs(maxm+gained-spent-mana)<1e-5 and mana>=0
-    return dict(level=L,path=path,allocation=alloc,count=count,scale=scale,duo=duo,spread=spread,lead=lead,adaptive=adaptive,cleared=not live(),mage_alive=mh>0,tank_alive=th>0,time=t/4,mana_pct=round(mana/maxm*100,2),mage_hp_pct=round(mh/maxhp*100,2),tank_hp_pct=round(th/hp*100,2),tank_aggro_pct=round(100*tank_ticks/max(1,tank_ticks+mage_ticks),2),mage_damage=round(mage_dmg,2),tank_damage=round(tank_dmg,2),ticks=ticks,interrupts=interrupts,uses=";".join(sorted(uses)))
+    result=dict(level=L,path=path,allocation=alloc,count=count,scale=scale,duo=duo,spread=spread,lead=lead,adaptive=adaptive,cleared=not live(),mage_alive=mh>0,tank_alive=th>0,time=t/4,mana_pct=round(mana/maxm*100,2),mage_hp_pct=round(mh/maxhp*100,2),tank_hp_pct=round(th/hp*100,2),tank_aggro_pct=round(100*tank_ticks/max(1,tank_ticks+mage_ticks+priest_ticks),2),mage_damage=round(mage_dmg,2),tank_damage=round(tank_dmg,2),ticks=ticks,interrupts=interrupts,uses=";".join(sorted(uses)))
+    if healer:
+        assert abs(healer.maximum+healer.gained-healer.spent-healer.mana)<1e-5
+        result.update(priest_alive=healer.hp>0,priest_hp_pct=round(100*healer.hp/healer.maxhp,2),priest_mana_pct=round(100*healer.mana/healer.maximum,2),healing=round(healer.healing,2),overhealing=round(healer.overhealing,2),priest_absorbed=round(healer.absorbed,2),priest_aggro_pct=round(100*priest_ticks/max(1,tank_ticks+mage_ticks+priest_ticks),2),heal_crits=healer.crits,priest_uses=dict(healer.uses))
+    return result
 def scenarios():
     for L in (10,20,40,60,80):
         for p,a,(n,s),spread in itertools.product(PATHS,ALLOCATIONS,[(1,1),(2,.8),(3,.5),(3,1)],(False,True)):
@@ -244,6 +264,13 @@ def scenarios():
             yield simulate(L,p,a,n,1,True,spread,lead=lead,adaptive=adapt)
 class Tests(unittest.TestCase):
     def test_determinism(self):self.assertEqual(simulate(80,"Arcanist","mixed"),simulate(80,"Arcanist","mixed"))
+    def test_party(self):
+        a=simulate(80,"Emberwright","mixed",5,duo=True,priest=True)
+        self.assertEqual(a,simulate(80,"Emberwright","mixed",5,duo=True,priest=True))
+        self.assertTrue(a["cleared"])
+        self.assertGreater(a["healing"],0)
+        self.assertGreaterEqual(a["priest_mana_pct"],0)
+        self.assertLessEqual(a["priest_mana_pct"],100)
     def test_duo(self):
         r=simulate(80,"Emberwright","mixed",3,1,True);self.assertGreater(r["tank_damage"],0);self.assertGreater(r["mage_damage"],0);self.assertTrue(0<=r["tank_aggro_pct"]<=100)
 def main():
