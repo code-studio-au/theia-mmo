@@ -1,5 +1,6 @@
 """Druid form progression fixture, not runtime shape/health authority."""
 from combat_outcomes import roll_site
+from typed_resistance import CATALOGUE_COMPONENTS,deliver
 from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
@@ -144,7 +145,7 @@ class Druid:
         if not r.landed:return 0.
         n=r.amount
         if a in {"Wild Claw","Raking Claw","Pounce Cut","Prowl Strike","Wilderness Fury"} and t<self.marks.get(e.id,0):n*=1.20 if self.trait("Wildheart",1,0) else 1.15
-        return hit(e,n,threat)
+        return deliver(hit,e,n,CATALOGUE_COMPONENTS["Druid","Root Dart"] if a=="Root Dart" else "physical",threat)
     def apply(self,t,a,target,health,maximum,tables,mobs,hit,offensive=True):
         if not self.gate(a) or self.pending or t<self.gcd or t<self.ready.get(a,0):return False
         self.expire_form(t)
@@ -203,7 +204,7 @@ class Druid:
         target=target_override if target_override in live else min(live,key=lambda e:(e.boss,e.hp,e.id),default=None)
         if self.form!="natural" and offensive and target and abs(target.x-self.x())<=3 and t>=self.next_auto:
             self.next_auto=t+(6 if t<self.rhythm else 8)
-            hit(target,targets(self.level)[3]*((.55 if self.level<10 else {"wild":.48,"ironhide":.43}[self.form]))*component(self,"physical"),F(3,2) if self.form=="ironhide" else F(1))
+            deliver(hit,target,targets(self.level)[3]*((.55 if self.level<10 else {"wild":.48,"ironhide":.43}[self.form]))*component(self,"physical"),"physical",F(3,2) if self.form=="ironhide" else F(1))
         for (x,a),(nxt,left,n) in list(self.hot.items()):
             if health.get(x,0)<=0:self.hot.pop((x,a));continue
             if t>=nxt:

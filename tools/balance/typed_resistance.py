@@ -52,6 +52,7 @@ def mitigate(components, armour=0., resistances=None):
 # damage component is mapped, not an arbitrary whole hybrid ability.
 CATALOGUE_COMPONENTS = {
     ("Mage", "Cinder Lance"): "fire",
+    ("Mage", "Rime Lance"): "frost",
     ("Mage", "Kindle"): "fire",
     ("Mage", "Burning Lattice"): "fire",
     ("Druid", "Root Dart"): "nature",
@@ -59,4 +60,12 @@ CATALOGUE_COMPONENTS = {
     # not a new damaging event when the mark is applied.
     ("Shaman", "Storm Thread follow-up"): "lightning",
     ("Rogue", "Open Wound"): "physical",
+    ("Rogue", "Bleeding Edge"): "physical",
+    ("Rogue", "Stinging Vial"): "poison",
 }
+
+
+def deliver(hit, target, amount, kind, *args):
+    """Use a typed sink when supplied; old two/three-argument sinks remain valid."""
+    typed = getattr(hit, "typed", None)
+    return typed(target, amount, kind, *args) if typed is not None else hit(target, amount, *args)

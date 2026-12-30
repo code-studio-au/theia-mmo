@@ -33,4 +33,44 @@ class Tests(unittest.TestCase):
         self.assertEqual(m["Druid", "Root Dart"], "nature")
         self.assertEqual(m["Shaman", "Storm Thread follow-up"], "lightning")
         self.assertEqual(m["Rogue", "Open Wound"], "physical")
-        self.assertNotIn(("Rogue", "Stinging Vial"), m)
+        self.assertEqual(m["Rogue", "Stinging Vial"], "poison")
+        self.assertEqual(m["Mage", "Rime Lance"], "frost")
+
+    def test_vial_direct_poison_and_debuff(self):
+        from rogue_sim import Rogue
+        from rogue_calibration import enemy
+        def case(armour,resists):
+            p=Rogue(80,"Saboteur");p.gain(100);e=enemy(0)
+            kinds=[]
+            def sink(*args):self.fail("typed sink not used")
+            def typed(e,n,kind):
+                kinds.append(kind)
+                n=mitigate([Component(kind,n)],armour,resists)[0][1]
+                e.hp-=n
+                return n
+            sink.typed=typed
+            self.assertTrue(p.apply(1,"Stinging Vial",e,[e],sink))
+            self.assertEqual(kinds,["poison"])
+            self.assertEqual(p.vial[e.id],25)
+            self.assertEqual(p.dots,[])
+            self.assertEqual(p.guile,75)
+            return e.maximum-e.hp
+        base=case(0,{})
+        self.assertGreater(base,0)
+        self.assertAlmostEqual(case(.75,{"fire":.25}),base)
+        self.assertAlmostEqual(case(.75,{"poison":.25}),base*.75)
+
+    def test_group_typed_isolation_and_baseline(self):
+        from raid_encounter import simulate
+        lineup={"tank0":"Bastion","priest0":"Mender","mage0_0":"Saboteur",
+                "mage0_1":"Frostbinder","mage0_2":"Emberwright"}
+        def run(**kwargs):return simulate(80,5,mode="full",mechanics="role",lineup=lineup,**kwargs)
+        old=run()
+        same=run(enemy_armour=.2,enemy_resistances=dict.fromkeys(("fire","frost","poison","nature","lightning"),.2))
+        self.assertEqual(old["actor_damage"],same["actor_damage"])
+        self.assertEqual(old["time"],same["time"])
+        self.assertEqual(old["deaths"],same["deaths"])
+        row=run(enemy_armour=.5,enemy_resistances={"poison":.25,"fire":.1})
+        for kind,ratio in {"physical":.5,"poison":.25,"fire":.1,"frost":0.,"unclassified":.2}.items():
+            self.assertGreater(row["typed_raw"][kind],0)
+            self.assertAlmostEqual(row["typed_prevented"][kind],row["typed_raw"][kind]*ratio)

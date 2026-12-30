@@ -1,5 +1,6 @@
 """Rogue active-family prototype; not runtime combat authority."""
 from combat_outcomes import roll_site
+from typed_resistance import CATALOGUE_COMPONENTS,deliver
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from collections import Counter
@@ -151,7 +152,7 @@ class Rogue:
             v=r.amount;self.crits+=int(r.critical)
             if t<self.vial.get(target.id,0):
                 v*=1.10;self.vial.pop(target.id,None)
-            return hit(target,v)
+            return deliver(hit,target,v,CATALOGUE_COMPONENTS.get(("Rogue",a),None if a in ("Shattering Trick","Snarecraft Finale") else "physical"))
         v=self.amount(a)
         if a in ("Duskwound","Shadowed Edge") and t<self.marks.get(target.id,0):
             v*=1.25 if a=="Duskwound" and self.trait("Nightblade",1,0) or a=="Shadowed Edge" and self.trait("Nightblade",3,0) else 1.20
@@ -188,7 +189,7 @@ class Rogue:
         for w in list(self.dots):
             if w.target.hp<=0 or w.remaining<=0:self.dots.remove(w);continue
             if t==w.next_tick:
-                hit(w.target,w.tick);w.remaining-=1;w.next_tick+=8
+                deliver(hit,w.target,w.tick,CATALOGUE_COMPONENTS["Rogue",w.name]);w.remaining-=1;w.next_tick+=8
                 if w.remaining<=0:self.dots.remove(w)
         if self.trap:
             x,end=self.trap
@@ -203,7 +204,7 @@ class Rogue:
         if offensive and target and t>=self.next_auto and t>=self.stealth_until:
             self.next_auto=t+weapon_ticks(self)
             if not roll_site(self,1,"physical",critical=False).landed:self.missed+=1;record_auto(self,t,False)
-            else:record_auto(self,t,hit(target,.85*targets(self.level)[3]*POWER[self.path]*component(self,"physical")*weapon_ratio(self))>0)
+            else:record_auto(self,t,deliver(hit,target,.85*targets(self.level)[3]*POWER[self.path]*component(self,"physical")*weapon_ratio(self),"physical")>0)
         if t<self.gcd:return
         if not in_combat:
             if self.apply(t,"Conceal",None,mobs,hit,False):return
