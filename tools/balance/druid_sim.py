@@ -1,5 +1,5 @@
 """Druid form progression fixture, not runtime shape/health authority."""
-from combat_outcomes import roll_site
+from combat_outcomes import roll_site,level_roll
 from typed_resistance import CATALOGUE_COMPONENTS,deliver
 from action_scaling import component
 from dataclasses import dataclass,field
@@ -121,6 +121,8 @@ class Druid:
         w=DATA[a][1];n=roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w*component(self,"healing" if a in HEALS else "magic" if a=="Root Dart" else "physical")
         for p,i,c,b in [("Wildheart",0,0,"Raking Claw"),("Wildheart",2,0,"Pounce Cut"),("Grovekeeper",1,0,"Deep Bloom"),("Grovekeeper",2,0,"Life Bloom"),("Grovekeeper",2,1,"Grove Pulse"),("Grovekeeper",3,0,"Living Canopy")]:
             if a==b and self.trait(p,i,c):n*=1.15
+        if self.path=="Ironhide" and a=="Wild Claw" and 10<=self.level<25:
+            n*=1+.30*(25-self.level)/15
         return n*(HEAL_POWER[self.path]*(1+self.consumable_heal_bonus) if a in HEALS else (.70 if self.level<10 else POWER[self.path]))
     def x(self):return self.positions.get(self.actor_id,0.)
     def allies(self,health,maximum,radius=30,cap=3):
@@ -196,7 +198,7 @@ class Druid:
             if a=="Wild Claw" and (self.trait("Wildheart",0,1) or self.trait("Ironhide",0,1)) or a=="Heavy Paw" and self.trait("Ironhide",1,0):b+=5
             self.gain_instinct(b)
         return True
-    def tick(self,t,health,maximum,tables,mobs,hit,offensive=True,allow_taunt=False,target_override=None):
+    def tick(self,t,health,maximum,tables,mobs,hit,offensive=True,allow_taunt=False,target_override=None,solo=False):
         if health.get(self.actor_id,0)<=0:return
         self.gain((.013+getattr(self,"gear_regen_delta",0))*self.maximum/4)
         self.expire_form(t)
@@ -204,7 +206,9 @@ class Druid:
         target=target_override if target_override in live else min(live,key=lambda e:(e.boss,e.hp,e.id),default=None)
         if self.form!="natural" and offensive and target and abs(target.x-self.x())<=3 and t>=self.next_auto:
             self.next_auto=t+(6 if t<self.rhythm else 8)
-            deliver(hit,target,targets(self.level)[3]*((.55 if self.level<10 else {"wild":.48,"ironhide":.43}[self.form]))*component(self,"physical"),"physical",F(3,2) if self.form=="ironhide" else F(1))
+            raw=targets(self.level)[3]*((.55 if self.level<10 else {"wild":.48,"ironhide":.43}[self.form]))*component(self,"physical")
+            roll=level_roll(self,raw,"physical",critical=False)
+            if roll.landed:deliver(hit,target,roll.amount,"physical",F(3,2) if self.form=="ironhide" else F(1))
         for (x,a),(nxt,left,n) in list(self.hot.items()):
             if health.get(x,0)<=0:self.hot.pop((x,a));continue
             if t>=nxt:
@@ -235,13 +239,13 @@ class Druid:
         if self.path=="Grovekeeper":
             if hurt>=2:add("Verdant Refuge","Living Canopy","Grove Pulse",e=ally)
             if hp<.48:add("Leaf Mend","Seed Ward",e=ally)
-            if hp<.85:add("Deep Bloom","Life Bloom","Leaf Mend",e=ally)
-            if hp<.95:add("Deep Bloom","Life Bloom",e=ally)
+            if hp<(.65 if solo else .85):add("Deep Bloom","Life Bloom","Leaf Mend",e=ally)
+            if hp<(.75 if solo else .95):add("Deep Bloom","Life Bloom",e=ally)
         elif self.form=="natural" and own<.55 and (self.path!="Ironhide" or not tanking):add("Wild Renewal","Leaf Mend",e=self.actor_id)
         if self.path=="Wildheart" and self.form=="wild" and own<.35 and self.mana>.20*self.maximum:add("Wild Shape",e=None)
         if self.path=="Ironhide" and self.form=="ironhide" and not tanking and own<.40 and self.mana>.20*self.maximum:add("Ironhide Form",e=None)
         under_pressure=tanking and target is not None and target.table.victim==self.actor_id and own<.85
-        if (own<.65 or under_pressure) and t>=self.guard[1]:
+        if (own<(.82 if solo and self.path=="Ironhide" and len(live)>1 else .65) or under_pressure) and t>=self.guard[1]:
             if self.path=="Ironhide":
                 if own<.45:add("Ancient Hide",e=None)
                 add("Stonebark",e=None)
@@ -257,7 +261,7 @@ class Druid:
         else:
             if own<.4:add("Vine Hold")
             add("Root Dart")
-            if self.path=="Grovekeeper" and hp<.97:add("Leaf Mend",e=ally)
+            if self.path=="Grovekeeper" and hp<(.65 if solo else .97):add("Leaf Mend",e=ally)
         if not target and self.path!="Grovekeeper":return
         for a,e in rot:
             if self.apply(t,a,e,health,maximum,tables,mobs,hit,offensive):break

@@ -215,3 +215,9 @@ for the executed 20,160 single-pull PvE fixture runs across all 30 paths,
 including unspent points, extreme allocations, healer solo-policy fixes
 and the remaining risk watchlist. Sustained progression and live quest
 validation remain separate gates; PvP is deferred.
+
+PvE candidate level-difference follow-up: see
+[Solo PvE balance priorities V2](SOLO_PVE_BALANCE_PRIORITIES_V2.md)
+for the bounded hit/critical chance adjustment, direct/periodic
+separation and paired level-outcome regression. It does not supersede
+the ordinary mitigation caps or establish boss/PvP outcomes.

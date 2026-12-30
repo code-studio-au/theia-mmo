@@ -1,5 +1,5 @@
 """Paladin active-family candidate, not runtime combat authority."""
-from combat_outcomes import roll_site
+from combat_outcomes import roll_site,level_roll
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from typed_resistance import CATALOGUE_COMPONENTS,deliver,deliver_hybrid
 from dataclasses import dataclass,field
@@ -184,8 +184,14 @@ class Paladin:
                 if self.advance_damage and t<self.advance_damage_until:
                     v*=1.25 if self.trait("Dawnsworn",3,0) else 1.20;self.advance_damage=False
                 if a=="Oathfire":
-                    for i,e in enumerate(sorted((e for e in mobs if e.hp>0 and abs(e.x-target.x)<=4),key=lambda e:(abs(e.x-target.x),e.id))[:3]):deliver(hit,e,v*(1 if i==0 else .65),CATALOGUE_COMPONENTS["Paladin",a],F(1))
+                    for i,e in enumerate(sorted((e for e in mobs if e.hp>0 and abs(e.x-target.x)<=4),key=lambda e:(abs(e.x-target.x),e.id))[:3]):
+                        school=CATALOGUE_COMPONENTS["Paladin",a]
+                        roll=level_roll(self,v*(1 if i==0 else .65),"physical" if school=="physical" else "magic")
+                        if roll.landed:deliver(hit,e,roll.amount,school,F(1))
                 else:
+                    roll=level_roll(self,v,"physical" if a=="Radiant Edge" or CATALOGUE_COMPONENTS["Paladin",a]=="physical" else "magic")
+                    if not roll.landed:return
+                    v=roll.amount
                     n=deliver_hybrid(hit,target,v,"Paladin",a,F(1)) if a=="Radiant Edge" else deliver(hit,target,v,CATALOGUE_COMPONENTS["Paladin",a],F(23,10) if a=="Shield of Vows" and self.trait("Oathguard",0,0) else F(2) if a=="Shield of Vows" else F(1))
                     if n>0 and a in ("Oathstrike","Shield of Vows"):self.charge(2 if a=="Oathstrike" and self.trait("Dawnsworn",0,0) else 1)
         elif a=="Warding Sign":ward(target,.15,8)
@@ -227,7 +233,8 @@ class Paladin:
         near=[e for e in mobs if e.hp>0 and abs(e.x-self.positions[self.actor_id])<=3]
         target=min(near,key=lambda e:((getattr(e,"owner",self.actor_id)!=self.actor_id) if self.path=="Oathguard" else getattr(e,"boss",False),e.table.victim==self.actor_id if self.path=="Oathguard" else False,e.hp,e.id),default=None)
         if offensive and target and t>=self.next_auto:
-            n=deliver(hit,target,.9*targets(self.level)[3]*WEAPON_PROFILE[self.path]*(1.5 if self.path=="Dawnsworn" else 1)*component(self,"physical")*weapon_ratio(self,12 if self.path=="Dawnsworn" else 8),"physical",F(1))
+            roll=level_roll(self,.9*targets(self.level)[3]*WEAPON_PROFILE[self.path]*(1.5 if self.path=="Dawnsworn" else 1)*component(self,"physical")*weapon_ratio(self,12 if self.path=="Dawnsworn" else 8),"physical",critical=False)
+            n=deliver(hit,target,roll.amount,"physical",F(1)) if roll.landed else 0.
             record_auto(self,t,n>0)
             if n>0:self.charge()
             self.next_auto=t+weapon_ticks(self,12 if self.path=="Dawnsworn" else 8)

@@ -81,12 +81,14 @@ def simulate(level,spec,alloc,profile,talents=(0,0,0,0),expanded=True,gear=None,
         uses[name]=uses.get(name,0)+1;return True
     def hit(e,raw):
         nonlocal total_damage,last_hit
-        if e.hp<=0:return
+        if e.hp<=0:return 0.
         if stress:
+            raw=stress.attack("physical",raw).amount
+            if raw<=0:return 0.
             landed=stress.outgoing("physical",raw*(1+e.vuln if t<e.vuln_until else 1),
                                    exposure=e.expose if t<e.expose_until else 0.)
         else:landed=damage(e,t,raw)
-        loss=min(e.hp,landed);e.hp-=loss;total_damage+=loss;last_hit=t
+        loss=min(e.hp,landed);e.hp-=loss;total_damage+=loss;last_hit=t;return loss
     for pull in range(stress.pulls if stress else 1):
         if pull:enemies=spawn(clock)
         for t in range(clock+1,clock+481):
@@ -113,9 +115,11 @@ def simulate(level,spec,alloc,profile,talents=(0,0,0,0),expanded=True,gear=None,
             if not live:break
             target=min(live,key=lambda e:(abs(e.angle),e.angle))
             if autos>=speed:
-                hit(target,(weapon+ap/14)*speed*(.65 if spec=="Skirmisher" else 1));gain(6);autos-=speed
+                if hit(target,(weapon+ap/14)*speed*(.65 if spec=="Skirmisher" else 1)):gain(6)
+                autos-=speed
             if target.hp>0 and spec=="Skirmisher" and offautos>=2:
-                hit(target,(weapon+ap/14)*2*.35);gain(3);offautos-=2
+                if hit(target,(weapon+ap/14)*2*.35):gain(3)
+                offautos-=2
             live=[e for e in live if e.hp>0]
             if not live:break
             target=min(live,key=lambda e:(abs(e.angle),e.angle))
@@ -128,7 +132,7 @@ def simulate(level,spec,alloc,profile,talents=(0,0,0,0),expanded=True,gear=None,
                 elif expanded and spec=="Breaker" and level>=40 and t>=target.expose_until and use("Expose the Seam",15,27 if level>=70 and talents[3]==0 else 24):
                     target.expose=[.10,.12,.14][rank(level,"Expose the Seam")];target.expose_until=t+4*(13 if level>=70 and talents[3]==0 else 10)
                 elif expanded and level>=16 and t>=target.vuln_until and use("Hewing Blow",20,15):
-                    hit(target,amount(level,"Hewing Blow",weapon,ap));target.vuln=[.04,.05,.06,.07][rank(level,"Hewing Blow")];target.vuln_until=t+32
+                    if hit(target,amount(level,"Hewing Blow",weapon,ap)):target.vuln=[.04,.05,.06,.07][rank(level,"Hewing Blow")];target.vuln_until=t+32
                 elif expanded and spec=="Skirmisher" and level>=60 and t>=flurry and use("Measured Flurry",20,40 if level>=70 and talents[3]==0 else 35):
                     flurry=t+4*(8 if level>=70 and talents[3]==0 else 6);flurry_speed=[.12,.15][rank(level,"Measured Flurry")]
                 else:
@@ -158,18 +162,21 @@ def simulate(level,spec,alloc,profile,talents=(0,0,0,0),expanded=True,gear=None,
                         if not use(skill,cost,cd):continue
                         dmg=amount(level,skill,weapon,ap)*bonus
                         if skill=="Crosscut":used_cross=last_hit
+                        landed=True
                         if skill=="Steel Tempest":pending.extend((t+2*i,target,dmg/4) for i in range(1,5))
                         elif skill in ("Broad Sweep","Crushing Arc"):
                             arc=150 if skill=="Crushing Arc" else 120+(30 if spec=="Breaker" and level>=35 and talents[1]==1 else 0)
                             selected=cleave_targets(live,target,arc,4 if skill=="Crushing Arc" else 3)
+                            landed=False
                             for e in selected:
                                 secondary=.65*(1.15 if skill=="Broad Sweep" and spec=="Breaker" and level>=20 and talents[0]==1 else 1)
-                                hit(e,dmg*(1 if e is target else secondary))
+                                landed=bool(hit(e,dmg*(1 if e is target else secondary))) or landed
                             aoe+=len(selected)
                         else:
-                            hit(target,dmg)
-                            if skill=="Earthsplitter":target.stagger_until=t+4
-                        gain(gen);break
+                            landed=bool(hit(target,dmg))
+                            if landed and skill=="Earthsplitter":target.stagger_until=t+4
+                        if landed:gain(gen)
+                        break
             for e in live:
                 if e.hp<=0:continue
                 if e.cast_end and t>=e.cast_end:
@@ -178,7 +185,8 @@ def simulate(level,spec,alloc,profile,talents=(0,0,0,0),expanded=True,gear=None,
                     if stress:
                         for school,share in stress.incoming_parts:
                             if hp<=0:break
-                            rawhit=stress.pressure*2*share
+                            rawhit=stress.hostile_raw(school,stress.pressure*2*share)
+                            if rawhit<=0:continue
                             landed=stress.incoming(school,rawhit,.30)
                             if school=="physical" and t<guard:landed=max(.2*rawhit,landed*(1-guard_pct))
                             hp=max(0,hp-landed)

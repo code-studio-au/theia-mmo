@@ -1,6 +1,9 @@
 """Opt-in PvE stress inputs and typed telemetry; no live balance authority."""
 from dataclasses import dataclass,field
 from collections import Counter
+from types import SimpleNamespace
+from random import Random
+from combat_outcomes import level_roll
 from damage_rules import DAMAGE_TYPES,DamagePart,rating_for_fraction,resolve
 from warrior_sim import targets
 
@@ -23,6 +26,16 @@ class Stress:
     prevented:Counter=field(default_factory=Counter)
     outgoing_raw:Counter=field(default_factory=Counter)
     outgoing_prevented:Counter=field(default_factory=Counter)
+
+    def set_seed(self,seed):
+        delta=self.enemy_level-self.level
+        self.player_outcomes=SimpleNamespace(rng=Random(seed),explicit_outcomes=True,action_gear=self.gear,enemy_level_delta=delta,force_level_outcomes=self.name=="level_same")
+        self.enemy_outcomes=SimpleNamespace(rng=Random(seed+7919),explicit_outcomes=True,enemy_level_delta=-delta,force_level_outcomes=self.name=="level_same")
+        self.adapter_outcomes=Counter()
+    def attack(self,school,n,critical=True):
+        return level_roll(self.player_outcomes,n,"physical" if school=="physical" else "magic",critical=critical)
+    def hostile_raw(self,school,n):
+        return level_roll(self.enemy_outcomes,n,"physical" if school=="physical" else "magic").amount
 
     @property
     def enemy_hp(self):return targets(self.enemy_level)[1]*self.hp_factor
@@ -51,4 +64,6 @@ class Stress:
 
     def report(self):
         return dict(incoming_raw=dict(self.raw),rating_prevented=dict(self.prevented),
-                    outgoing_raw=dict(self.outgoing_raw),outgoing_prevented=dict(self.outgoing_prevented))
+                    outgoing_raw=dict(self.outgoing_raw),outgoing_prevented=dict(self.outgoing_prevented),
+                    player_outcomes=dict(Counter(getattr(self.player_outcomes,"outcome_counts",{}))+self.adapter_outcomes),
+                    enemy_outcomes=dict(getattr(self.enemy_outcomes,"outcome_counts",{})))

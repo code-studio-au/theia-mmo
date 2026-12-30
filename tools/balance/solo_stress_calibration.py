@@ -14,7 +14,7 @@ PROFILES=("control","chain","rest10","worn","outdated","fine","lower3","higher3"
 FAMILY={p:("control" if p=="control" else "endurance" if p in ("chain","rest10") else
            "equipment" if p in ("worn","outdated","fine") else "level" if p in ("lower3","higher3") else
            "pack" if p in ("pack2","pack3") else "typed") for p in PROFILES}
-FAMILY.update(rest20="endurance",rest40="endurance")
+FAMILY.update(rest20="endurance",rest40="endurance",level_same="level")
 
 def configure(path,l,b,profile):
     gear=generate(l,path,quality=profile if profile in ("worn","fine") else "standard",
@@ -37,9 +37,9 @@ def configure(path,l,b,profile):
 
 def case(job):
     path,l,b,seed,profile=job
-    cls=PATH_CLASS[path];s=configure(path,l,b,profile);g=s.gear
+    cls=PATH_CLASS[path];s=configure(path,l,b,profile);s.set_seed(seed);g=s.gear
     if cls=="Mage":
-        x=mage(l,path,b,talents=TALENTS,gear=g,stress=s)
+        x=mage(l,path,b,talents=TALENTS,gear=g,stress=s,solo_policy=True)
         result,seconds,hp,mana,kills,end_hp,end_mana=(x[k] for k in ("result","time","hp_min_pct","mana_min_pct","kills","hp_end_pct","mana_end_pct"))
     elif cls=="Warrior":
         x=warrior(l,path,b,"solo",TALENTS,gear=g,stress=s)
@@ -63,24 +63,31 @@ def jobs(quick=False):
         yield path,77 if l==80 and profile=="higher3" else l,b,0,profile
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--quick",action="store_true");p.add_argument("--workers",type=int,default=4);p.add_argument("--output");p.add_argument("--replay-failures",help="JSON from a full run; replay stochastic failures at seed 1");p.add_argument("--recovery-followup",help="JSON from full run; test 20/40-second rest for failed rest10 cases");a=p.parse_args()
-    if a.recovery_followup:
+    p=argparse.ArgumentParser();p.add_argument("--quick",action="store_true");p.add_argument("--workers",type=int,default=4);p.add_argument("--output");p.add_argument("--replay-failures",help="JSON from a full run; replay stochastic failures at seed 1");p.add_argument("--recovery-followup",help="JSON from full run; test 20/40-second rest for failed rest10 cases");p.add_argument("--level-sweep",action="store_true",help="paired -3/0/+3 outcomes at identical character levels, two distinct seeds per build");a=p.parse_args()
+    if a.level_sweep:
+        # Keep the same seed within each -3/0/+3 comparison, but vary it
+        # across paths, levels, builds and replicates to avoid correlated
+        # short-fight RNG prefixes masquerading as independent trials.
+        work=[(path,l,b,10000+2*i+rep,profile)
+              for i,(path,l,b) in enumerate(product(sorted(PATH_CLASS),(10,20,40,60,77),BUILDS))
+              for rep,profile in product((0,1),("lower3","level_same","higher3"))]
+    elif a.recovery_followup:
         with open(a.recovery_followup) as f:prior=json.load(f)
         work=[(r["path"],r["level"],r["allocation"],r["seed"],profile) for r in prior
               if r["profile"]=="rest10" and r["result"]!="kill" for profile in ("rest20","rest40")]
     elif a.replay_failures:
         with open(a.replay_failures) as f:prior=json.load(f)
         work=[(r["path"],r["level"],r["allocation"],1,r["profile"]) for r in prior
-              if r["result"]!="kill" and r["cls"] not in ("Mage","Warrior")]
+              if r["result"]!="kill" and (r["cls"] not in ("Mage","Warrior") or r["profile"] in ("lower3","higher3"))]
     else:work=list(jobs(a.quick))
     with ProcessPoolExecutor(max_workers=a.workers) as pool:rows=list(pool.map(case,work,chunksize=16))
     if a.output:
         with open(a.output,"w") as f:json.dump(rows,f)
     print("runs",len(rows),Counter(r["result"] for r in rows))
-    for profile in (*PROFILES,"rest20","rest40"):
+    for profile in (*PROFILES,"rest20","rest40","level_same"):
         rs=[r for r in rows if r["profile"]==profile]
         if rs:print(profile,len(rs),dict(Counter(r["result"] for r in rs)),flush=True)
-    if not (a.replay_failures or a.recovery_followup):
+    if not (a.replay_failures or a.recovery_followup or a.level_sweep):
         index={(r["path"],r["level"],r["allocation"],r["profile"]):r for r in rows}
         pairs=0
         for r in rows:

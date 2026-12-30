@@ -43,7 +43,7 @@ class Burn:
         self.remaining=0
         return raw
 
-def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None, gear=None, stress=None):
+def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None, gear=None, stress=None,solo_policy=False):
     tuning=tuning or {}
     refhp,ehp,ttk,raw=targets(l);pool=2*(l-1)
     # Reference mixed: half elective Intellect, quarter each Stamina/Spirit.
@@ -79,13 +79,17 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None
         def gain(value):
             nonlocal mana,restored,overcap
             a=min(mmax-mana,value);mana+=a;restored+=a;overcap+=value-a
-        def dmg(rawhit,ability):
+        def dmg(rawhit,ability,periodic=False):
             nonlocal enemy,root_until
-            if rawhit>0 and t<root_until:root_until=t
             if stress:
                 from typed_resistance import CATALOGUE_COMPONENTS
-                enemy-=stress.outgoing(CATALOGUE_COMPONENTS["Mage",ability],max(0,rawhit))
+                school=CATALOGUE_COMPONENTS["Mage",ability]
+                if not periodic:rawhit=stress.attack(school,rawhit).amount
+                if rawhit<=0:return False
+                enemy-=stress.outgoing(school,rawhit)
             else:enemy-=max(0,rawhit)*.8
+            if rawhit>0 and t<root_until:root_until=t
+            return rawhit>0
         def finished():
             nonlocal enemy,remaining,burn,casting,pattern,resonant,root_until,slow_until,distance,cinders
             if enemy>0:return False
@@ -98,6 +102,8 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None
             return False
         def hurt(rawhit,school):
             nonlocal hp,shield,casting,finish,lowest_hp
+            if stress:rawhit=stress.hostile_raw(school,rawhit)
+            if rawhit<=0:return
             floor=rawhit*.2
             if stress:rawhit=stress.incoming(school,rawhit,.10)
             else:rawhit*=.9 if school=="physical" else 1
@@ -109,23 +115,27 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None
         def effect(a,value):
             nonlocal slow_until,slow,root_until,shield,shield_until,burn,pattern,resonant,cinders,enemy_cast,enemy_lock,interrupts,consumed,remaining,background
             if a=="Kindle":
+                if stress and not stress.attack("fire",1,critical=False).landed:return
                 count=6 if path=="Emberwright" and l>=20 and talents[0]==1 else 5
                 per=value/5*(1.15 if path=="Emberwright" and l>=55 and talents[2]==1 else 1)
                 burn=Burn(t+8,count,per)
             elif a=="Burning Lattice":
                 if burn and burn.remaining:
                     rem=burn.consume();consumed+=1
-                    dmg(value*(1.15 if l>=55 and talents[2]==0 else 1)+rem,a)
+                    direct=value*(1.15 if l>=55 and talents[2]==0 else 1)
+                    if stress and (stress.enemy_level!=l or stress.name=="level_same"):dmg(direct,a);dmg(rem,a,periodic=True)
+                    else:dmg(direct+rem,a)
             elif a=="Prism Burst":
                 dmg(value,a)
                 # Existing area fixture: up to three clustered targets,
                 # 70% secondary damage. Each has its own remaining health.
                 if stress and abs(distance-others_distance)<=5:
-                    background=[h-stress.outgoing("arcane",value*.7) if i<2 else h for i,h in enumerate(background)]
+                    background=[h-stress.outgoing("arcane",stress.attack("arcane",value*.7).amount) if i<2 else h for i,h in enumerate(background)]
                     background=[h for h in background if h>0]
                     remaining=1+len(background)
             elif a=="Rime Thread":
-                dmg(value,a);slow=[.25,.27,.29,.31,.33][rank(l,a)];slow_until=t+4*(6 if path=="Frostbinder" and l>=70 and talents[3]==1 else 4)
+                if not dmg(value,a):return
+                slow=[.25,.27,.29,.31,.33][rank(l,a)];slow_until=t+4*(6 if path=="Frostbinder" and l>=70 and talents[3]==1 else 4)
             elif a=="Pattern Shield":
                 shield=targets(gate(l,a))[0]*[.12,.13,.14,.15,.16][rank(l,a)]*(1.15 if path=="Frostbinder" and l>=20 and talents[0]==1 else 1);shield_until=t+32
             elif a=="Glacial Ward":
@@ -133,15 +143,17 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None
             elif a=="Disrupt Pattern":
                 if enemy_cast>t:enemy_cast=0;enemy_lock=t+12;interrupts+=1
             elif a=="Frost Lattice":
-                dmg(value*(1.15 if l>=55 and talents[2]==0 else 1),a);root_until=t+round(4*[2,2.5,3][rank(l,a)])
+                if not dmg(value*(1.15 if l>=55 and talents[2]==0 else 1),a):return
+                root_until=t+round(4*[2,2.5,3][rank(l,a)])
             elif a=="Mirrored Thread":
                 root_until=t+round(4*([3,3.5,4][rank(l,a)]+(1 if l>=35 and talents[1]==1 else 0)))
             elif a=="Cinder Lance":
-                dmg(value*(1.15 if l>=20 and talents[0]==0 else 1),a);cinders=[i for i in cinders if t-i<=80]+[t]
+                if not dmg(value*(1.15 if l>=20 and talents[0]==0 else 1),a):return
+                cinders=[i for i in cinders if t-i<=80]+[t]
             elif a=="Crown of Embers":dmg(value,a);cinders=[]
             elif a=="Fracture Script":dmg(value*(1.15 if l>=20 and talents[0]==0 else 1),a);pattern=t+32
             elif a=="Resonant Bolt":
-                dmg(value*(1+(.30 if l>=55 and talents[2]==0 else .25) if t<pattern else 1),a);pattern=0;resonant=t+60
+                if dmg(value*(1+(.30 if l>=55 and talents[2]==0 else .25) if t<pattern else 1),a):pattern=0;resonant=t+60
             elif a=="Perfect Equation":dmg(value,a);pattern=resonant=0
             elif a=="Rime Lance":dmg(value*((1+.20*(1.15 if l>=20 and talents[0]==0 else 1)) if t<slow_until else 1),a)
             else:dmg(value,a)
@@ -150,7 +162,7 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None
             if hp<=0:result="death";break
             gain(regen*mmax/4)
             if burn and burn.remaining and t>=burn.next_tick:
-                dmg(burn.amount,"Kindle");burn.remaining-=1;burn.next_tick+=8;ticks+=1
+                dmg(burn.amount,"Kindle",periodic=True);burn.remaining-=1;burn.next_tick+=8;ticks+=1
             if finished():result="kill";break
             if casting:
                 a,value=casting
@@ -166,10 +178,11 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None
             if casting is None and t>=gcd:
                 rotation=[]
                 if profile=="caster" and enemy_cast>t:rotation.append("Disrupt Pattern")
-                if l>=4 and (distance<=3 or enemy_cast) and hp/hpmax<.85 and (shield<=0 or t>=shield_until):rotation+=["Glacial Ward","Pattern Shield"] if path=="Frostbinder" else ["Pattern Shield"]
-                if mana/mmax<.3 and (distance>3 or t<root_until) and not enemy_cast:rotation.append("Quiet Study")
-                if stress and remaining>1 and distance<=20 and abs(distance-others_distance)<=5:rotation.append("Prism Burst")
+                if l>=4 and (distance<=3 or enemy_cast) and hp/hpmax<(.65 if solo_policy and mana/mmax<.45 else .85) and (shield<=0 or t>=shield_until):rotation+=["Glacial Ward","Pattern Shield"] if path=="Frostbinder" else ["Pattern Shield"]
+                if mana/mmax<(.45 if solo_policy else .3) and (distance>3 or t<root_until) and not enemy_cast and (not solo_policy or remaining==1):rotation.append("Quiet Study")
+                if stress and remaining>1 and distance<=20 and abs(distance-others_distance)<=5 and (not solo_policy or mana/mmax>.40):rotation.append("Prism Burst")
                 if not burn or not burn.remaining:rotation.append("Kindle")
+                if solo_policy and mana/mmax<.45:rotation.append("Arc Spark")
                 if profile=="melee" and distance>3 and t>=slow_until:rotation.append("Rime Thread")
                 if path=="Emberwright":
                     if len([i for i in cinders if t-i<=80])>=2:rotation.append("Crown of Embers")
@@ -202,7 +215,9 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None
                         if a=="Mirrored Thread" and l>=35 and talents[1]==1:cd+=4
                         if a=="Fracture Script" and l>=70 and talents[3]==1:cd-=1
                     c=roundhalf(c*tuning.get("cost_factor",1))
-                    if a=="Arc Spark":c=roundhalf(c*tuning.get("filler_cost_factor",1))
+                    if a=="Arc Spark":
+                        # Late-rank repeatable filler; group calibration already has its own .75 factor.
+                        c=roundhalf(c*(.75 if solo_policy and gate(l,a)>=48 else 1)*tuning.get("filler_cost_factor",1))
                     if mana<c:continue
                     affordable=True;mana-=c;spent+=c;mana_min=min(mana_min,mana);ready[a]=t+round(cd*4);gcd=t+6
                     uses[a]=uses.get(a,0)+1
@@ -226,7 +241,15 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None
         killtimes.append(elapsed/4)
         if pull<pulls-1: # explicit out-of-combat ten-second recovery fixture
             if stress:
-                hp=min(hpmax,hp+hpmax*.025*stress.rest);gain(regen*mmax*stress.rest);globaltime+=stress.rest*4
+                hp=min(hpmax,hp+hpmax*.025*stress.rest)
+                # Use an actual four-second Quiet Study during a sufficiently long rest.
+                # Same 5% per second, 60s cooldown and GCD as the combat channel.
+                if solo_policy and l>=20 and mana/mmax<.70:
+                    start=max(globaltime,ready.get("Quiet Study",0),gcd)
+                    if start+16<=globaltime+stress.rest*4:
+                        ready["Quiet Study"]=start+240;gcd=start+6;uses["Quiet Study"]=uses.get("Quiet Study",0)+1
+                        gain(.20*mmax)
+                gain(regen*mmax*stress.rest);globaltime+=stress.rest*4
             else:hp=min(hpmax,hp+hpmax*.25);gain(.4*mmax);globaltime+=40
     assert 0<=mana<=mmax+1e-6 and abs(mmax-mana-spent+restored)<1e-5
     return dict(level=l,path=path,allocation=alloc,profile=profile,talents="".join(map(str,talents)),pulls=pulls,kills=len(killtimes),result=result,

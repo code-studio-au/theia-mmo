@@ -1,5 +1,5 @@
 """Priest active-family balance fixture. Candidate numbers, not game authority."""
-from combat_outcomes import roll_site
+from combat_outcomes import roll_site,level_roll
 from typed_resistance import CATALOGUE_COMPONENTS,deliver
 from action_scaling import component
 from dataclasses import dataclass, field
@@ -117,7 +117,7 @@ class Priest:
         return v*(1+self.consumable_heal_bonus) if a not in OFFENSE else v
 
     def cost(self,a):
-        factor=1.
+        factor=.80 if a=="Lifeward Bolt" and self.gate(a)>=48 else 1.
         if (a=="Gentle Mend" and self.trait("Mender",0,0) or
             a=="Hearth Prayer" and self.trait("Mender",2,1) or
             a=="Binding Ray" and self.trait("Penitent",0,1)):factor*=.85
@@ -179,6 +179,7 @@ class Priest:
         self.ready[a]=t+round(cd*4);self.gcd=t+6
         if cast and a!="Repose" and t<self.still_until:
             self.still_until=0;self.guarded_until=t+round(cast*4)+1
+        if a=="Binding Ray":self.channel_landed=level_roll(self,1,"magic",critical=False).landed
         if cast:self.pending=(a,target,t+round(cast*4))
         return True
 
@@ -206,6 +207,7 @@ class Priest:
                 if target.cast_end>t:
                     target.cast_end=0;target.lock=t+12;self.hostile_interrupts+=1
             elif a=="Weight of Doubt":
+                if not level_roll(self,1,"magic",critical=False).landed:return
                 self.dots=[d for d in self.dots if d[1] is not target]
                 n=6 if self.trait("Penitent",1,0) else 5
                 self.dots.extend((t+8*i,target,self.amount(a)/5) for i in range(1,n+1))
@@ -214,9 +216,11 @@ class Priest:
                 if self.marks.get(target.id,0)>t:
                     self.marks.pop(target.id,None)
                     for i,e in enumerate(sorted((e for e in mobs if e.hp>0 and abs(e.x-target.x)<=5),key=lambda e:(abs(e.x-target.x),e.id))[:3]):
-                        deliver(hit,e,self.amount(a)*(1 if i==0 else .65),CATALOGUE_COMPONENTS["Priest",a])
+                        roll=level_roll(self,self.amount(a)*(1 if i==0 else .65),"magic")
+                        if roll.landed:deliver(hit,e,roll.amount,CATALOGUE_COMPONENTS["Priest",a])
             else:
-                deliver(hit,target,self.amount(a)*(1+(.30 if self.trait("Penitent",3,0) else .25) if a=="Piercing Litany" and self.marks.get(target.id,0)>t else 1),CATALOGUE_COMPONENTS["Priest",a])
+                roll=level_roll(self,self.amount(a)*(1+(.30 if self.trait("Penitent",3,0) else .25) if a=="Piercing Litany" and self.marks.get(target.id,0)>t else 1),"magic")
+                if roll.landed:deliver(hit,target,roll.amount,CATALOGUE_COMPONENTS["Priest",a])
         elif a=="Cleanse Affliction":self.afflictions.pop(target,None);self.cleanses+=1
         elif a=="Still Mind":self.still_until=t+24+(8 if self.trait("Penitent",1,1) else 0)
         elif a=="Protective Script":ward(target,.15)
@@ -277,7 +281,7 @@ class Priest:
             elif a=="Restoring Rhythm" and (end-t)%4==0:
                 for x in sorted((x for x in health if health[x]>0 and (self.group is None or x in self.group)),key=lambda k:(health[k]/maximum[k],k))[:3]:
                     restore(x,self.amount(a)/4)
-            elif a=="Binding Ray" and (end-t)%4==0 and hit and actor.hp>0:deliver(hit,actor,self.amount(a)/3,CATALOGUE_COMPONENTS["Priest",a])
+            elif a=="Binding Ray" and (end-t)%4==0 and hit and actor.hp>0 and getattr(self,"channel_landed",True):deliver(hit,actor,self.amount(a)/3,CATALOGUE_COMPONENTS["Priest",a])
             elif t==end and a not in ("Living Aegis","Repose","Restoring Rhythm","Binding Ray"):
                 self.effect(t,a,actor,health,maximum,tables,mobs,hit)
             if t>=end:self.pending=None
@@ -294,6 +298,7 @@ class Priest:
             add(["Still Mind"],self.actor_id)
         if ratio<.45:
             if injured>=2:add(["Life's Refuge","Sanctuary Unbroken"])
+            if solo and ratio>.28 and self.mana/self.maximum<.40:add(["Gentle Mend"])
             add(["Urgent Restoration"])
         for x in alive:
             if self.afflictions.get(x):add(["Cleanse Affliction"],x)
@@ -303,11 +308,11 @@ class Priest:
         if ratio<(.40 if solo else .65):add(["Measured Recovery","Deep Restoration"])
         if ratio<(.55 if solo else .85) and not self.hot.get(actor):add(["Lingering Renewal"])
         if ratio<(.50 if solo else .85):add(["Gentle Mend","Urgent Restoration"])
-        if ratio>.70 and self.mana/self.maximum<.45:add(["Repose"],self.actor_id)
+        if ratio>.70 and self.mana/self.maximum<(.65 if solo else .45) and (not solo or target is None):add(["Repose"],self.actor_id)
         if offensive and target is not None and (solo or self.path=="Penitent" or ratio>.94):
             if caster:add(["Rebuke Thought"],caster)
+            if solo and self.mana/self.maximum<.45:add(["Lifeward Bolt"],target)
             if self.path=="Penitent" and self.marks.get(target.id,0)<=t:add(["Weight of Doubt"],target)
-            if solo and self.mana/self.maximum<.35:add(["Lifeward Bolt"],target)
             add(["Final Reproof","Piercing Litany","Admonishing Ray","Binding Ray","Lifeward Bolt"],target)
         for a,who in rot:
             if self.start(t,a,who,health,mobs):

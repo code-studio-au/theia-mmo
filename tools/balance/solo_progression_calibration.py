@@ -34,7 +34,7 @@ def case(job):
     refhp,ehp,ttk,_=targets(l)
     r=dict(path=path,cls=cls,level=l,allocation=b,seed=seed,profile=profile,core_proxy=l<10)
     if cls=="Mage":
-        x=mage(l,path if l>=10 else "Core",b,profile="caster" if profile=="caster" else "melee",talents=TALENTS,gear=g)
+        x=mage(l,path if l>=10 else "Core",b,profile="caster" if profile=="caster" else "melee",talents=TALENTS,gear=g,solo_policy=True)
         result,seconds,hp,mana=x["result"],x["time"],x["hp_min_pct"],x["mana_min_pct"]
     elif cls=="Warrior":
         x=warrior(l,path if l>=10 else "Core",b,"caster" if profile=="caster" else "solo",TALENTS,gear=g)
@@ -58,6 +58,8 @@ def adapter_case(cls,path,l,seed,profile,g,stress=None):
     if cls in ("Druid","Shaman","Paladin","Priest"):options.update(group={a},positions=pos)
     p=ADAPTERS[cls](l,path=path,**options)
     p.action_gear=g;p.explicit_outcomes=True
+    if stress:
+        p.enemy_level_delta=stress.enemy_level-l;p.force_level_outcomes=stress.name=="level_same"
     if hasattr(p,"maximum"):
         p.maximum=p.mana=max(1.,p.maximum+g.mana_bonus)
         p.gear_regen_delta=g.regen_delta
@@ -83,6 +85,8 @@ def adapter_case(cls,path,l,seed,profile,g,stress=None):
     if cls=="Rogue" and path=="Nightblade":p.apply(0,"Conceal",None,mobs,hit,False)
     raw=stress.pressure if stress else .25*refhp/ttk/.7
     def hurt(t,n,physical,school=None):
+        if stress:n=stress.hostile_raw(school,n)
+        if n<=0:return
         reduction=(.30 if cls=="Paladin" or cls=="Druid" and p.form=="ironhide" else .20 if cls in ("Rogue","Ranger","Shaman","Druid") else .10) if physical else .10
         floor=.2*n;after=stress.incoming(school,n,reduction) if stress else n*(1-reduction)
         if cls=="Ranger":after-=p.protect(t,after,floor)
@@ -94,10 +98,17 @@ def adapter_case(cls,path,l,seed,profile,g,stress=None):
     def tick(t,in_combat=True):
         if cls=="Rogue":p.tick(t,health[a],hmax,mobs,hit,in_combat=in_combat)
         elif cls=="Ranger":p.tick(t,health[a],hmax,mobs,hit,heal,in_combat=in_combat)
-        elif cls in ("Necromancer","Warlock"):p.tick(t,health[a],hmax,mobs,hit)
+        elif cls=="Necromancer":p.tick(t,health[a],hmax,mobs,hit,solo=True)
+        elif cls=="Warlock":p.tick(t,health[a],hmax,mobs,hit)
         elif cls=="Priest":
             p.hp=health[a];p.tick(t,health,maximum,tables,mobs,hit,offensive=True,regen=.01+g.regen_delta,solo=True);p.hp=health[a]
-        elif cls=="Shaman":p.tick(t,health,maximum,tables,mobs,hit,offensive=True,solo=True)
+        elif cls=="Shaman":
+            if in_combat and path!="Stoneward" and p.mana/p.maximum<.40:
+                # Enter existing Stone Tap range at a bounded movement rate;
+                # incoming pressure is not reduced by approach.
+                pos[a]=min(12.,pos[a]+.75)
+            p.tick(t,health,maximum,tables,mobs,hit,offensive=True,solo=True)
+        elif cls=="Druid":p.tick(t,health,maximum,tables,mobs,hit,offensive=True,solo=True)
         else:p.tick(t,health,maximum,tables,mobs,hit,offensive=True)
     kills=0;clock=0;combat=0;result="timeout"
     for pull in range(stress.pulls if stress else 1):
@@ -139,6 +150,7 @@ def adapter_case(cls,path,l,seed,profile,g,stress=None):
     elif hasattr(p,"mana"):
         assert 0<=p.mana<=p.maximum+1e-6
         assert abs(p.maximum+p.gained-p.spent-p.mana)<1e-5
+    if stress:stress.adapter_outcomes.update(getattr(p,"outcome_counts",{}))
     row=(result,combat/4,100*low/hmax,None if minmana is None else round(minmana,2))
     return (*row,kills,100*health[a]/hmax,None if minmana is None else 100*p.mana/p.maximum) if stress else row
 

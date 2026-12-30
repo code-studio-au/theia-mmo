@@ -1,5 +1,5 @@
 """Shaman provisional balance fixture, not runtime authority."""
-from combat_outcomes import roll_site
+from combat_outcomes import roll_site,level_roll
 from typed_resistance import CATALOGUE_COMPONENTS,deliver
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
@@ -208,7 +208,9 @@ class Shaman:
         live=[e for e in mobs if e.hp>0 and abs(e.x-self.x())<=30]
         target=min(live,key=lambda e:(e.boss,e.hp,e.id),default=None)
         if self.path=="Stoneward" and offensive and target and abs(target.x-self.x())<=3 and t>=self.next_auto:
-            self.next_auto=t+weapon_ticks(self);record_auto(self,t,deliver(hit,target,targets(self.level)[3]*.60*component(self,"physical")*weapon_ratio(self),"physical")>0)
+            self.next_auto=t+weapon_ticks(self)
+            roll=level_roll(self,targets(self.level)[3]*.60*component(self,"physical")*weapon_ratio(self),"physical",critical=False)
+            record_auto(self,t,roll.landed and deliver(hit,target,roll.amount,"physical")>0)
         for x,(nxt,left,n,credited) in list(self.hot.items()):
             if health.get(x,0)<=0:self.hot.pop(x);continue
             if t>=nxt:
@@ -263,6 +265,7 @@ class Shaman:
             if self.last_category=="Matter":add("Storm Spark")
             add("Mountain's Answer","Stonebreaker","Fault Strike","Stone Tap")
         if self.path=="Spiritweaver" and hp>.88 and self.last_category=="Life":add("Storm Spark")
+        if solo and self.mana/self.maximum<.40:add("Stone Tap")
         if self.resonance>=3:add("Convergent Pulse",e=None)
         if len(live)>1:add("Surge Ring")
         if self.path=="Stoneward" and offensive and self.last_category!="Matter":add("Stone Tap")

@@ -183,7 +183,10 @@ class Necromancer:
             c=min(self.constructs,key=lambda c:c.hp/c.maximum);n=min(c.maximum-c.hp,.30*c.maximum*(1.15 if self.trait("Bonecaller",2,1) else 1));c.hp+=n;self.summon_healed+=n;return True
         if a in ("Grave Ward","Ossuary Guard","Hollow Shell"):
             if a=="Hollow Shell":self.constructs.remove(self.expendable())
-            n=targets(self.level)[0]*{"Grave Ward":.13,"Ossuary Guard":.19,"Hollow Shell":.17}[a]
+            pct={"Grave Ward":.13,"Ossuary Guard":.19,"Hollow Shell":.17}[a]
+            # Early finite ward budget: no additional charges, duration or resource awards.
+            if a in ("Grave Ward","Ossuary Guard") and 10<=self.level<25:pct+=.05*(25-self.level)/15
+            n=targets(self.level)[0]*pct
             if (a=="Grave Ward" and self.trait("Mortuary",3,0) or a=="Ossuary Guard" and self.trait("Mortuary",0,0) or a=="Hollow Shell" and self.trait("Mortuary",2,0)):n*=1.15
             self.set_ward(t,n);return True
         if a=="Sever Link":e.cast_end=0;e.lock=t+12;self.interrupts+=1;return True
@@ -216,7 +219,7 @@ class Necromancer:
         actual=self.strike(t,e,n,hit,ability=a)
         if a=="Grave Bind" and actual>0 and not e.boss:self.slows[e.id]=t+(28 if self.trait("Mortuary",1,1) else 20)
         return True
-    def tick(self,t,hp,hmax,mobs,hit,coordinated=True):
+    def tick(self,t,hp,hmax,mobs,hit,coordinated=True,solo=False):
         if hp<=0:return
         self.gain((.013+getattr(self,"gear_regen_delta",0))*self.maximum/4)
         live=[e for e in mobs if e.hp>0 and abs(e.x-self.x)<=30]
@@ -247,7 +250,10 @@ class Necromancer:
         def add(*names,e=target):rot.extend((a,e) for a in names)
         casting=next((e for e in live if e.cast_end>t),None)
         if coordinated and casting:add("Sever Link",e=casting)
-        if hp/hmax<.55 and (t>=self.ward[1] or self.ward[0]<=0):add("Ossuary Guard","Hollow Shell","Grave Ward",e=None)
+        if solo and len(live)>1 and self.level<=24 and self.path=="Bonecaller" and not self.primary() and hp/hmax>.35:
+            add("Raise Husk",e=None)
+        if hp/hmax<(.70 if solo and len(live)>1 and self.level<=24 and self.path=="Mortuary" else .55) and (t>=self.ward[1] or self.ward[0]<=0):
+            add("Ossuary Guard","Hollow Shell","Grave Ward",e=None)
         if t>=self.marks.get(target.id,0):add("Mortality Mark")
         if not self.primary() and (self.path=="Bonecaller" or hp/hmax<.65):add("Raise Husk",e=None)
         if self.path=="Bonecaller":

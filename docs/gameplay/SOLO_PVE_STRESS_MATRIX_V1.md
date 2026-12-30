@@ -202,3 +202,8 @@ path cleared all 40 ordinary controls and 80 level-difference cases.
   terrain/LOS, quest/XP traversal, complete talents/gear/race diversity,
   and real server tests are outstanding. All primary runs are milestone
   sweeps, not every level. No PvP balancing or implementation attempted.
+
+Follow-up: [Solo PvE balance priorities V2](SOLO_PVE_BALANCE_PRIORITIES_V2.md)
+records the implemented candidate refinements, re-executed primary
+matrix, paired level outcomes, further recovery, and group guardrails.
+V1 figures above remain the historical comparison baseline.
