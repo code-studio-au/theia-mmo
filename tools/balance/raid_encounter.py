@@ -12,6 +12,7 @@ from warrior_sim import rank_base
 from priest_sim import Priest
 from paladin_sim import Paladin,PATHS as PALADIN_PATHS
 from rogue_sim import Rogue,PATHS as ROGUE_PATHS
+from ranger_sim import Ranger,PATHS as RANGER_PATHS
 from threat_sim import Table,damage_threat,heal_threat
 from consumables import Consumables
 
@@ -64,7 +65,9 @@ def roster(size):
         groups.append(group)
     return groups,tanks,healers,mages
 
-def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None):
+def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.):
+    if ranger_path is not None and (ranger_path not in RANGER_PATHS or rogue_path is not None or paladin_role is not None):raise ValueError("invalid Ranger substitution")
+    if not 0<=ranged_movement<20:raise ValueError("invalid ranged movement")
     if rogue_path is not None and (rogue_path not in ROGUE_PATHS or paladin_role is not None):raise ValueError("invalid Rogue substitution")
     if not 0<=melee_downtime<20:raise ValueError("invalid melee downtime")
     if paladin_role is not None and paladin_role not in PALADIN_PATHS:raise ValueError("invalid Paladin role")
@@ -83,6 +86,8 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         coords[a]=(float((i%6)*5-12),float((i//6)*5-8)) if placement=="spread" else (float((i%3)-1),float((i//3)%3-1))
     pal_id=tanks[0] if paladin_role=="Oathguard" else healer_ids[0] if paladin_role=="Lightwarden" else mage_ids[0] if paladin_role=="Dawnsworn" else None
     rogue_id=mage_ids[0] if rogue_path else None
+    ranger_id=mage_ids[0] if ranger_path else None
+    rangers={ranger_id:Ranger(level,ranger_path,ranger_id,seed)} if ranger_id else {}
     rogues={rogue_id:Rogue(level,rogue_path,rogue_id,seed)} if rogue_id else {}
     if rogue_id:positions[rogue_id]=12.;coords[rogue_id]=(12.,6.)
     if pal_id:
@@ -91,8 +96,8 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     paladins={pal_id:Paladin(level,paladin_role,pal_id,seed,group=next(set(g) for g in groups if pal_id in g),positions=positions)} if pal_id else {}
     priests={a:Priest(level,seed+i,"Mender" if i%2==0 else "Sanctuary",
                       positions=positions,actor_id=a,group=set(groups[i])) for i,a in enumerate(healer_ids) if a!=pal_id}
-    casters={a:Caster(("Emberwright","Frostbinder","Arcanist")[i%3],maxmana(level),maxmana(level)) for i,a in enumerate(mage_ids) if a!=pal_id and a!=rogue_id}
-    supplies=Consumables(level,actors,mode,potion_stock=12,mana_users=(set(healer_ids+mage_ids)|set(paladins))-set(rogues))
+    casters={a:Caster(("Emberwright","Frostbinder","Arcanist")[i%3],maxmana(level),maxmana(level)) for i,a in enumerate(mage_ids) if a!=pal_id and a!=rogue_id and a!=ranger_id}
+    supplies=Consumables(level,actors,mode,potion_stock=12,mana_users=(set(healer_ids+mage_ids)|set(paladins))-set(rogues)-set(rangers))
     momentum={a:0 for a in tanks};tank_gcd={a:0 for a in tanks};tank_ready={a:{} for a in tanks}
     tank_guard={a:0 for a in tanks}
     damage=Counter();deaths=[];stacks=Counter();last_hit={a:-1000 for a in tanks}
@@ -110,6 +115,8 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     mobs=[boss]
     for r in rogues.values():
         if r.path=="Nightblade":r.apply(0,"Conceal",None,mobs,lambda e,n:0,False)
+    for r in rangers.values():
+        r.apply(0,"Call Companion",None,mobs,lambda e,n:0,lambda n:0,in_combat=False)
     t=0
     def live():return [e for e in mobs if e.hp>1e-8]
     def alive():return sorted(a for a in actors if health[a]>0)
@@ -137,7 +144,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         n*=rng.uniform(.90,1.10) if mechanics=="role" else 1
         incoming_total+=n
         floor=.2*n
-        reduction=.30 if (a in tanks or a in paladins) and physical else .20 if a in rogues and physical else .10 if physical else 0.
+        reduction=.30 if (a in tanks or a in paladins) and physical else .20 if (a in rogues or a in rangers) and physical else .10 if physical else 0.
         if a in tanks and t<tank_guard[a]:reduction=1-(1-reduction)*.8
         resolved=max(floor,n*(1-reduction))
         active=[(max(0,p.wards.get(a,(0,0))[0]) if t<p.wards.get(a,(0,0))[1] else 0,
@@ -150,6 +157,10 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         if active:
             _,_,_,p=max(active,key=lambda z:(z[0]+z[1],z[2]))
             resolved-=p.absorb(t,a,resolved,floor)
+        if a in rangers:
+            r=rangers[a]
+            if not physical:r.pet_injure(.15*resolved) # abstract nearby companion splash
+            resolved-=r.protect(t,resolved)
         actual=min(health[a],resolved);health[a]-=actual;effective_damage+=actual
         for p in priests.values():p.injured[a]=t
         if a in priests:
@@ -279,6 +290,15 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         for a,r in rogues.items():
             if health[a]<=0:continue
             r.tick(t,health[a],maximum[a],live(),lambda e,n:hit(e,n,a),offensive=not (t%80<round(melee_downtime*4)),coordinated=coordinated)
+        for a,r in rangers.items():
+            if health[a]<=0:continue
+            def ranger_heal(n):
+                n=min(n,maximum[a]-health[a]);health[a]+=n
+                heal_threat([e.table for e in live()],a,a,F(str(n)))
+                return n
+            # Owner-attributed companion threat, separate companion damage/health.
+            r.tick(t,health[a],maximum[a],live(),lambda e,n:hit(e,n,a),ranger_heal,
+                   moving=t%80<round(ranged_movement*4),coordinated=coordinated)
         # Resolve enemy attacks against the current threat-table victim.
         for e in live():
             victim=e.table.select(t/4)
@@ -335,6 +355,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         assert abs(p.maximum+p.gained-p.spent-p.mana)<1e-5 and 0<=p.mana<=p.maximum+1e-8
     for p in paladins.values():p.check()
     for r in rogues.values():r.check()
+    for r in rangers.values():r.check()
     assert all(0<=v<=maximum[a]+1e-8 for a,v in health.items())
     assert all(0<=v<=100 for v in momentum.values())
     mana=lambda xs:round(statistics.median(100*x.mana/x.maximum for x in xs),2)
@@ -342,7 +363,10 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 mechanics=mechanics,placement=placement,seed=seed,hazard_hits=hazard_hits,hazard_avoids=hazard_avoids,cleared=not live(),clean_clear=not live() and not deaths,time=t/4,boss_remaining_pct=round(100*boss.hp/boss.maximum,2),
                 deaths=len(deaths),death_order=deaths,tank_deaths=sum(a in tanks for a,_ in deaths),
                 mage_mana=mana(casters.values()),priest_mana=mana(list(priests.values())+[p for a,p in paladins.items() if a in healer_ids]),
-                paladin_role=paladin_role,rogue_path=rogue_path,rogue_damage=round(damage[rogue_id],2) if rogue_id else 0,
+                paladin_role=paladin_role,ranger_path=ranger_path,ranger_damage=round(damage[ranger_id],2) if ranger_id else 0,
+                ranger_pet_damage=round(rangers[ranger_id].pet_damage,2) if ranger_id else 0,
+                ranger_focus=rangers[ranger_id].focus if ranger_id else None,ranger_uses=dict(rangers[ranger_id].uses) if ranger_id else {},
+                ranger_pet_hp=rangers[ranger_id].pet_hp if ranger_id else None,rogue_path=rogue_path,rogue_damage=round(damage[rogue_id],2) if rogue_id else 0,
                 rogue_guile=rogues[rogue_id].guile if rogue_id else None,rogue_uses=dict(rogues[rogue_id].uses) if rogue_id else {},
                 rogue_alive=health[rogue_id]>0 if rogue_id else None,melee_downtime=melee_downtime,paladin_mana=mana(paladins.values()) if paladins else None,
                 paladin_conviction=next(iter(paladins.values())).conviction if paladins else None,
@@ -354,7 +378,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 healing=round(sum(p.healing for p in [*priests.values(),*paladins.values()]),2),
                 overhealing=round(sum(p.overhealing for p in [*priests.values(),*paladins.values()]),2),
                 absorbed=round(sum(p.absorbed for p in [*priests.values(),*paladins.values()]),2),
-                interrupts=interrupts+sum(r.interrupts for r in rogues.values()),failed_casts=failed_casts,swaps=swaps,adds=add_count,adds_killed=add_kills,
+                interrupts=interrupts+sum(r.interrupts for r in [*rogues.values(),*rangers.values()]),failed_casts=failed_casts,swaps=swaps,adds=add_count,adds_killed=add_kills,
                 tank_aggro_pct=round(100*threat_ticks["tank"]/max(1,sum(threat_ticks.values())),2),
                 damage=round(sum(damage.values()),2),actor_damage={a:round(damage[a],2) for a in sorted(actors)},supplies=supplies.report())
 
