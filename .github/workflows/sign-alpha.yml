@@ -1,0 +1,64 @@
+name: Sign alpha release metadata
+on:
+  workflow_dispatch:
+    inputs:
+      descriptors:
+        description: Reviewed client and installer digests (JSON)
+        required: true
+        type: string
+permissions: {}
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: game-downloads-release
+    timeout-minutes: 5
+    steps:
+      - name: Validate and sign only versioned alpha descriptors
+        shell: python
+        env:
+          REQUEST: ${{ inputs.descriptors }}
+          KEY: ${{ secrets.THEIA_RELEASE_SIGNING_KEY }}
+        run: |
+          import base64, hashlib, json, os, re, subprocess, tempfile
+          from pathlib import Path
+
+          key = os.environ.pop('KEY')
+          rows = json.loads(os.environ.pop('REQUEST'))
+          clients = {'linux-x86_64', 'windows-x86_64'}
+          launchers = {'launcher-windows', 'launcher-linux', 'launcher-appimage'}
+          if not isinstance(rows, dict) or set(rows) != clients | launchers:
+              raise ValueError('Expected both clients and all three installers')
+          for name, row in rows.items():
+              client = name in clients
+              field = 'target' if client else 'platform'
+              kind = 'client' if client else 'launcher'
+              if (set(row) != {'format', field, 'version', 'sha256', 'bytes'}
+                  or row['format'] != f'theia-alpha-{kind}-v1'
+                  or row[field] != name.removeprefix('launcher-')
+                  or not re.fullmatch(r'[0-9]{1,8}(\.[0-9]{1,8}){2,3}', row['version'])
+                  or not re.fullmatch('[a-f0-9]{64}', row['sha256'])
+                  or type(row['bytes']) is not int or not 0 < row['bytes'] <= 256 * 1024**2):
+                  raise ValueError(name)
+              print(name, row['version'], row['bytes'], row['sha256'])
+          out = Path('signatures')
+          out.mkdir()
+          with tempfile.TemporaryDirectory() as tmp:
+              pem, body = Path(tmp)/'key', Path(tmp)/'body'
+              pem.touch(mode=0o600)
+              pem.write_text(key.strip() + '\n')
+              der = subprocess.check_output(['openssl','pkey','-in',pem,'-pubout','-outform','DER'])
+              if hashlib.sha256(der).hexdigest() != '1de4b7b884d25f3f4a23a83111a68b0f54215f2db687a736ca4e98aa5714b83a':
+                  raise ValueError('Unexpected signer')
+              for name, row in rows.items():
+                  data = json.dumps(row, sort_keys=True, separators=(',', ':')).encode()
+                  body.write_bytes(data)
+                  sig = subprocess.check_output(['openssl','pkeyutl','-sign','-rawin','-inkey',pem,'-in',body])
+                  (out/name).write_text(json.dumps(dict(payload=base64.b64encode(data).decode(),
+                                                        signature=base64.b64encode(sig).decode())))
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: alpha-signatures
+          path: signatures/*
+          retention-days: 1
+          if-no-files-found: error
