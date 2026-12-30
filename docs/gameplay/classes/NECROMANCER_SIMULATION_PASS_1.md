@@ -37,3 +37,16 @@ Level-80 five-player prepared Bonecaller construct DPS is 31.1 of 94.2 (33%). In
 ## Follow-up
 
 Validate real constructs as separate targetable entities, minion threat transfer/ownership, aggro and navigation, timed casting/movement, gear, persistent injuries and multi-wave resource recovery. In particular, re-evaluate extended fight Plaguewright damage and Mortuary control utility once these systems exist. Retain these values as provisional; no changes to runtime or deployed game.
+
+## Prepared failure isolation — follow-up rerun
+
+Reproduced the 47-test regression suite successfully and reran all 72 fully prepared Necromancer substitutions. All four failures occur at level 80 and 1.25 encounter scaling; no failure occurs at the standard scale. In all four cases every tank died before the party wiped.
+
+| Party size | Path | Seed | Boss health remaining | Player deaths |
+|---:|---|---:|---:|---:|
+| 5 | Mortuary | 0 | 2.41% | 5 |
+| 5 | Mortuary | 1 | 2.55% | 5 |
+| 10 | Bonecaller | 0 | 1.51% | 10 |
+| 10 | Mortuary | 1 | 1.88% | 10 |
+
+Matched prepared Mage-only baseline cleared all four level-80 1.25-scale size/seed comparisons, but incurred tank deaths in three of those four runs. Plaguewright cleared all four, with casualties in each. These results are evidence of limited pressure tolerance and a narrow clearance margin, not proof that Necromancer resource mechanics alone caused the failures. Retain the current provisional budgets rather than tuning every stress scenario to guarantee a clear; revisit Mortuary control and Bonecaller companion survivability after positioning, threat, casting and encounter mechanics are represented. No runtime or release changes.
