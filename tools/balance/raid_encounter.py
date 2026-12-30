@@ -20,6 +20,8 @@ from druid_sim import Druid,PATHS as DRUID_PATHS
 from warrior_damage_group import WarriorDamage,PATHS as WARRIOR_DAMAGE_PATHS
 from threat_sim import Table,damage_threat,heal_threat
 from typed_resistance import Component,mitigate,CATALOGUE_COMPONENTS,canonical_type,exposed_armour
+from damage_rules import (DamagePart,resolve as resolve_rated,reduction as reduction_from_rating,rating_for_fraction,school_values,
+                          outgoing_multiplier,Penetration,Immunity,DAMAGE_TYPES,MAX_IMMUNITY)
 from consumables import Consumables
 from equipment_sim import generate,physical_reduction
 from action_scaling import factor as action_factor,outcome as action_outcome
@@ -79,18 +81,46 @@ TANK_PATHS={"Bastion","Oathguard","Ironhide"}
 HEAL_PATHS={"Mender","Sanctuary","Lightwarden","Spiritweaver","Grovekeeper"}
 DAMAGE_PATHS=set(WARRIOR_DAMAGE_PATHS)|{"Emberwright","Frostbinder","Arcanist","Penitent","Dawnsworn","Stormcaller","Stoneward","Wildheart"}|set(ROGUE_PATHS)|set(RANGER_PATHS)|set(NECRO_PATHS)|set(WARLOCK_PATHS)
 
-def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None,druid_path=None,lineup=None,gear_health=1.,gear_output=1.,waves=1,rest_seconds=0,potion_stock=12,route=None,rest_plan=None,equipment=None,action_scaling=False,explicit_outcomes=False,enemy_armour=None,enemy_resistances=None,player_resistances=None,encounter_damage_types=None):
-    typed_defence=enemy_armour is not None or enemy_resistances is not None
+def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None,druid_path=None,lineup=None,gear_health=1.,gear_output=1.,waves=1,rest_seconds=0,potion_stock=12,route=None,rest_plan=None,equipment=None,action_scaling=False,explicit_outcomes=False,enemy_armour=None,enemy_resistances=None,player_resistances=None,encounter_damage_types=None,rating_rules=None):
+    rated=rating_rules is not None
+    rules={} if rating_rules is None else dict(rating_rules)
+    if set(rules)-{"enemy","players","modifiers","penetration","immunities"}:raise ValueError("unknown rating rules")
+    if rated and any(x is not None for x in (enemy_armour,enemy_resistances,player_resistances)):
+        raise ValueError("rating and fraction inputs are exclusive")
+    rated_enemy=school_values(rules.get("enemy",{}))
+    rated_players={a:school_values(v) for a,v in rules.get("players",{}).items()}
+    rated_mods={a:tuple(v) for a,v in rules.get("modifiers",{}).items()}
+    rated_pen={}
+    for a,v in rules.get("penetration",{}).items():
+        rated_pen[a]={}
+        for k,p in v.items():
+            k=canonical_type(k)
+            if k in rated_pen[a] or not isinstance(p,Penetration):raise ValueError("invalid penetration")
+            rated_pen[a][k]=p
+    for mods in rated_mods.values():
+        if any(set(m.tags)-DAMAGE_TYPES-{"all","elemental"} for m in mods):
+            raise ValueError("group fixture accepts school-wide modifiers only")
+        for k in DAMAGE_TYPES:outgoing_multiplier(k,mods)
+    immunity_requests={}
+    for a,requests in rules.get("immunities",{}).items():
+        immunity_requests[a]={}
+        for start,duration,kinds in requests:
+            i=Immunity()
+            i.activate(start,duration,kinds)
+            if start<1:raise ValueError("group immunity begins at first tick or later")
+            immunity_requests[a].setdefault(start,[]).append((duration,i.schools))
+    typed_defence=rated or enemy_armour is not None or enemy_resistances is not None
     enemy_armour=0. if enemy_armour is None else enemy_armour
     enemy_resistances={} if enemy_resistances is None else dict(enemy_resistances)
     mitigate([],enemy_armour,enemy_resistances)
     typed_raw=Counter();typed_prevented=Counter()
-    typed_incoming=player_resistances is not None or encounter_damage_types is not None
+    typed_incoming=rated or player_resistances is not None or encounter_damage_types is not None
     player_resistances={} if player_resistances is None else {a:dict(r) for a,r in player_resistances.items()}
     encounter_damage_types={} if encounter_damage_types is None else dict(encounter_damage_types)
     if set(encounter_damage_types)-{"cast","hazard","pulse","enrage"}:raise ValueError("unknown encounter damage event")
     encounter_damage_types={k:canonical_type(v) for k,v in encounter_damage_types.items()}
     if "physical" in encounter_damage_types.values():raise ValueError("spell event must have nonphysical damage type")
+    if rated and set(encounter_damage_types)!={"cast","hazard","pulse","enrage"}:raise ValueError("rated profile requires schools for every encounter event")
     for r in player_resistances.values():mitigate([],resistances=r)
     incoming_by_type={};incoming_resisted={};incoming_prevented={}
 
@@ -119,7 +149,10 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     if level<10:raise ValueError("boss profiles start at specialization unlock")
     groups,tanks,healer_ids,mage_ids=roster(size)
     actors=set(tanks+healer_ids+mage_ids)
-    if set(player_resistances)-actors:raise ValueError("unknown resistance profile actor")
+    if (set(player_resistances)|set(rated_players)|set(rated_mods)|set(rated_pen)|set(immunity_requests))-actors:raise ValueError("unknown resistance profile actor")
+    immunity={a:Immunity() for a in actors}
+    immune_amount=Counter();immune_events=Counter();immune_activations=Counter();immune_rejections=Counter()
+    immune_by_type={a:Counter() for a in actors}
     incoming_by_type={a:Counter() for a in actors}
     incoming_resisted={a:Counter() for a in actors}
     incoming_prevented={a:Counter() for a in actors}
@@ -244,7 +277,17 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         if e.hp<=0 or health[actor]<=0:return 0
         raw_amount=v
         multiplier=(1. if typed_defence else .8)*gear_output*(((1 if explicit_outcomes and actor in rolled_damage else action_outcome(gear[actor])) if action_scaling else gear[actor].damage_factor) if actor in gear else 1)*(1+supplies.output_bonus(actor,t))*(rng.uniform(.95,1.05) if mechanics=="role" else 1)
-        if typed_defence:
+        if rated:
+            components=[]
+            for k,n in parts if parts is not None else ((kind,raw_amount),):
+                if k is None:raise ValueError("unclassified outgoing damage in rated encounter")
+                components.append(DamagePart(k,n*multiplier))
+            rows,_=resolve_rated(components,level,e.hp,rated_enemy,rated_pen.get(actor,{}),rated_mods.get(actor,()),exposure=exposure)
+            v=sum(r.landed for r in rows)
+            for r in rows:
+                typed_raw[r.school]+=r.raw
+                typed_prevented[r.school]+=r.rating_prevented
+        elif typed_defence:
             armour=exposed_armour(enemy_armour,exposure) if exposure else enemy_armour
             v=0.
             for k,raw_component in parts if parts is not None else ((kind,raw_amount),):
@@ -262,6 +305,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     def typed_sink(actor):
         def sink(e,n,ability=F(1)):return hit(e,n,actor,ability)
         sink.typed=lambda e,n,kind,ability=F(1):hit(e,n,actor,ability,kind)
+        if rated:sink.school_scoped=True
         if typed_defence:
             sink.mixed=lambda e,parts,ability=F(1):hit(e,sum(n for _,n in parts),actor,ability,parts=parts)
             sink.exposed=lambda e,n,exposure:hit(e,n,actor,kind="physical",exposure=exposure)
@@ -290,12 +334,25 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         floor=.2*n
         reduction=.30 if (a in tanks or a in paladins or a in warrior_damage) and physical else .20 if (a in rogues or a in rangers or a in shamans) and physical else .10 if physical else 0.
         if a in druids and physical:reduction=.30 if druids[a].form=="ironhide" else .20
-        if a in gear:reduction=physical_reduction(reduction,gear[a].armour_ratio) if physical else gear[a].resistance
+        if rated and physical:
+            base_rating=rating_for_fraction(reduction,level,"physical")
+            reduction=reduction_from_rating(base_rating*(gear[a].armour_ratio if a in gear else 1.),level,"physical")
+        elif a in gear:reduction=physical_reduction(reduction,gear[a].armour_ratio) if physical else gear[a].resistance
         school="physical" if physical else encounter_damage_types.get(event)
+        if rated and school is None:
+            raise ValueError("rated encounter requires explicit incoming event school")
         if typed_incoming:
             label=school or "unclassified"
             incoming_by_type[a][label]+=n
-            if school and not physical:
+            if rated and immunity[a].covers(t,school):
+                immune_amount[a]+=n;immune_events[a]+=1;immune_by_type[a][label]+=n
+                return
+            if rated and school in rated_players.get(a,{}):
+                reduction=reduction_from_rating(rated_players[a][school],level,school)
+                if not physical:incoming_resisted[a][label]+=n*reduction
+            elif rated and not physical:
+                reduction=0.
+            elif school and not physical:
                 # Replace the old generic resistance, never add both.
                 _,landed,prevented=mitigate([Component(school,n)],resistances=player_resistances.get(a,{}))[0]
                 reduction=prevented/n if n else 0.
@@ -389,6 +446,10 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                     deaths=len(deaths)-wave_deaths,failed_casts=failed_casts-wave_failed_casts)
     max_t=limit if waves==1 else waves*limit+sum(gaps)*4+waves
     for t in range(1,max_t+1):
+        for a,by_tick in immunity_requests.items():
+            for duration,kinds in by_tick.get(t,()):
+                if health[a]>0 and immunity[a].activate(t,duration,kinds):immune_activations[a]+=1
+                else:immune_rejections[a]+=1
         if not alive():break
         if waves==1:
             if not live():break
@@ -638,7 +699,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                     "healing":round(getattr(adapters.get(a),"healing",0),2),
                     "absorbed":round(getattr(adapters.get(a),"absorbed",0),2),
                     "actions":dict(getattr(adapters.get(a),"uses",getattr(adapters.get(a),"casts",{})))} for a in sorted(actors)}
-    return dict(typed_incoming=typed_incoming,incoming_by_type={a:dict(v) for a,v in sorted(incoming_by_type.items())},incoming_resisted={a:dict(v) for a,v in sorted(incoming_resisted.items())},incoming_prevented={a:dict(v) for a,v in sorted(incoming_prevented.items())},typed_defence=typed_defence,typed_raw=dict(typed_raw),typed_prevented=dict(typed_prevented),explicit_outcomes=explicit_outcomes,outcome_telemetry={a:dict(getattr(adapters.get(a),"outcome_counts",{})) for a in sorted(actors)},weapon_telemetry={a:dict(attempts=getattr(adapters.get(a),"auto_attempts",tank_auto_attempts[a]),landed=getattr(adapters.get(a),"auto_landed",tank_auto_landed[a]),off_attempts=getattr(adapters.get(a),"off_attempts",0)) for a in sorted(actors)},action_scaling=action_scaling,role_telemetry={a:dict(incoming=round(actor_incoming[a],2),taken=round(actor_taken[a],2),prevention=round(actor_armour[a],2),min_health_pct=round(100*min_health[a]/maximum[a],2),target_ticks=actor_threat_ticks[a]) for a in sorted(actors)},equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
+    return dict(rated_rules=rated,immune_amount=dict(immune_amount),immune_by_type={a:dict(v) for a,v in sorted(immune_by_type.items())},immune_events=dict(immune_events),immune_activations=dict(immune_activations),immune_rejections=dict(immune_rejections),typed_incoming=typed_incoming,incoming_by_type={a:dict(v) for a,v in sorted(incoming_by_type.items())},incoming_resisted={a:dict(v) for a,v in sorted(incoming_resisted.items())},incoming_prevented={a:dict(v) for a,v in sorted(incoming_prevented.items())},typed_defence=typed_defence,typed_raw=dict(typed_raw),typed_prevented=dict(typed_prevented),explicit_outcomes=explicit_outcomes,outcome_telemetry={a:dict(getattr(adapters.get(a),"outcome_counts",{})) for a in sorted(actors)},weapon_telemetry={a:dict(attempts=getattr(adapters.get(a),"auto_attempts",tank_auto_attempts[a]),landed=getattr(adapters.get(a),"auto_landed",tank_auto_landed[a]),off_attempts=getattr(adapters.get(a),"off_attempts",0)) for a in sorted(actors)},action_scaling=action_scaling,role_telemetry={a:dict(incoming=round(actor_incoming[a],2),taken=round(actor_taken[a],2),prevention=round(actor_armour[a],2),min_health_pct=round(100*min_health[a]/maximum[a],2),target_ticks=actor_threat_ticks[a]) for a in sorted(actors)},equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
                 mechanics=mechanics,placement=placement,seed=seed,hazard_hits=hazard_hits,hazard_avoids=hazard_avoids,cleared=complete,clean_clear=complete and not deaths,time=t/4,boss_remaining_pct=round(100*boss.hp/boss.maximum,2),
                 deaths=len(deaths),death_order=deaths,tank_deaths=sum(a in tanks for a,_ in deaths),
                 mage_mana=mana(casters.values()),priest_mana=mana([p for a,p in mana_actors.items() if a in healer_ids]),

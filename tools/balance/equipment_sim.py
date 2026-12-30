@@ -69,9 +69,10 @@ class Build:
     spell_power:float
     hit_bonus:float
     crit_bonus:float
+    elective_allocation:str|None=None
     def report(self):return asdict(self)
 
-def generate(level,path,quality="standard",allocation="balanced",item_level=None,weapon_speed=None):
+def generate(level,path,quality="standard",allocation="balanced",item_level=None,weapon_speed=None,elective_allocation=None):
     if type(level)!=int or not 1<=level<=80 or path not in PATHS or quality not in QUALITIES or allocation not in BUILDS:raise ValueError("invalid gear build")
     ilvl=level if item_level is None else item_level
     if type(ilvl)!=int or not 1<=ilvl<=level:raise ValueError("item level outside character gate")
@@ -97,7 +98,14 @@ def generate(level,path,quality="standard",allocation="balanced",item_level=None
         arm=(40+8*ilvl)*frac*QUALITIES[quality] if slot not in ("main_hand","accessory") else 0.
         weapon=.30*item_raw*QUALITIES[quality] if slot=="main_hand" else 0.
         items.append(Item(slot,ilvl,quality,points,tuple(sorted(primary.items())),precision,critical,arm,resist,weapon,speed if weapon else 0.,.9*weapon*speed,1.1*weapon*speed))
-    elective=distribute(2*(level-1),split(path,allocation))
+    points=2*(level-1)
+    if elective_allocation is None:elective=distribute(points,split(path,allocation))
+    elif elective_allocation=="unspent":elective={}
+    elif elective_allocation in ATTRS:elective={elective_allocation:points}
+    elif elective_allocation in ("balanced","recommended"):
+        recommended="guard" if path in TANKS else "sustain" if path in HEALERS else "offense"
+        elective=distribute(points,split(path,"balanced" if elective_allocation=="balanced" else recommended))
+    else:raise ValueError("unknown elective allocation")
     def aggregate(items,elective):
         stats={k:elective.get(k,0)+sum(dict(i.attributes).get(k,0) for i in items) for k in ATTRS}
         return stats,sum(i.precision for i in items),sum(i.critical for i in items),sum(i.armour for i in items),sum(i.resistance for i in items)
@@ -122,12 +130,12 @@ def generate(level,path,quality="standard",allocation="balanced",item_level=None
     physical=(weapon+ap/14)/(.45*raw)
     magic=sp/(.8*raw)
     damage=(.55+.45*(physical if path in PHYSICAL else magic))*outcome
-    if quality=="standard" and allocation=="balanced" and ilvl==level:damage=1.
+    if quality=="standard" and allocation=="balanced" and ilvl==level and elective_allocation in (None,"balanced"):damage=1.
     healing=.55+.45*magic
     resistance=max(0,min(.25,.6*(res-rres)/rating_scale))
     return Build(path,level,quality,allocation,tuple(items),tuple(sorted(elective.items())),
                  5*delta["stamina"],4*delta["intellect"],damage,healing,
-                 max(-.005,min(.015,.00004*delta["spirit"])),arm/rarm,resistance,weapon,speed,ap,sp,hb,cb)
+                 max(-.005,min(.015,.00004*delta["spirit"])),arm/rarm,resistance,weapon,speed,ap,sp,hb,cb,elective_allocation)
 
 def physical_reduction(old,ratio):
     # Invert baseline rating fraction; scale rating, never stack a second reduction.

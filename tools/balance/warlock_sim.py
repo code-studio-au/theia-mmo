@@ -124,8 +124,8 @@ class Warlock:
             r=roll_site(self,n,"magic")
             if not r.landed:return 0.
             n=r.amount
-        if not pet and t<self.vulnerable.get(e.id,0):n*=1.12
         kind=CATALOGUE_COMPONENTS["Warlock",ability] if ability else None
+        if not pet and t<self.vulnerable.get(e.id,0) and (not getattr(hit,"school_scoped",False) or kind=="arcane"):n*=1.12
         multi=getattr(hit,"mixed",None)
         if inherited is not None and original>0 and multi is not None:
             school,amount=inherited

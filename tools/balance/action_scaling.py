@@ -4,7 +4,7 @@ from warrior_sim import targets
 def factor(gear,kind):
     if gear is None:return 1.
     if kind not in ("physical","magic","healing","companion_physical","companion_magic"):raise ValueError("invalid action stat source")
-    if gear.quality=="standard" and gear.allocation=="balanced" and gear.items[0].level==gear.level:return 1.
+    if gear.quality=="standard" and gear.allocation=="balanced" and gear.items[0].level==gear.level and gear.elective_allocation in (None,"balanced"):return 1.
     raw=targets(gear.level)[3]
     if kind in ("physical","companion_physical"):return (gear.weapon_dps+gear.attack_power/14)/(.45*raw)
     return gear.spell_power/(.8*raw)
