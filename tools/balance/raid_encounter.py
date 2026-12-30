@@ -14,6 +14,7 @@ from paladin_sim import Paladin,PATHS as PALADIN_PATHS
 from rogue_sim import Rogue,PATHS as ROGUE_PATHS
 from ranger_sim import Ranger,PATHS as RANGER_PATHS
 from necromancer_sim import Necromancer,PATHS as NECRO_PATHS
+from warlock_sim import Warlock,PATHS as WARLOCK_PATHS
 from threat_sim import Table,damage_threat,heal_threat
 from consumables import Consumables
 
@@ -66,7 +67,8 @@ def roster(size):
         groups.append(group)
     return groups,tanks,healers,mages
 
-def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None):
+def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None):
+    if warlock_path is not None and (warlock_path not in WARLOCK_PATHS or any(x is not None for x in (necro_path,rogue_path,ranger_path,paladin_role))):raise ValueError("invalid Warlock substitution")
     if necro_path is not None and (necro_path not in NECRO_PATHS or rogue_path is not None or ranger_path is not None or paladin_role is not None):raise ValueError("invalid Necromancer substitution")
     if ranger_path is not None and (ranger_path not in RANGER_PATHS or rogue_path is not None or paladin_role is not None):raise ValueError("invalid Ranger substitution")
     if not 0<=ranged_movement<20:raise ValueError("invalid ranged movement")
@@ -90,6 +92,8 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     rogue_id=mage_ids[0] if rogue_path else None
     necro_id=mage_ids[0] if necro_path else None
     necros={necro_id:Necromancer(level,necro_path,necro_id,seed)} if necro_id else {}
+    warlock_id=mage_ids[0] if warlock_path else None
+    warlocks={warlock_id:Warlock(level,warlock_path,warlock_id,seed)} if warlock_id else {}
     ranger_id=mage_ids[0] if ranger_path else None
     rangers={ranger_id:Ranger(level,ranger_path,ranger_id,seed)} if ranger_id else {}
     rogues={rogue_id:Rogue(level,rogue_path,rogue_id,seed)} if rogue_id else {}
@@ -100,7 +104,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     paladins={pal_id:Paladin(level,paladin_role,pal_id,seed,group=next(set(g) for g in groups if pal_id in g),positions=positions)} if pal_id else {}
     priests={a:Priest(level,seed+i,"Mender" if i%2==0 else "Sanctuary",
                       positions=positions,actor_id=a,group=set(groups[i])) for i,a in enumerate(healer_ids) if a!=pal_id}
-    casters={a:Caster(("Emberwright","Frostbinder","Arcanist")[i%3],maxmana(level),maxmana(level)) for i,a in enumerate(mage_ids) if a!=pal_id and a!=rogue_id and a!=ranger_id and a!=necro_id}
+    casters={a:Caster(("Emberwright","Frostbinder","Arcanist")[i%3],maxmana(level),maxmana(level)) for i,a in enumerate(mage_ids) if a!=pal_id and a!=rogue_id and a!=ranger_id and a!=necro_id and a!=warlock_id}
     supplies=Consumables(level,actors,mode,potion_stock=12,mana_users=(set(healer_ids+mage_ids)|set(paladins))-set(rogues)-set(rangers))
     momentum={a:0 for a in tanks};tank_gcd={a:0 for a in tanks};tank_ready={a:{} for a in tanks}
     tank_guard={a:0 for a in tanks}
@@ -139,6 +143,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
             p.wards.pop(a,None);p.hot.pop(a,None)
             if p.actor_id==a:p.pending=None
         if a in casters:casters[a].pending=None
+        if a in warlocks:warlocks[a].die()
         if a in necros:
             necros[a].constructs.clear();necros[a].dots.clear();necros[a].ring=None
         for p in paladins.values():
@@ -163,6 +168,10 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         if active:
             _,_,_,p=max(active,key=lambda z:(z[0]+z[1],z[2]))
             resolved-=p.absorb(t,a,resolved,floor)
+        if a in warlocks:
+            r=warlocks[a]
+            if not physical:r.minion_injure(t,.15*resolved)
+            resolved-=r.absorb(t,resolved)
         if a in necros:
             r=necros[a]
             if not physical:r.minion_injure(.12*resolved)
@@ -214,7 +223,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 phase+=1;summon()
         # Consumables and caster Mana pools are independent per player.
         for a in alive():
-            m=casters.get(a) or priests.get(a) or paladins.get(a) or necros.get(a)
+            m=casters.get(a) or priests.get(a) or paladins.get(a) or necros.get(a) or warlocks.get(a)
             h,r=supplies.potion(t,a,health[a],maximum[a],m.mana if m else None,m.maximum if m else None)
             health[a]+=h
             if h:heal_threat([e.table for e in live()],a,a,F(str(h)))
@@ -311,11 +320,13 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                    moving=t%80<round(ranged_movement*4),coordinated=coordinated)
         for a,r in necros.items():
             if health[a]>0:r.tick(t,health[a],maximum[a],live(),lambda e,n:hit(e,n,a),coordinated=coordinated)
+        for a,r in warlocks.items():
+            if health[a]>0:r.tick(t,health[a],maximum[a],live(),lambda e,n:hit(e,n,a),coordinated=coordinated)
         # Resolve enemy attacks against the current threat-table victim.
         for e in live():
             victim=e.table.select(t/4)
             if victim is None:continue
-            if any(health[a]>0 and t<r.controlled.get(e.id,0) for a,r in {**rogues,**necros}.items()):continue
+            if any(health[a]>0 and t<r.controlled.get(e.id,0) for a,r in {**rogues,**necros,**warlocks}.items()):continue
             threat_ticks["tank" if victim in tanks else "other"]+=1
             if t>=e.next_hit:
                 if e.boss:
@@ -347,6 +358,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                     if rng.random()<(.85 if coordinated else .35):
                         hazard_avoids+=1
                         # A movement response may cancel ordinary casts, no refund.
+                        if a in warlocks:warlocks[a].cancel()
                         if a in casters:casters[a].pending=None
                         if a in paladins:paladins[a].pending=None
                         if a in priests:
@@ -369,6 +381,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     for r in rogues.values():r.check()
     for r in rangers.values():r.check()
     for r in necros.values():r.check()
+    for r in warlocks.values():r.check()
     assert all(0<=v<=maximum[a]+1e-8 for a,v in health.items())
     assert all(0<=v<=100 for v in momentum.values())
     mana=lambda xs:round(statistics.median(100*x.mana/x.maximum for x in xs),2)
@@ -376,6 +389,10 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 mechanics=mechanics,placement=placement,seed=seed,hazard_hits=hazard_hits,hazard_avoids=hazard_avoids,cleared=not live(),clean_clear=not live() and not deaths,time=t/4,boss_remaining_pct=round(100*boss.hp/boss.maximum,2),
                 deaths=len(deaths),death_order=deaths,tank_deaths=sum(a in tanks for a,_ in deaths),
                 mage_mana=mana(casters.values()),priest_mana=mana(list(priests.values())+[p for a,p in paladins.items() if a in healer_ids]),
+                warlock_path=warlock_path,warlock_damage=round(damage[warlock_id],2) if warlock_id else 0,
+                warlock_summon_damage=round(warlocks[warlock_id].summon_damage,2) if warlock_id else 0,
+                warlock_mana=round(100*warlocks[warlock_id].mana/warlocks[warlock_id].maximum,2) if warlock_id else None,
+                warlock_charges=warlocks[warlock_id].charges if warlock_id else None,warlock_uses=dict(warlocks[warlock_id].uses) if warlock_id else {},
                 paladin_role=paladin_role,necro_path=necro_path,necro_damage=round(damage[necro_id],2) if necro_id else 0,
                 necro_summon_damage=round(necros[necro_id].summon_damage,2) if necro_id else 0,
                 necro_mana=round(100*necros[necro_id].mana/necros[necro_id].maximum,2) if necro_id else None,
@@ -455,3 +472,4 @@ if __name__=="__main__":
     import sys
     if "--placement" in sys.argv:placement_main()
     else:main()
+
