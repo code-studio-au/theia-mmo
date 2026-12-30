@@ -42,7 +42,8 @@ class Burn:
         self.remaining=0
         return raw
 
-def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1):
+def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None):
+    tuning=tuning or {}
     refhp,ehp,ttk,raw=targets(l);pool=2*(l-1)
     # Reference mixed: half elective Intellect, quarter each Stamina/Spirit.
     intel=pool if alloc=="intellect" else pool/2 if alloc=="mixed" else 0
@@ -51,7 +52,7 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1):
     hpmax=max(1,refhp+5*(sta-pool/4));hp=hpmax
     mmax=max(1,maxmana(l)+4*(intel-pool/2));mana=mmax
     sp=max(0,.8*raw+.35*(intel-pool/2))
-    regen=max(.005,min(.02,.01+.00004*(spirit-pool/4)))
+    regen=max(.005,min(.03,tuning.get("regen",.01)+.00004*(spirit-pool/4)))
     incoming=.25*refhp/ttk/.7
     spent=restored=0.;overcap=0.;mana_min=mana
     ticks=interrupts=casts=oom=consumed=0
@@ -145,7 +146,7 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1):
                     if t<pattern:rotation.append("Resonant Bolt")
                     if profile=="melee" and distance>3 and hp/hpmax<.8:rotation.append("Mirrored Thread")
                     rotation.append("Fracture Script")
-                rotation+=["Conflux Bolt","Arc Spark"]
+                rotation+=["Arc Spark","Conflux Bolt"] if mana/mmax<tuning.get("filler_threshold",0) else ["Conflux Bolt","Arc Spark"]
                 affordable=False
                 for a in rotation:
                     if l<DATA[a][0][0] or t<ready.get(a,0):continue
@@ -163,10 +164,12 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1):
                         if a=="Conflux Bolt" and l>=35 and talents[1]==0:c=max(1,roundhalf(c*.85))
                         if a=="Mirrored Thread" and l>=35 and talents[1]==1:cd+=4
                         if a=="Fracture Script" and l>=70 and talents[3]==1:cd-=1
+                    c=roundhalf(c*tuning.get("cost_factor",1))
+                    if a=="Arc Spark":c=roundhalf(c*tuning.get("filler_cost_factor",1))
                     if mana<c:continue
                     affordable=True;mana-=c;spent+=c;mana_min=min(mana_min,mana);ready[a]=t+round(cd*4);gcd=t+6
                     uses[a]=uses.get(a,0)+1
-                    value=base(l,a,sp)
+                    value=base(l,a,sp)*tuning.get("damage",{}).get(path,1)
                     if cast:casting=(a,value);finish=t+round(cast*4)
                     else:effect(a,value);casts+=1
                     break
