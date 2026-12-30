@@ -21,6 +21,7 @@ from warrior_damage_group import WarriorDamage,PATHS as WARRIOR_DAMAGE_PATHS
 from threat_sim import Table,damage_threat,heal_threat
 from consumables import Consumables
 from equipment_sim import generate,physical_reduction
+from action_scaling import factor as action_factor,outcome as action_outcome
 
 @dataclass
 class Mob:
@@ -77,7 +78,9 @@ TANK_PATHS={"Bastion","Oathguard","Ironhide"}
 HEAL_PATHS={"Mender","Sanctuary","Lightwarden","Spiritweaver","Grovekeeper"}
 DAMAGE_PATHS=set(WARRIOR_DAMAGE_PATHS)|{"Emberwright","Frostbinder","Arcanist","Penitent","Dawnsworn","Stormcaller","Stoneward","Wildheart"}|set(ROGUE_PATHS)|set(RANGER_PATHS)|set(NECRO_PATHS)|set(WARLOCK_PATHS)
 
-def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None,druid_path=None,lineup=None,gear_health=1.,gear_output=1.,waves=1,rest_seconds=0,potion_stock=12,route=None,rest_plan=None,equipment=None):
+def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None,druid_path=None,lineup=None,gear_health=1.,gear_output=1.,waves=1,rest_seconds=0,potion_stock=12,route=None,rest_plan=None,equipment=None,action_scaling=False):
+    if action_scaling and equipment is None:raise ValueError("action scaling requires equipment")
+    if equipment is not None and not action_scaling and any("weapon_speed" in v for v in equipment.values()):raise ValueError("weapon speed override requires action scaling")
     if equipment is not None and (lineup is None or set(equipment)!=set(lineup) or gear_health!=1 or gear_output!=1):raise ValueError("equipment requires complete explicit lineup and no legacy gear multipliers")
     if route is not None:
         if size!=5 or mechanics!="role" or waves!=1 or not isinstance(route,(list,tuple)) or not 2<=len(route)<=10 or any(k not in ("pack","elite","miniboss","boss") for k in route):raise ValueError("invalid dungeon route")
@@ -165,8 +168,10 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
             if a in mana_actors:
                 m=mana_actors[a];m.maximum=m.mana=max(1.,m.maximum+g.mana_bonus)
                 m.gear_regen_delta=g.regen_delta
+    if action_scaling:
+        for a,m in {**mana_actors,**rogues,**rangers,**warrior_damage}.items():m.action_gear=gear[a]
     supplies=Consumables(level,actors,mode,potion_stock=potion_stock,mana_users=set(mana_actors))
-    def healing_bonus(a,t):return (1+supplies.output_bonus(a,t))*gear_output*(gear[a].heal_factor if a in gear else 1)-1
+    def healing_bonus(a,t):return (1+supplies.output_bonus(a,t))*gear_output*(gear[a].heal_factor if a in gear and not action_scaling else 1)-1
     mana_min={a:100. for a in mana_actors};mana_low=Counter()
     momentum={a:0 for a in tanks};tank_gcd={a:0 for a in tanks};tank_ready={a:{} for a in tanks}
     tank_guard={a:0 for a in tanks}
@@ -210,7 +215,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     def hit(e,v,actor,ability=F(1)):
         nonlocal add_kills
         if e.hp<=0 or health[actor]<=0:return 0
-        v*=.8*gear_output*(gear[actor].damage_factor if actor in gear else 1)*(1+supplies.output_bonus(actor,t))*(rng.uniform(.95,1.05) if mechanics=="role" else 1)
+        v*=.8*gear_output*((action_outcome(gear[actor]) if action_scaling else gear[actor].damage_factor) if actor in gear else 1)*(1+supplies.output_bonus(actor,t))*(rng.uniform(.95,1.05) if mechanics=="role" else 1)
         n=min(e.hp,v);e.hp-=n;damage[actor]+=n
         damage_threat(e.table,actor,F(str(n)),F(3,2) if actor in tanks else F(1),ability)
         if e.hp<=0 and not e.boss:add_kills+=1
@@ -289,8 +294,8 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
             n=ehp*1.5*scale
             mobs.append(Mob(add_count,n,12.+i*.5,table(owner),n,owner,next_hit=t+8,next_cast=t+24))
     def rank(a):return sum(level>=g for g in D[a][0])-1
-    def amount(a):
-        g,w,*_=D[a];return roundhalf(.6*targets(g[rank(a)])[3]*w)+.4*w*raw
+    def amount(a,actor=None):
+        g,w,*_=D[a];return roundhalf(.6*targets(g[rank(a)])[3]*w)+.4*w*raw*action_factor(gear.get(actor) if action_scaling else None,"magic")
     def mage_effect(a,m,name,target):
         nonlocal interrupts
         if name=="Quiet Study":return
@@ -300,11 +305,11 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 target.cast_end=0;target.lock=t+12;interrupts+=1
         elif name=="Kindle":
             m.dots=[d for d in m.dots if d[1] is not target]
-            m.dots.extend((t+8*i,target,amount(name)/5) for i in range(1,6))
+            m.dots.extend((t+8*i,target,amount(name,a)/5) for i in range(1,6))
         elif name=="Prism Burst":
             candidates=sorted(live(),key=lambda e:(abs(e.x-target.x),e.id))[:3]
-            for i,e in enumerate(candidates):hit(e,amount(name)*(1 if i==0 else .7),a)
-        else:hit(target,amount(name),a)
+            for i,e in enumerate(candidates):hit(e,amount(name,a)*(1 if i==0 else .7),a)
+        else:hit(target,amount(name,a),a)
 
     adapters={**mana_actors,**rogues,**rangers,**warrior_damage}
     def snapshot():
@@ -397,20 +402,20 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 owned=[e for e in live() if not e.boss] or live()
             target=max(owned,key=lambda e:(e.table.victim!=a,max(e.table.threat.values(),default=0)-e.table.threat.get(a,0),-e.id))
             if t%8==0:
-                hit(target,.9*raw,a);momentum[a]=min(100,momentum[a]+6)
+                hit(target,.9*raw*action_factor(gear.get(a) if action_scaling else None,"physical"),a);momentum[a]=min(100,momentum[a]+6)
             if t<tank_gcd[a] or target.hp<=0:continue
             if coordinated and target.table.victim!=a and target.owner==a and t>=r.get("Challenge",0):
                 if target.table.taunt(a,t/4):r["Challenge"]=t+60;tank_gcd[a]=t+6;continue
             if health[a]/maximum[a]<.70 and momentum[a]>=20 and t>=r.get("Guard",0):
                 momentum[a]-=20;tank_guard[a]=t+20;r["Guard"]=t+60
             elif len(owned)>1 and momentum[a]>=25 and t>=r.get("Sweep",0):
-                for i,e in enumerate(sorted(owned,key=lambda e:(e.id!=target.id,e.id))[:3]):hit(e,raw*1.6*(1 if i==0 else .65),a)
+                for i,e in enumerate(sorted(owned,key=lambda e:(e.id!=target.id,e.id))[:3]):hit(e,raw*1.6*(1 if i==0 else .65)*action_factor(gear.get(a) if action_scaling else None,"physical"),a)
                 momentum[a]-=25;r["Sweep"]=t+32
             elif t>=r.get("Shield",0):
-                hit(target,rank_base(level,"Shield Drive")+.45*raw,a,F(2))
+                hit(target,rank_base(level,"Shield Drive")+.45*raw*action_factor(gear.get(a) if action_scaling else None,"physical"),a,F(2))
                 momentum[a]=min(100,momentum[a]+6);r["Shield"]=t+20
             else:
-                hit(target,rank_base(level,"Slash")+.45*raw,a);momentum[a]=min(100,momentum[a]+6)
+                hit(target,rank_base(level,"Slash")+.45*raw*action_factor(gear.get(a) if action_scaling else None,"physical"),a);momentum[a]=min(100,momentum[a]+6)
             tank_gcd[a]=t+6
         for a,m in casters.items():
             if health[a]<=0:continue
@@ -572,7 +577,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                     "healing":round(getattr(adapters.get(a),"healing",0),2),
                     "absorbed":round(getattr(adapters.get(a),"absorbed",0),2),
                     "actions":dict(getattr(adapters.get(a),"uses",getattr(adapters.get(a),"casts",{})))} for a in sorted(actors)}
-    return dict(role_telemetry={a:dict(incoming=round(actor_incoming[a],2),taken=round(actor_taken[a],2),prevention=round(actor_armour[a],2),min_health_pct=round(100*min_health[a]/maximum[a],2),target_ticks=actor_threat_ticks[a]) for a in sorted(actors)},equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
+    return dict(action_scaling=action_scaling,role_telemetry={a:dict(incoming=round(actor_incoming[a],2),taken=round(actor_taken[a],2),prevention=round(actor_armour[a],2),min_health_pct=round(100*min_health[a]/maximum[a],2),target_ticks=actor_threat_ticks[a]) for a in sorted(actors)},equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
                 mechanics=mechanics,placement=placement,seed=seed,hazard_hits=hazard_hits,hazard_avoids=hazard_avoids,cleared=complete,clean_clear=complete and not deaths,time=t/4,boss_remaining_pct=round(100*boss.hp/boss.maximum,2),
                 deaths=len(deaths),death_order=deaths,tank_deaths=sum(a in tanks for a,_ in deaths),
                 mage_mana=mana(casters.values()),priest_mana=mana([p for a,p in mana_actors.items() if a in healer_ids]),

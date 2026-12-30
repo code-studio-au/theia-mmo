@@ -1,4 +1,5 @@
 """Provisional Warlock fixture; no runtime servant/curse authority."""
+from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
 import random
@@ -110,7 +111,7 @@ class Warlock:
         if a=="Fractured Seal" and self.trait("Ruinweaver",2,0):cd+=3
         return roundhalf(1.12*m*maxmana(self.gate(a))),c,cd
     def amount(self,a):
-        w=DATA[a][1];n=(roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w)*POWER[self.path]
+        w=DATA[a][1];n=(roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w*component(self,"magic"))*POWER[self.path]
         for p,i,k,b in [("Binder",1,0,"Binding Command"),("Hexwright",0,0,"Wasting Script"),("Ruinweaver",0,0,"Ruin Bolt"),("Ruinweaver",1,0,"Break the Knot"),("Ruinweaver",2,1,"Rend the Seal"),("Ruinweaver",3,0,"Concentrated Ruin")]:
             if a==b and self.trait(p,i,k):n*=1.18
         return n
@@ -208,7 +209,7 @@ class Warlock:
         target=min(live,key=lambda e:(e.boss,e.hp,e.id),default=None)
         if self.pet_hp and t>=self.pet_until:self.pet_hp=0
         if self.pet_hp and target and t>=self.pet_next:
-            self.pet_next=t+8;actual=self.strike(t,target,targets(self.level)[3]*.90*POWER[self.path]*(1.35 if t<self.empowered else 1),hit,pet=True)
+            self.pet_next=t+8;actual=self.strike(t,target,targets(self.level)[3]*.90*POWER[self.path]*(1.35 if t<self.empowered else 1)*component(self,"companion_magic"),hit,pet=True)
             if actual>0:
                 self.pet_landed+=1
                 if self.pet_landed==3:self.gain_charge(t,1)

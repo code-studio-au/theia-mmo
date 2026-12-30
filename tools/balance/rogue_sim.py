@@ -1,4 +1,5 @@
 """Rogue active-family prototype; not runtime combat authority."""
+from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
 from fractions import Fraction as F
@@ -93,7 +94,7 @@ class Rogue:
     def gain(self,n):
         n=min(n,100-self.guile);self.guile+=n;self.gained+=n
     def amount(self,a):
-        w=DATA[a][1];v=(roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w)*POWER[self.path]
+        w=DATA[a][1];v=(roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w*component(self,"physical"))*POWER[self.path]
         bonus=(a=="Duskwound" and self.trait("Nightblade",0,0) or a=="Needle Thrust" and self.trait("Nightblade",2,0) or
                a=="Bleeding Edge" and self.trait("Cutthroat",0,0) or a=="Twin Rake" and self.trait("Cutthroat",1,1) or
                a=="Crossing Blades" and self.trait("Cutthroat",2,0) or a=="Relentless Cut" and self.trait("Cutthroat",3,0) or
@@ -200,7 +201,7 @@ class Rogue:
         if offensive and target and t>=self.next_auto and t>=self.stealth_until:
             self.next_auto=t+8
             if self.rng.random()<.05:self.missed+=1
-            else:hit(target,.85*targets(self.level)[3]*POWER[self.path])
+            else:hit(target,.85*targets(self.level)[3]*POWER[self.path]*component(self,"physical"))
         if t<self.gcd:return
         if not in_combat:
             if self.apply(t,"Conceal",None,mobs,hit,False):return
@@ -232,3 +233,4 @@ class Rogue:
             if self.apply(t,a,e,mobs,hit,in_combat):break
     def check(self):
         assert 0<=self.guile<=100 and self.gained-self.spent==self.guile
+

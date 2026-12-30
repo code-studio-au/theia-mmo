@@ -70,7 +70,7 @@ class Build:
     crit_bonus:float
     def report(self):return asdict(self)
 
-def generate(level,path,quality="standard",allocation="balanced",item_level=None):
+def generate(level,path,quality="standard",allocation="balanced",item_level=None,weapon_speed=None):
     if type(level)!=int or not 1<=level<=80 or path not in PATHS or quality not in QUALITIES or allocation not in BUILDS:raise ValueError("invalid gear build")
     ilvl=level if item_level is None else item_level
     if type(ilvl)!=int or not 1<=ilvl<=level:raise ValueError("item level outside character gate")
@@ -81,7 +81,9 @@ def generate(level,path,quality="standard",allocation="balanced",item_level=None
     slot_points=distribute(total,SLOTS)
     rating_scale=20+2*level
     # Neutral weapon speed matches the existing Warrior clocks; other adapters use average DPS only.
+    if weapon_speed is not None and (path not in {"Breaker","Skirmisher"} or not isinstance(weapon_speed,(int,float)) or isinstance(weapon_speed,bool) or not 1.5<=weapon_speed<=3.5):raise ValueError("unsupported candidate weapon speed")
     speed=3. if path in {"Breaker","Dawnsworn"} else 2.
+    if weapon_speed is not None:speed=float(weapon_speed)
     items=[]
     for slot,points in slot_points.items():
         frac=SLOTS[slot]/100

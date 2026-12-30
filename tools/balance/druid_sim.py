@@ -1,4 +1,5 @@
 """Druid form progression fixture, not runtime shape/health authority."""
+from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
 from fractions import Fraction as F
@@ -115,7 +116,7 @@ class Druid:
         if a=="Guarding Growl" and self.trait("Ironhide",2,1):cd-=3
         return roundhalf(m*maxmana(self.gate(a))),i,cd
     def amount(self,a):
-        w=DATA[a][1];n=roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w
+        w=DATA[a][1];n=roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w*component(self,"healing" if a in HEALS else "magic" if a=="Root Dart" else "physical")
         for p,i,c,b in [("Wildheart",0,0,"Raking Claw"),("Wildheart",2,0,"Pounce Cut"),("Grovekeeper",1,0,"Deep Bloom"),("Grovekeeper",2,0,"Life Bloom"),("Grovekeeper",2,1,"Grove Pulse"),("Grovekeeper",3,0,"Living Canopy")]:
             if a==b and self.trait(p,i,c):n*=1.15
         return n*(HEAL_POWER[self.path]*(1+self.consumable_heal_bonus) if a in HEALS else (.70 if self.level<10 else POWER[self.path]))
@@ -199,7 +200,7 @@ class Druid:
         target=target_override if target_override in live else min(live,key=lambda e:(e.boss,e.hp,e.id),default=None)
         if self.form!="natural" and offensive and target and abs(target.x-self.x())<=3 and t>=self.next_auto:
             self.next_auto=t+(6 if t<self.rhythm else 8)
-            hit(target,targets(self.level)[3]*((.55 if self.level<10 else {"wild":.48,"ironhide":.43}[self.form])),F(3,2) if self.form=="ironhide" else F(1))
+            hit(target,targets(self.level)[3]*((.55 if self.level<10 else {"wild":.48,"ironhide":.43}[self.form]))*component(self,"physical"),F(3,2) if self.form=="ironhide" else F(1))
         for (x,a),(nxt,left,n) in list(self.hot.items()):
             if health.get(x,0)<=0:self.hot.pop((x,a));continue
             if t>=nxt:

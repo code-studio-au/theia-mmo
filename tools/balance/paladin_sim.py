@@ -1,4 +1,5 @@
 """Paladin active-family candidate, not runtime combat authority."""
+from action_scaling import component
 from dataclasses import dataclass,field
 from fractions import Fraction as F
 from collections import Counter
@@ -101,7 +102,7 @@ class Paladin:
     def charge(self,n=1):
         n=min(n,5-self.conviction);self.conviction+=n;self.conviction_gained+=n
     def amount(self,a):
-        w=DATA[a][1];v=roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w
+        w=DATA[a][1];v=roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w*component(self,"healing" if a in HEALS else "physical" if a in {"Oathstrike","Shield of Vows","Dawn Cleave"} else "magic")
         if (a=="Mending Touch" and self.trait("Lightwarden",0,1) or a=="Guiding Light" and self.trait("Lightwarden",1,0) or a=="Circle of Care" and self.trait("Lightwarden",2,0) or a=="Steadfast Mercy" and self.trait("Lightwarden",3,0) or a=="Oathfire" and self.trait("Dawnsworn",2,0)):v*=1.15
         return v*(1+self.consumable_heal_bonus) if a in HEALS else v
     def costs(self,a):
@@ -224,7 +225,7 @@ class Paladin:
         near=[e for e in mobs if e.hp>0 and abs(e.x-self.positions[self.actor_id])<=3]
         target=min(near,key=lambda e:((getattr(e,"owner",self.actor_id)!=self.actor_id) if self.path=="Oathguard" else getattr(e,"boss",False),e.table.victim==self.actor_id if self.path=="Oathguard" else False,e.hp,e.id),default=None)
         if offensive and target and t>=self.next_auto:
-            n=hit(target,.9*targets(self.level)[3]*WEAPON_PROFILE[self.path]*(1.5 if self.path=="Dawnsworn" else 1),F(1))
+            n=hit(target,.9*targets(self.level)[3]*WEAPON_PROFILE[self.path]*(1.5 if self.path=="Dawnsworn" else 1)*component(self,"physical"),F(1))
             if n>0:self.charge()
             self.next_auto=t+(12 if self.path=="Dawnsworn" else 8)
         if self.pending or t<self.gcd:return

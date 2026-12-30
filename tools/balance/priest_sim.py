@@ -1,4 +1,5 @@
 """Priest active-family balance fixture. Candidate numbers, not game authority."""
+from action_scaling import component
 from dataclasses import dataclass, field
 from fractions import Fraction as F
 import random
@@ -104,7 +105,7 @@ class Priest:
 
     def amount(self,a):
         w=DATA[a][1]
-        v=roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w
+        v=roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w*component(self,"magic" if a in OFFENSE else "healing")
         if (a=="Urgent Restoration" and self.trait("Mender",0,1) or
             a=="Deep Restoration" and self.trait("Mender",1,0) or
             a=="Restoring Rhythm" and self.trait("Mender",3,0) or
@@ -400,3 +401,4 @@ class Tests(unittest.TestCase):
         s.positions["tank"]=14 # distance 16: only wider talent reaches
         s.shelter_until=20
         self.assertGreater(s.absorb(1,"tank",70,20),0)
+

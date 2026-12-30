@@ -1,4 +1,5 @@
 """Provisional Ranger active-family model; no runtime companion authority."""
+from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
 import random
@@ -99,7 +100,7 @@ class Ranger:
             if a==b and self.trait(p,i,c):cd+=delta
         return cost,cd
     def amount(self,a):
-        w=DATA[a][1];v=(roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w)*POWER[self.path]
+        w=DATA[a][1];v=(roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w*component(self,"physical"))*POWER[self.path]
         for p,i,c,b in [("Longsight",1,0,"Horizon Shot"),("Longsight",2,0,"Deep Draw"),("Beastwarden",1,0,"Coordinated Fang"),
                         ("Trailkeeper",0,0,"Thornline Trap"),("Trailkeeper",2,0,"Ambush Volley")]:
             if a==b and self.trait(p,i,c):v*=1.15
@@ -200,9 +201,9 @@ class Ranger:
         live=[e for e in mobs if e.hp>0 and abs(e.x-self.x)<=30]
         e=min(live,key=lambda z:(z.boss,z.hp,z.id),default=None)
         if e and in_combat and self.pet_hp>0 and t>=self.next_pet:
-            self.next_pet=t+8;self.strike(t,e,.58*targets(self.level)[3],hit,True)
+            self.next_pet=t+8;self.strike(t,e,.58*targets(self.level)[3]*component(self,"companion_physical"),hit,True)
         if e and in_combat and not moving and not self.pending and t>=self.next_auto:
-            self.next_auto=t+8;self.strike(t,e,.65*targets(self.level)[3]*POWER[self.path],hit)
+            self.next_auto=t+8;self.strike(t,e,.65*targets(self.level)[3]*POWER[self.path]*component(self,"physical"),hit)
         if t<self.gcd or self.pending:return
         if not in_combat:
             self.apply(t,"Call Companion",None,mobs,hit,heal,in_combat=False);return
@@ -234,3 +235,4 @@ class Ranger:
     def check(self):
         assert 0<=self.focus<=100 and 50+self.gained-self.spent==self.focus
         assert 0<=self.pet_hp<=self.pet_max and self.pet_damage>=0
+

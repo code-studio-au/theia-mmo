@@ -1,4 +1,5 @@
 """Shaman provisional balance fixture, not runtime authority."""
+from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
 from fractions import Fraction as F
@@ -108,7 +109,7 @@ class Shaman:
             if a==b and self.trait(p,i,c):cd+=d
         return roundhalf(m*maxmana(self.gate(a))),r,cd
     def amount(self,a):
-        w=DATA[a][1];n=(roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w)
+        w=DATA[a][1];n=(roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w*component(self,"healing" if a in HEALS else "physical" if a in {"Stone Tap","Stonebreaker","Fault Strike","Mountain's Answer"} else "magic"))
         for p,i,c,b in [("Stormcaller",0,0,"Thunder Needle"),("Stormcaller",1,1,"Surge Ring"),("Stormcaller",3,0,"Chained Tempest"),("Stoneward",0,0,"Stonebreaker"),("Stoneward",1,0,"Stone Tap"),("Stoneward",2,0,"Fault Strike"),("Spiritweaver",0,0,"Soothing Current"),("Spiritweaver",1,0,"Restoring Current"),("Spiritweaver",1,1,"Life Focus"),("Spiritweaver",3,0,"Mending Cascade")]:
             if a==b and self.trait(p,i,c):n*=1.15
         return n*(HEAL_POWER[self.path]*(1+self.consumable_heal_bonus) if a in HEALS else POWER[self.path])
@@ -198,7 +199,7 @@ class Shaman:
         live=[e for e in mobs if e.hp>0 and abs(e.x-self.x())<=30]
         target=min(live,key=lambda e:(e.boss,e.hp,e.id),default=None)
         if self.path=="Stoneward" and offensive and target and abs(target.x-self.x())<=3 and t>=self.next_auto:
-            self.next_auto=t+8;hit(target,targets(self.level)[3]*.60)
+            self.next_auto=t+8;hit(target,targets(self.level)[3]*.60*component(self,"physical"))
         for x,(nxt,left,n,credited) in list(self.hot.items()):
             if health.get(x,0)<=0:self.hot.pop(x);continue
             if t>=nxt:

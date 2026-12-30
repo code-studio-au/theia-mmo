@@ -2,6 +2,7 @@
 from dataclasses import dataclass,field
 from collections import Counter
 import random
+from action_scaling import component,warrior_stats
 from warrior_utility import DATA,rank,amount
 from warrior_sim import ROTATIONS,targets
 
@@ -46,7 +47,7 @@ class WarriorDamage:
         return True
     def damage_amount(self,a):
         raw=targets(self.level)[3]
-        return amount(self.level,a,.30*raw,.15*raw*14)*(1.75 if a=="Slash" and rank(self.level,a)==0 else 1)
+        return amount(self.level,a,*warrior_stats(self))*(1.75 if a=="Slash" and rank(self.level,a)==0 else 1)
     def strike(self,t,e,n,hit):
         if e.hp<=0 or abs(e.x-self.x)>3 or self.rng.random()<.05:return 0.
         if self.rng.random()<.10:n*=1.5
@@ -77,16 +78,16 @@ class WarriorDamage:
             self.cancel();return
         for due,e,n in self.pending[:]:
             if t>=due:self.strike(t,e,n,hit);self.pending.remove((due,e,n))
-        raw=targets(self.level)[3];speed=3 if self.path=="Breaker" else 2
+        raw=targets(self.level)[3];speed=getattr(getattr(self,"action_gear",None),"weapon_speed",3 if self.path=="Breaker" else 2)
         cadence=(.85 if self.path=="Skirmisher" else 1)*(1+([.12,.15][rank(self.level,"Measured Flurry")] if t<self.flurry_until else 0))
         self.main_clock+=.25*cadence
         if self.path=="Skirmisher":self.off_clock+=.25*cadence
         if self.main_clock>=speed:
             self.main_clock-=speed
-            if self.strike(t,target,.45*raw*speed*(.65 if self.path=="Skirmisher" else 1),hit)>0:self.gain(6)
+            if self.strike(t,target,.45*raw*speed*(.65 if self.path=="Skirmisher" else 1)*component(self,"physical"),hit)>0:self.gain(6)
         if self.path=="Skirmisher" and self.off_clock>=2:
             self.off_clock-=2
-            if self.strike(t,target,.45*raw*2*.35,hit)>0:self.gain(3)
+            if self.strike(t,target,.45*raw*2*.35*component(self,"physical"),hit)>0:self.gain(3)
         live=[e for e in live if e.hp>0]
         if not live or self.pending or t<self.gcd:return
         target=min(live,key=lambda e:(e.boss,e.hp,e.id));low=health/hmax

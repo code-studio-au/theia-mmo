@@ -1,4 +1,5 @@
 """Provisional Necromancer active-family fixture, not runtime minion authority."""
+from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
 import random
@@ -116,7 +117,7 @@ class Necromancer:
             if a==b and self.trait(p,i,c):cd+=delta
         return roundhalf(m*maxmana(self.gate(a))),e,cd
     def amount(self,a):
-        w=DATA[a][1];v=(roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w)*POWER[self.path]
+        w=DATA[a][1];v=(roundhalf(.6*targets(self.gate(a))[3]*w)+.4*targets(self.level)[3]*w*component(self,"magic"))*POWER[self.path]
         for p,i,c,b in [("Bonecaller",1,0,"Marrow Command"),("Plaguewright",0,0,"Rotting Sigil"),("Plaguewright",1,0,"Ashen Fever")]:
             if a==b and self.trait(p,i,c):v*=1.15
         return v
@@ -225,7 +226,7 @@ class Necromancer:
                 continue
             if target and t>=c.next_attack:
                 c.next_attack=t+8
-                n=targets(self.level)[3]*{"husk":.43,"sentinel":.78,"phalanx":.35}[c.kind]*POWER[self.path]
+                n=targets(self.level)[3]*{"husk":.43,"sentinel":.78,"phalanx":.35}[c.kind]*POWER[self.path]*component(self,"companion_magic")
                 actual=self.strike(t,target,n*(1.2 if t<self.procession else 1),hit,True);c.contributed|=actual>0
         for d in list(self.dots):
             if d.target.hp<=0 or d.remaining<=0:self.dots.remove(d);continue
