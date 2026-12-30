@@ -12,7 +12,7 @@ class Unit(Enemy):
     table:Table|None=None
     next_swing:int=8
 
-def simulate(level,spec,alloc,profile,talents=(0,0,0,0),seed=None,early=1.,tempo=1.,tank_role=1.5):
+def simulate(level,spec,alloc,profile,talents=(0,0,0,0),seed=None,early=1.,tempo=1.,tank_role=1.5,breaker_reduction=0,setup_min_seconds=0.,skirmisher_cadence=1.,pack_count=3,pack_scale=1.):
     """Quarter-second reference simulation; seed enables candidate 5% miss/10% crit."""
     refhp,ehp,ttk,raw=targets(level)
     pool=2*(level-1)
@@ -24,10 +24,10 @@ def simulate(level,spec,alloc,profile,talents=(0,0,0,0),seed=None,early=1.,tempo
     group=profile in ("group","group_burst")
     actors={"tank","melee","ranged","healer"} if group else {"tank"}
     maximum={a:hpmax if a=="tank" else refhp for a in actors};health=maximum.copy()
-    angles=[-40,0,40] if profile=="pack" or group else [0]
-    enemies=[Unit(ehp,a,table=Table({"tank":F(0)},"tank",eligible=set(actors),melee=actors&{"tank","melee"})) for a in angles]
+    angles=({2:[-25,25],3:[-40,0,40]}[pack_count] if profile=="pack" else [-40,0,40] if group else [0])
+    enemies=[Unit(max(1,round(ehp*(pack_scale if profile=="pack" else 1))),a,table=Table({"tank":F(0)},"tank",eligible=set(actors),melee=actors&{"tank","melee"})) for a in angles]
     distance=12. if profile=="approach" else 0.
-    incoming=.25*refhp/ttk/.7
+    incoming=.25*refhp/ttk/.7*(pack_scale if profile=="pack" else 1)
     mom=0;gained=0;spent=0;wasted=0;gcd=0;ready={};uses={};effects={}
     autos=0.;offautos=0.;last_hit=-999;used_cross=-999
     speed=3. if spec=="Breaker" else 2.
@@ -100,7 +100,7 @@ def simulate(level,spec,alloc,profile,talents=(0,0,0,0),seed=None,early=1.,tempo
             if profile in ("caster","group_burst") and not e.cast_end and t>=e.next_cast and t>=e.lockout:
                 e.cast_end=t+8;e.next_cast=t+32
         # Autoattack cadence changes only the clock.
-        cadence=1+flurry_speed if t<flurry else 1
+        cadence=(1+flurry_speed if t<flurry else 1)*(skirmisher_cadence if spec=="Skirmisher" else 1)
         autos+=.25*cadence
         if spec=="Skirmisher":offautos+=.25*cadence
         for due,e,rawhit in pending[:]:
@@ -134,7 +134,7 @@ def simulate(level,spec,alloc,profile,talents=(0,0,0,0),seed=None,early=1.,tempo
             elif spec=="Breaker" and ((level>=60 and len(live)>1 and t>=ready.get("Crushing Arc",0)) or (level>=80 and len(live)==1 and t>=ready.get("Earthsplitter",0))):
                 # Reserve for a ready heavy finisher instead of indefinitely spending on setup.
                 name="Crushing Arc" if len(live)>1 else "Earthsplitter"
-                cost=30-(5 if level>=70 and talents[3]==1 else 0) if name=="Crushing Arc" else 45
+                cost=max(1,(30-(5 if level>=70 and talents[3]==1 else 0) if name=="Crushing Arc" else 45)-breaker_reduction)
                 if use(name,cost,12 if name=="Crushing Arc" else 45):
                     dmg=amount(level,name,weapon,ap)
                     if name=="Crushing Arc":
@@ -144,9 +144,9 @@ def simulate(level,spec,alloc,profile,talents=(0,0,0,0),seed=None,early=1.,tempo
                     elif hit(target,"tank",dmg):target.stagger_until=t+4
                 elif use("Slash",0,4):
                     if hit(target,"tank",amount(level,"Slash",weapon,ap)):gain(12+(3 if level>=20 and talents[0]==0 else 0))
-            elif spec=="Breaker" and level>=40 and t>=target.expose_until and use("Expose the Seam",15,27 if level>=70 and talents[3]==0 else 24):
+            elif spec=="Breaker" and level>=40 and t>=target.expose_until and target.hp/(ehp/ttk)>=setup_min_seconds and use("Expose the Seam",max(1,15-breaker_reduction),27 if level>=70 and talents[3]==0 else 24):
                 target.expose=[.10,.12,.14][rank(level,"Expose the Seam")];target.expose_until=t+4*(13 if level>=70 and talents[3]==0 else 10)
-            elif level>=16 and t>=target.vuln_until and use("Hewing Blow",20,15):
+            elif level>=16 and t>=target.vuln_until and (spec!="Breaker" or target.hp/(ehp/ttk)>=setup_min_seconds) and use("Hewing Blow",20,15):
                 if hit(target,"tank",amount(level,"Hewing Blow",weapon,ap)):
                     target.vuln=[.04,.05,.06,.07][rank(level,"Hewing Blow")];target.vuln_until=t+32
             elif spec=="Skirmisher" and level>=60 and t>=flurry and use("Measured Flurry",20,40 if level>=70 and talents[3]==0 else 35):
@@ -175,9 +175,10 @@ def simulate(level,spec,alloc,profile,talents=(0,0,0,0),seed=None,early=1.,tempo
                         if skill=="Crosscut" and level>=55:
                             if talents[2]==0:bonus*=1.15
                             else:cd-=2
+                    if spec=="Breaker" and skill in ("Hammerfall","Splintering Blow","Crushing Arc","Earthsplitter"):cost=max(1,cost-breaker_reduction)
                     if not use(skill,cost,cd):continue
                     dmg=amount(level,skill,weapon,ap)*bonus
-                    if skill=="Slash" and level<10:dmg*=early
+                    if skill=="Slash" and rank(level,"Slash")==0:dmg*=early
                     if spec=="Skirmisher" and skill=="Twin Cut":dmg*=tempo
                     if skill=="Crosscut":used_cross=last_hit
                     landed=False
