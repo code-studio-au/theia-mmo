@@ -209,3 +209,9 @@ all classes/level/rank/talent/race variants, further role balance and
 PvP/monster damage profiles, final rating budgets and per-ability flat
 typed-power coefficients, status/immune ability authoring and runtime
 authority/rounding/transport/UI. Nothing has been deployed.
+
+Solo follow-up: see [Solo progression and elective attribute regression](SOLO_PROGRESSION_EXTREME_BUILDS_V1.md)
+for the executed 20,160 single-pull PvE fixture runs across all 30 paths,
+including unspent points, extreme allocations, healer solo-policy fixes
+and the remaining risk watchlist. Sustained progression and live quest
+validation remain separate gates; PvP is deferred.

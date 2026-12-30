@@ -42,7 +42,7 @@ class Burn:
         self.remaining=0
         return raw
 
-def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None):
+def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None, gear=None):
     tuning=tuning or {}
     refhp,ehp,ttk,raw=targets(l);pool=2*(l-1)
     # Reference mixed: half elective Intellect, quarter each Stamina/Spirit.
@@ -53,6 +53,12 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None
     mmax=max(1,maxmana(l)+4*(intel-pool/2));mana=mmax
     sp=max(0,.8*raw+.35*(intel-pool/2))
     regen=max(.005,min(.03,tuning.get("regen",.01)+.00004*(spirit-pool/4)))
+    if gear is not None:
+        assert gear.level==l and (path=="Core" or gear.path==path)
+        hpmax=hp=max(1,refhp+gear.health_bonus)
+        mmax=mana=max(1,maxmana(l)+gear.mana_bonus)
+        sp=gear.spell_power
+        regen=max(.005,min(.03,tuning.get("regen",.01)+gear.regen_delta))
     incoming=.25*refhp/ttk/.7
     spent=restored=0.;overcap=0.;mana_min=mana
     ticks=interrupts=casts=oom=consumed=0

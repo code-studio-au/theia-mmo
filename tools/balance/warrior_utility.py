@@ -45,7 +45,7 @@ def cleave_targets(enemies,primary,arc,cap):
     def delta(e):return abs((e.angle-primary.angle+180)%360-180)
     return sorted((e for e in enemies if e.hp>0 and delta(e)<=arc/2),key=lambda e:(delta(e),e.angle))[:cap]
 
-def simulate(level,spec,alloc,profile,talents=(0,0,0,0),expanded=True):
+def simulate(level,spec,alloc,profile,talents=(0,0,0,0),expanded=True,gear=None):
     refhp,ehp,ttk,raw=targets(level)
     pool=2*(level-1)
     strength=pool if alloc=="strength" else pool/2 if alloc=="mixed" else 0
@@ -54,12 +54,16 @@ def simulate(level,spec,alloc,profile,talents=(0,0,0,0),expanded=True):
     hpmax=max(1,refhp+5*(sta-pool/2));hp=hpmax
     ap=max(0,.15*raw*14+strength-pool/2+.5*agi)
     weapon=.30*raw
+    if gear is not None:
+        assert gear.level==level and (spec=="Core" or gear.path==spec)
+        hpmax=hp=max(1,refhp+gear.health_bonus)
+        ap=gear.attack_power;weapon=gear.weapon_dps
     enemies=[Enemy(ehp,a) for a in ([-40,0,40] if profile=="pack" else [0])]
     distance=12.0 if profile=="approach" else 0.
     incoming=.25*refhp/ttk
     mom=0;gained=0;spent=0;wasted=0;ready={};gcd=0;uses={}
     autos=0.;offautos=0.;last_hit=-999;used_cross=-999
-    speed=3. if spec=="Breaker" else 2.
+    speed=gear.weapon_speed if gear is not None and spec!="Core" else 3. if spec=="Breaker" else 2.
     sprint=0;flurry=0;flurry_speed=0.;guard=0;guard_pct=0.
     interrupted=0;casts=0;aoe=0;total_damage=0.;pending=[]
     arrival=0 if distance==0 else None

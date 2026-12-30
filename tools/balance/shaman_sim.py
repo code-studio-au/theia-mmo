@@ -202,7 +202,7 @@ class Shaman:
         if a=="Fault Strike" and actual and not target.boss:self.slows[target.id]=t+(32 if self.trait("Stoneward",2,1) else 20)
         if a=="Mountain's Answer" and actual:self.set_guard(t,self.actor_id,.2,6)
         self.resolve(t,"Energy" if a in ENERGY else "Matter",actual);return True
-    def tick(self,t,health,maximum,tables,mobs,hit,offensive=True,coordinated=True):
+    def tick(self,t,health,maximum,tables,mobs,hit,offensive=True,coordinated=True,solo=False):
         if health.get(self.actor_id,0)<=0:return
         self.gain((.013+getattr(self,"gear_regen_delta",0))*self.maximum/4)
         live=[e for e in mobs if e.hp>0 and abs(e.x-self.x())<=30]
@@ -245,14 +245,14 @@ class Shaman:
         if self.path=="Spiritweaver":
             if group_hurt>=2:
                 add("Spirit Confluence","Mending Cascade","Life Focus",e=ally);add("Ancestral Shelter",e=None)
-            if hp<.65:add("Restoring Current","Soothing Current",e=ally)
-            if hp<.85:add("Ancestor's Echo","Restoring Current","Soothing Current",e=ally)
+            if hp<(.40 if solo else .65):add("Restoring Current","Soothing Current",e=ally)
+            if hp<(.55 if solo else .85):add("Ancestor's Echo","Restoring Current","Soothing Current",e=ally)
         elif own<.45:add("Soothing Current",e=self.actor_id)
         if hp<.45 and self.path=="Spiritweaver" or own<.5:
             add("Grounding Sign",e=ally if self.path=="Spiritweaver" else self.actor_id)
         if self.path=="Stoneward" and own<.65:add("Earthen Guard",e=None)
         if self.path=="Stoneward" and group_hurt>=2:add("Stone Ring",e=None)
-        if self.path=="Spiritweaver" and hp<.98 and self.last_category=="Energy":add("Restoring Current","Soothing Current",e=ally)
+        if self.path=="Spiritweaver" and hp<(.50 if solo else .98) and self.last_category=="Energy":add("Restoring Current","Soothing Current",e=ally)
         if self.path!="Spiritweaver" and self.last_category!="Life" and (own<.85 or self.path=="Stormcaller" and hp<.72):add("Soothing Current",e=self.actor_id if own<.85 else ally)
         if not target:return
         if self.path=="Stormcaller":
@@ -267,7 +267,7 @@ class Shaman:
         if len(live)>1:add("Surge Ring")
         if self.path=="Stoneward" and offensive and self.last_category!="Matter":add("Stone Tap")
         add("Storm Spark")
-        if self.path=="Spiritweaver" and hp<.95:add("Restoring Current","Soothing Current",e=ally)
+        if self.path=="Spiritweaver" and hp<(.50 if solo else .95):add("Restoring Current","Soothing Current",e=ally)
         for a,e in rot:
             if self.apply(t,a,e,health,maximum,tables,mobs,hit,offensive):break
     def die(self):

@@ -242,7 +242,7 @@ class Priest:
         elif a in ("Gentle Mend","Urgent Restoration","Deep Restoration"):
             restore(target,self.amount(a),True)
 
-    def tick(self,t,health,maximum,tables,mobs=(),hit=None,offensive=False,allow_cast=True,regen=.01):
+    def tick(self,t,health,maximum,tables,mobs=(),hit=None,offensive=False,allow_cast=True,regen=.01,solo=False):
         if self.hp<=0:return
         self.gain(regen*self.maximum/4)
         def restore(actor,potential):
@@ -298,15 +298,16 @@ class Priest:
         for x in alive:
             if self.afflictions.get(x):add(["Cleanse Affliction"],x)
         if injured>=2:add(["Shared Remedy","Hearth Prayer","Restoring Rhythm","Hallowed Refuge"])
-        if ratio<.80 and not self.wards.get(actor,(0,0))[0]>0:
+        if ratio<(.45 if solo else .80) and not self.wards.get(actor,(0,0))[0]>0:
             add(["Renewing Shelter","Sheltering Script","Living Aegis","Protective Script"])
-        if ratio<.65:add(["Measured Recovery","Deep Restoration"])
-        if ratio<.85 and not self.hot.get(actor):add(["Lingering Renewal"])
-        if ratio<.85:add(["Gentle Mend","Urgent Restoration"])
+        if ratio<(.40 if solo else .65):add(["Measured Recovery","Deep Restoration"])
+        if ratio<(.55 if solo else .85) and not self.hot.get(actor):add(["Lingering Renewal"])
+        if ratio<(.50 if solo else .85):add(["Gentle Mend","Urgent Restoration"])
         if ratio>.70 and self.mana/self.maximum<.45:add(["Repose"],self.actor_id)
-        if offensive and target is not None and (self.path=="Penitent" or ratio>.94):
+        if offensive and target is not None and (solo or self.path=="Penitent" or ratio>.94):
             if caster:add(["Rebuke Thought"],caster)
             if self.path=="Penitent" and self.marks.get(target.id,0)<=t:add(["Weight of Doubt"],target)
+            if solo and self.mana/self.maximum<.35:add(["Lifeward Bolt"],target)
             add(["Final Reproof","Piercing Litany","Admonishing Ray","Binding Ray","Lifeward Bolt"],target)
         for a,who in rot:
             if self.start(t,a,who,health,mobs):
