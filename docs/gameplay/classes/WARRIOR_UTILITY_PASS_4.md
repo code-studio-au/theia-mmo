@@ -1,0 +1,17 @@
+# Warrior offensive/utility simulation — pass 4
+
+30 Dec 2026; standalone script tools/balance/warrior_utility.py (commit 3ec1adbe74fec9ee24bf046f1f3b37ee53cecc4a), imports earlier solo fixtures. Six tests passed: armour rating exposure/vulnerability single application and expiry, area target caps, movement speed, interrupt, usage of the six previously uncovered abilities and Broad Sweep across the matrix, deterministic replay. Commands: python -m unittest discover -s tools/balance -p warrior_utility.py -v; python tools/balance/warrior_utility.py --csv /tmp/utility-results.csv.
+
+Added Pommel Jolt, Hewing Blow, Press Forward, Expose the Seam, Crushing Arc, Measured Flurry, plus Broad Sweep in solo pack rotations. Actual rank gates retained. Expose modifies armour rating once, Hewing modifies physical vulnerability once, Flurry advances swing cadence not normalized damage, Pommel interrupts a scripted cast and enforces lockout, Press Forward changes travel time without forced movement. Controlled geometry and target caps. Includes offensive/utility passive choices where relevant. Warrior's 25 abilities now have some exercise across the separate simulation passes (offensive/utility, survival, group-threat), not full integrated validation.
+
+7,560 executions across one-to-eighty, seven elective allocations, all three eligible paths, four encounter profiles, all max-level choice labels; 84 repeated default-choice max-level profile cases included. 5,670 wins: all 1,890 in each solo, caster and approach fixture; zero 1,890 three-enemy solo pack clears. 2,230 interrupts in caster encounters. Three enemies each have full reference HP and incoming DPS, no ally/healing and only simplified Settling Guard for defensive cooldowns, so pack result is a stress flag, NOT proof that real Warriors cannot kill three enemies. Need integrated defensive rotation, encounter difficulty tiers and seeded tests before balancing pack content. All levels 1–9 core median solo TTK 1.39× target, Bastion 1.041×, Breaker 1.1385×, Skirmisher 0.913×, with mixed allocation/default choices. At level 80 mixed:
+
+| Spec | Expanded solo TTK | Subset control in same simulator |
+|---|---:|---:|
+| Bastion | 18.0s | 20.0s |
+| Breaker | 20.5s | 18.0s |
+| Skirmisher | 16.0s | 15.5s |
+
+Current priority policy spends Momentum on exposure/utility before heavy attacks in Breaker, so effect opportunity cost can slow a short fight. Test different decision policies before improving ability coefficients; no balance values changed. Earlier core pacing and Skirmisher tempo remain tuning candidates. Tests compare rotations within same fixture, not exact reproduction of prior pass.
+
+Limits: deterministic quarter-second clock, all attacks land, no crit/miss/parry/real weapon inventory; approximate stationarity except initial approach; no real facing/LOS, channel interruption, varied enemy behaviours, full defence integration, allied healing, actual group threat, actual race/class conversions or full conditional passive behavior. Survival pass previously tested seven defensive ability names separately; group pass separately exercised Challenge and Hold the Line. No claim of integrated all-ability, all-talents correctness or real combat balance. Next merge scenario logic conceptually into shared isolated combat harness, add full defensive/resource/outcome and rank/gear fixtures, tune opener/rotation decisions and validate sensitivities before changing other classes. No engine implementation, merge or deployment.
