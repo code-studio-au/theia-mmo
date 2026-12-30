@@ -12,9 +12,13 @@ AGILE={"Nightblade","Cutthroat","Saboteur","Longsight","Beastwarden","Trailkeepe
 TANKS={"Bastion","Oathguard","Ironhide"}
 HEALERS={"Mender","Sanctuary","Lightwarden","Spiritweaver","Grovekeeper"}
 PATHS=PHYSICAL|HEALERS|{"Emberwright","Frostbinder","Arcanist","Penitent","Bonecaller","Plaguewright","Mortuary","Binder","Hexwright","Ruinweaver","Stormcaller"}
-BUILDS=("balanced","offense","durability","endurance")
+BUILDS=("balanced","offense","durability","endurance","guard","sustain","hybrid")
 def split(path,build):
     primary="agility" if path in AGILE else "strength" if path in PHYSICAL else "intellect"
+    if build=="guard":return {primary:.35,"stamina":.65}
+    if build=="sustain":return {"intellect":.45,"stamina":.15,"spirit":.40}
+    if build=="hybrid":
+        v={"intellect":.30,"stamina":.15,"spirit":.10};v[primary]=v.get(primary,0)+.45;return v
     if build=="offense":return {primary:.80,"stamina":.20}
     if build=="durability":return {primary:.15,"stamina":.70,"spirit":.15}
     if build=="endurance":return {primary:.25,"stamina":.20,"spirit":.55}
@@ -84,6 +88,7 @@ def generate(level,path,quality="standard",allocation="balanced",item_level=None
         sec=round(points*.20)
         primary=distribute(points-sec,split(path,allocation))
         if allocation=="durability":precision=critical=0;resist=sec
+        elif allocation=="guard":resist=sec//2;precision=sec-resist;critical=0
         else:precision=sec//2;critical=sec-precision;resist=0
         # Durability build invests the same secondary budget in resistance instead.
         arm=(40+8*ilvl)*frac*QUALITIES[quality] if slot not in ("main_hand","accessory") else 0.

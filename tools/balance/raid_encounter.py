@@ -174,6 +174,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     interrupts=0;failed_casts=0;swaps=0;phase=0;add_count=0;add_kills=0
     hazard_hits=0;hazard_avoids=0;hazards=[];boss_swings=0
     threat_ticks=Counter();incoming_total=0.;effective_damage=0.
+    actor_incoming=Counter();actor_taken=Counter();actor_armour=Counter();actor_threat_ticks=Counter();min_health={a:health[a] for a in actors}
     # Fixed planned-roster budget, not scaled to surviving players or current actual DPS.
     nominal_seconds=65 if size==5 else 100 if size==10 else 120
     boss_hp=.8*raw*(len(mage_ids)*.75+len(tanks)*.55)*nominal_seconds*scale
@@ -234,13 +235,13 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         nonlocal incoming_total,effective_damage
         if a not in health or health[a]<=0:return
         n*=rng.uniform(.90,1.10) if mechanics=="role" else 1
-        incoming_total+=n
+        incoming_total+=n;actor_incoming[a]+=n
         floor=.2*n
         reduction=.30 if (a in tanks or a in paladins or a in warrior_damage) and physical else .20 if (a in rogues or a in rangers or a in shamans) and physical else .10 if physical else 0.
         if a in druids and physical:reduction=.30 if druids[a].form=="ironhide" else .20
         if a in gear:reduction=physical_reduction(reduction,gear[a].armour_ratio) if physical else gear[a].resistance
         if a in tanks and t<tank_guard[a]:reduction=1-(1-reduction)*.8
-        resolved=max(floor,n*(1-reduction))
+        resolved=max(floor,n*(1-reduction));actor_armour[a]+=n-resolved
         active=[(max(0,p.wards.get(a,(0,0))[0]) if t<p.wards.get(a,(0,0))[1] else 0,
                  .12*resolved if t<p.shelter_until and a in p.group else 0,owner,p)
                 for owner,p in priests.items() if health[owner]>0]
@@ -270,7 +271,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
             if not physical:r.pet_injure(.15*resolved) # abstract nearby companion splash
             resolved-=r.protect(t,resolved)
         if a in warrior_damage:resolved-=warrior_damage[a].protect(t,resolved,physical,floor)
-        actual=min(health[a],resolved);health[a]-=actual;effective_damage+=actual
+        actual=min(health[a],resolved);health[a]-=actual;effective_damage+=actual;actor_taken[a]+=actual;min_health[a]=min(min_health[a],health[a])
         for p in priests.values():p.injured[a]=t
         if a in priests:
             p=priests[a];p.hp=health[a]
@@ -484,7 +485,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
             victim=e.table.select(t/4)
             if victim is None:continue
             if any(health[a]>0 and t<r.controlled.get(e.id,0) for a,r in {**rogues,**necros,**warlocks,**druids,**warrior_damage}.items()):continue
-            threat_ticks["tank" if victim in tanks else "other"]+=1
+            threat_ticks["tank" if victim in tanks else "other"]+=1;actor_threat_ticks[victim]+=1
             if t>=e.next_hit:
                 if e.boss:
                     boss_swings+=1
@@ -571,7 +572,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                     "healing":round(getattr(adapters.get(a),"healing",0),2),
                     "absorbed":round(getattr(adapters.get(a),"absorbed",0),2),
                     "actions":dict(getattr(adapters.get(a),"uses",getattr(adapters.get(a),"casts",{})))} for a in sorted(actors)}
-    return dict(equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
+    return dict(role_telemetry={a:dict(incoming=round(actor_incoming[a],2),taken=round(actor_taken[a],2),prevention=round(actor_armour[a],2),min_health_pct=round(100*min_health[a]/maximum[a],2),target_ticks=actor_threat_ticks[a]) for a in sorted(actors)},equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
                 mechanics=mechanics,placement=placement,seed=seed,hazard_hits=hazard_hits,hazard_avoids=hazard_avoids,cleared=complete,clean_clear=complete and not deaths,time=t/4,boss_remaining_pct=round(100*boss.hp/boss.maximum,2),
                 deaths=len(deaths),death_order=deaths,tank_deaths=sum(a in tanks for a,_ in deaths),
                 mage_mana=mana(casters.values()),priest_mana=mana([p for a,p in mana_actors.items() if a in healer_ids]),
