@@ -1,4 +1,5 @@
 """Provisional Ranger active-family model; no runtime companion authority."""
+from combat_outcomes import roll_site
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from collections import Counter
@@ -114,8 +115,9 @@ class Ranger:
         return dist<=reach
     def strike(self,t,e,n,hit,pet=False,melee=False):
         if e.hp<=0:return 0.
-        if self.rng.random()<.05:self.misses+=1;return 0.
-        if self.rng.random()<.05:n*=1.5
+        r=roll_site(self,n,"physical")
+        if not r.landed:self.misses+=1;return 0.
+        n=r.amount
         if not pet and not melee:
             if t<self.marks.get(e.id,0):n*=1.1
             if abs(e.x-self.x)<=3:n*=.65

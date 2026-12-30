@@ -1,4 +1,5 @@
 """Rogue active-family prototype; not runtime combat authority."""
+from combat_outcomes import roll_site
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from collections import Counter
@@ -145,8 +146,9 @@ class Rogue:
         self.stealth_until=0
         def strike(v):
             if target.hp<=0:return 0.
-            if self.rng.random()<.05:self.missed+=1;return 0.
-            if self.rng.random()<.05:v*=1.5;self.crits+=1
+            r=roll_site(self,v,"physical")
+            if not r.landed:self.missed+=1;return 0.
+            v=r.amount;self.crits+=int(r.critical)
             if t<self.vial.get(target.id,0):
                 v*=1.10;self.vial.pop(target.id,None)
             return hit(target,v)
@@ -155,7 +157,7 @@ class Rogue:
             v*=1.25 if a=="Duskwound" and self.trait("Nightblade",1,0) or a=="Shadowed Edge" and self.trait("Nightblade",3,0) else 1.20
         if a in ("Bleeding Edge","Open Wound"):
             # A landed application is required; use a zero-damage hit check, no direct extra hit.
-            if self.rng.random()<.05:self.missed+=1;return True
+            if not roll_site(self,1,"physical",critical=False).landed:self.missed+=1;return True
             existing=[w for w in self.dots if w.target is target and w.name==a]
             cap=2 if a=="Open Wound" else 1
             if len(existing)>=cap:self.dots.remove(min(existing,key=lambda w:(w.remaining,w.next_tick)))
@@ -200,7 +202,7 @@ class Rogue:
         target=min(near,key=lambda e:(getattr(e,"boss",False),e.hp,e.id),default=None)
         if offensive and target and t>=self.next_auto and t>=self.stealth_until:
             self.next_auto=t+weapon_ticks(self)
-            if self.rng.random()<.05:self.missed+=1;record_auto(self,t,False)
+            if not roll_site(self,1,"physical",critical=False).landed:self.missed+=1;record_auto(self,t,False)
             else:record_auto(self,t,hit(target,.85*targets(self.level)[3]*POWER[self.path]*component(self,"physical")*weapon_ratio(self))>0)
         if t<self.gcd:return
         if not in_combat:

@@ -3,6 +3,7 @@ from dataclasses import dataclass,field
 from collections import Counter
 import random
 from action_scaling import component,warrior_stats,record_auto
+from combat_outcomes import roll_site
 from warrior_utility import DATA,rank,amount
 from warrior_sim import ROTATIONS,targets
 
@@ -49,8 +50,10 @@ class WarriorDamage:
         raw=targets(self.level)[3]
         return amount(self.level,a,*warrior_stats(self))*(1.75 if a=="Slash" and rank(self.level,a)==0 else 1)
     def strike(self,t,e,n,hit):
-        if e.hp<=0 or abs(e.x-self.x)>3 or self.rng.random()<.05:return 0.
-        if self.rng.random()<.10:n*=1.5
+        if e.hp<=0 or abs(e.x-self.x)>3:return 0.
+        r=roll_site(self,n,"physical",legacy_crit=.10)
+        if not r.landed:return 0.
+        n=r.amount
         # The common resolver already applies 20% baseline armour; exposure
         # changes armour rating, not a second blanket damage reduction.
         v,end=self.expose.get(e.id,(0,0));n*=1.25/(1+.25*(1-v)) if t<end else 1

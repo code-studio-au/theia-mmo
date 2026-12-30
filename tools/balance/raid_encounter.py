@@ -78,7 +78,8 @@ TANK_PATHS={"Bastion","Oathguard","Ironhide"}
 HEAL_PATHS={"Mender","Sanctuary","Lightwarden","Spiritweaver","Grovekeeper"}
 DAMAGE_PATHS=set(WARRIOR_DAMAGE_PATHS)|{"Emberwright","Frostbinder","Arcanist","Penitent","Dawnsworn","Stormcaller","Stoneward","Wildheart"}|set(ROGUE_PATHS)|set(RANGER_PATHS)|set(NECRO_PATHS)|set(WARLOCK_PATHS)
 
-def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None,druid_path=None,lineup=None,gear_health=1.,gear_output=1.,waves=1,rest_seconds=0,potion_stock=12,route=None,rest_plan=None,equipment=None,action_scaling=False):
+def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None,druid_path=None,lineup=None,gear_health=1.,gear_output=1.,waves=1,rest_seconds=0,potion_stock=12,route=None,rest_plan=None,equipment=None,action_scaling=False,explicit_outcomes=False):
+    if explicit_outcomes and not action_scaling:raise ValueError("explicit outcomes require action scaling")
     if action_scaling and equipment is None:raise ValueError("action scaling requires equipment")
     if equipment is not None and not action_scaling and any("weapon_speed" in v for v in equipment.values()):raise ValueError("weapon speed override requires action scaling")
     if equipment is not None and (lineup is None or set(equipment)!=set(lineup) or gear_health!=1 or gear_output!=1):raise ValueError("equipment requires complete explicit lineup and no legacy gear multipliers")
@@ -172,6 +173,9 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         for a,m in {**mana_actors,**rogues,**rangers,**warrior_damage}.items():
             m.action_gear=gear[a]
             if hasattr(m,"next_auto") and "weapon_speed" in equipment[a]:m.next_auto=round(gear[a].weapon_speed*4)
+    rolled_damage={**rogues,**rangers,**necros,**warlocks,**shamans,**druids,**warrior_damage}
+    if explicit_outcomes:
+        for m in {**rolled_damage,**priests,**paladins}.values():m.explicit_outcomes=True
     supplies=Consumables(level,actors,mode,potion_stock=potion_stock,mana_users=set(mana_actors))
     def healing_bonus(a,t):return (1+supplies.output_bonus(a,t))*gear_output*(gear[a].heal_factor if a in gear and not action_scaling else 1)-1
     mana_min={a:100. for a in mana_actors};mana_low=Counter()
@@ -219,7 +223,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     def hit(e,v,actor,ability=F(1)):
         nonlocal add_kills
         if e.hp<=0 or health[actor]<=0:return 0
-        v*=.8*gear_output*((action_outcome(gear[actor]) if action_scaling else gear[actor].damage_factor) if actor in gear else 1)*(1+supplies.output_bonus(actor,t))*(rng.uniform(.95,1.05) if mechanics=="role" else 1)
+        v*=.8*gear_output*(((1 if explicit_outcomes and actor in rolled_damage else action_outcome(gear[actor])) if action_scaling else gear[actor].damage_factor) if actor in gear else 1)*(1+supplies.output_bonus(actor,t))*(rng.uniform(.95,1.05) if mechanics=="role" else 1)
         n=min(e.hp,v);e.hp-=n;damage[actor]+=n
         damage_threat(e.table,actor,F(str(n)),F(3,2) if actor in tanks else F(1),ability)
         if e.hp<=0 and not e.boss:add_kills+=1
@@ -584,7 +588,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                     "healing":round(getattr(adapters.get(a),"healing",0),2),
                     "absorbed":round(getattr(adapters.get(a),"absorbed",0),2),
                     "actions":dict(getattr(adapters.get(a),"uses",getattr(adapters.get(a),"casts",{})))} for a in sorted(actors)}
-    return dict(weapon_telemetry={a:dict(attempts=getattr(adapters.get(a),"auto_attempts",tank_auto_attempts[a]),landed=getattr(adapters.get(a),"auto_landed",tank_auto_landed[a]),off_attempts=getattr(adapters.get(a),"off_attempts",0)) for a in sorted(actors)},action_scaling=action_scaling,role_telemetry={a:dict(incoming=round(actor_incoming[a],2),taken=round(actor_taken[a],2),prevention=round(actor_armour[a],2),min_health_pct=round(100*min_health[a]/maximum[a],2),target_ticks=actor_threat_ticks[a]) for a in sorted(actors)},equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
+    return dict(explicit_outcomes=explicit_outcomes,outcome_telemetry={a:dict(getattr(adapters.get(a),"outcome_counts",{})) for a in sorted(actors)},weapon_telemetry={a:dict(attempts=getattr(adapters.get(a),"auto_attempts",tank_auto_attempts[a]),landed=getattr(adapters.get(a),"auto_landed",tank_auto_landed[a]),off_attempts=getattr(adapters.get(a),"off_attempts",0)) for a in sorted(actors)},action_scaling=action_scaling,role_telemetry={a:dict(incoming=round(actor_incoming[a],2),taken=round(actor_taken[a],2),prevention=round(actor_armour[a],2),min_health_pct=round(100*min_health[a]/maximum[a],2),target_ticks=actor_threat_ticks[a]) for a in sorted(actors)},equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
                 mechanics=mechanics,placement=placement,seed=seed,hazard_hits=hazard_hits,hazard_avoids=hazard_avoids,cleared=complete,clean_clear=complete and not deaths,time=t/4,boss_remaining_pct=round(100*boss.hp/boss.maximum,2),
                 deaths=len(deaths),death_order=deaths,tank_deaths=sum(a in tanks for a,_ in deaths),
                 mage_mana=mana(casters.values()),priest_mana=mana([p for a,p in mana_actors.items() if a in healer_ids]),

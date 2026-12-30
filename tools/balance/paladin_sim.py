@@ -1,4 +1,5 @@
 """Paladin active-family candidate, not runtime combat authority."""
+from combat_outcomes import roll_site
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from fractions import Fraction as F
@@ -154,7 +155,7 @@ class Paladin:
         selected=sorted((x for x in health if health[x]>0 and (self.group is None or x in self.group)),key=lambda x:(health[x]/maximum[x],x))[:3]
         def heal(x,v,critical=True):
             if health.get(x,0)<=0:return 0
-            if critical and self.rng.random()<.05:v*=1.5
+            if critical:v=roll_site(self,v,"healing").amount
             actual=min(maximum[x]-health[x],v);health[x]+=actual
             self.healing+=actual;self.overhealing+=v-actual
             heal_threat(tables,self.actor_id,x,F(str(actual)))

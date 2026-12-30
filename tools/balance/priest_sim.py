@@ -1,4 +1,5 @@
 """Priest active-family balance fixture. Candidate numbers, not game authority."""
+from combat_outcomes import roll_site
 from action_scaling import component
 from dataclasses import dataclass, field
 from fractions import Fraction as F
@@ -183,8 +184,8 @@ class Priest:
     def effect(self,t,a,target,health,maximum,tables,mobs,hit):
         def restore(actor,potential,direct):
             if health.get(actor,0)<=0:return
-            if direct and self.rng.random()<.05:
-                potential*=1.5;self.crits+=1
+            if direct:
+                r=roll_site(self,potential,"healing");potential=r.amount;self.crits+=int(r.critical)
             actual=min(maximum[actor]-health[actor],potential)
             health[actor]+=actual;self.healing+=actual;self.overhealing+=potential-actual
             heal_threat(tables,self.actor_id,actor,F(str(actual)))

@@ -1,4 +1,5 @@
 """Druid form progression fixture, not runtime shape/health authority."""
+from combat_outcomes import roll_site
 from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
@@ -138,8 +139,10 @@ class Druid:
     def set_guard(self,t,pct,dur):
         if t>=self.guard[1] or pct>=self.guard[0]:self.guard=(pct,t+dur*4)
     def strike(self,t,a,e,n,hit,threat=F(1)):
-        if e.hp<=0 or self.rng.random()<.05:return 0.
-        if self.rng.random()<.05:n*=1.5
+        if e.hp<=0:return 0.
+        r=roll_site(self,n,"magic" if a=="Root Dart" else "physical")
+        if not r.landed:return 0.
+        n=r.amount
         if a in {"Wild Claw","Raking Claw","Pounce Cut","Prowl Strike","Wilderness Fury"} and t<self.marks.get(e.id,0):n*=1.20 if self.trait("Wildheart",1,0) else 1.15
         return hit(e,n,threat)
     def apply(self,t,a,target,health,maximum,tables,mobs,hit,offensive=True):

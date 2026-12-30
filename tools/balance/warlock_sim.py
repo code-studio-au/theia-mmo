@@ -1,4 +1,5 @@
 """Provisional Warlock fixture; no runtime servant/curse authority."""
+from combat_outcomes import roll_site
 from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
@@ -118,8 +119,9 @@ class Warlock:
     def strike(self,t,e,n,hit,periodic=False,pet=False):
         if e.hp<=0:return 0.
         if not periodic:
-            if self.rng.random()<.05:return 0.
-            if self.rng.random()<.05:n*=1.5
+            r=roll_site(self,n,"magic")
+            if not r.landed:return 0.
+            n=r.amount
         if not pet and t<self.vulnerable.get(e.id,0):n*=1.12
         actual=hit(e,n)
         if pet:self.summon_damage+=actual
@@ -181,7 +183,7 @@ class Warlock:
         if a=="Unravel":e.ward=0;return True
         if a=="Fractured Seal":self.vulnerable[e.id]=t+(40 if self.trait("Ruinweaver",2,0) else 28);return True
         if a in DOTS:
-            if self.rng.random()>=.05:
+            if roll_site(self,1,"magic",critical=False).landed:
                 ticks=6 if (a=="Lingering Brand" and self.trait("Hexwright",0,1) or a=="Double Inscription" and self.trait("Hexwright",1,0)) else 5
                 self.add_curse(t,e,a,self.amount(a),ticks,2 if a=="Lingering Brand" else 0)
             return True

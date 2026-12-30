@@ -1,4 +1,5 @@
 """Shaman provisional balance fixture, not runtime authority."""
+from combat_outcomes import roll_site
 from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from collections import Counter
@@ -124,8 +125,9 @@ class Shaman:
     def strike(self,t,a,e,n,hit,periodic=False):
         if e.hp<=0:return 0.
         if not periodic:
-            if self.rng.random()<.05:return 0.
-            if self.rng.random()<.05:n*=1.5
+            r=roll_site(self,n,"physical" if a in {"Stone Tap","Stonebreaker","Fault Strike","Mountain's Answer"} else "magic")
+            if not r.landed:return 0.
+            n=r.amount
         if a in ENERGY and t<self.marks.get(e.id,0):n*=1.20 if self.trait("Stormcaller",2,1) else 1.15
         return hit(e,n)
     def protection(self,t,a):

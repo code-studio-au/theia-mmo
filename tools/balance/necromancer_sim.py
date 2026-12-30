@@ -1,4 +1,5 @@
 """Provisional Necromancer active-family fixture, not runtime minion authority."""
+from combat_outcomes import roll_site
 from action_scaling import component
 from dataclasses import dataclass,field
 from collections import Counter
@@ -124,8 +125,9 @@ class Necromancer:
     def strike(self,t,e,n,hit,summon=False,periodic=False):
         if e.hp<=0:return 0.
         if not periodic:
-            if self.rng.random()<.05:self.misses+=1;return 0.
-            if self.rng.random()<.05:n*=1.5
+            r=roll_site(self,n,"magic")
+            if not r.landed:self.misses+=1;return 0.
+            n=r.amount
         actual=hit(e,n)
         if actual>0 and t<self.marks.get(e.id,0) and e.id not in self.resolved:
             self.resolved.add(e.id);self.gain_essence(30 if self.trait("Bonecaller",0,0) else 25)
@@ -193,7 +195,7 @@ class Necromancer:
                 if a=="Stillness Rite":self.strike(t,m,self.amount(a)*(1 if m is e else .5),hit)
             return True
         if a in DOTS:
-            if self.rng.random()<.05:self.misses+=1;return True
+            if not roll_site(self,1,"magic",critical=False).landed:self.misses+=1;return True
             self.dots=[d for d in self.dots if not (d.target is e and d.name==a)]
             # One effect per owner, family, target; bounded at three targets per family.
             same=[d for d in self.dots if d.name==a]
