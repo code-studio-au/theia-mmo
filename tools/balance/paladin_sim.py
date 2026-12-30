@@ -1,5 +1,5 @@
 """Paladin active-family candidate, not runtime combat authority."""
-from action_scaling import component
+from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from fractions import Fraction as F
 from collections import Counter
@@ -225,9 +225,10 @@ class Paladin:
         near=[e for e in mobs if e.hp>0 and abs(e.x-self.positions[self.actor_id])<=3]
         target=min(near,key=lambda e:((getattr(e,"owner",self.actor_id)!=self.actor_id) if self.path=="Oathguard" else getattr(e,"boss",False),e.table.victim==self.actor_id if self.path=="Oathguard" else False,e.hp,e.id),default=None)
         if offensive and target and t>=self.next_auto:
-            n=hit(target,.9*targets(self.level)[3]*WEAPON_PROFILE[self.path]*(1.5 if self.path=="Dawnsworn" else 1)*component(self,"physical"),F(1))
+            n=hit(target,.9*targets(self.level)[3]*WEAPON_PROFILE[self.path]*(1.5 if self.path=="Dawnsworn" else 1)*component(self,"physical")*weapon_ratio(self,12 if self.path=="Dawnsworn" else 8),F(1))
+            record_auto(self,t,n>0)
             if n>0:self.charge()
-            self.next_auto=t+(12 if self.path=="Dawnsworn" else 8)
+            self.next_auto=t+weapon_ticks(self,12 if self.path=="Dawnsworn" else 8)
         if self.pending or t<self.gcd:return
         alive=[x for x in health if health[x]>0];ally=min(alive,key=lambda x:(health[x]/maximum[x],x))
         ratio=health[ally]/maximum[ally];own=health[self.actor_id]/maximum[self.actor_id];injured=sum(health[x]/maximum[x]<.75 for x in alive if self.group is None or x in self.group)

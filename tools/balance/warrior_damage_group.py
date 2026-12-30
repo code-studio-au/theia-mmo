@@ -2,7 +2,7 @@
 from dataclasses import dataclass,field
 from collections import Counter
 import random
-from action_scaling import component,warrior_stats
+from action_scaling import component,warrior_stats,record_auto
 from warrior_utility import DATA,rank,amount
 from warrior_sim import ROTATIONS,targets
 
@@ -84,10 +84,12 @@ class WarriorDamage:
         if self.path=="Skirmisher":self.off_clock+=.25*cadence
         if self.main_clock>=speed:
             self.main_clock-=speed
-            if self.strike(t,target,.45*raw*speed*(.65 if self.path=="Skirmisher" else 1)*component(self,"physical"),hit)>0:self.gain(6)
+            n=self.strike(t,target,.45*raw*speed*(.65 if self.path=="Skirmisher" else 1)*component(self,"physical"),hit);record_auto(self,t,n>0)
+            if n>0:self.gain(6)
         if self.path=="Skirmisher" and self.off_clock>=2:
             self.off_clock-=2
-            if self.strike(t,target,.45*raw*2*.35*component(self,"physical"),hit)>0:self.gain(3)
+            n=self.strike(t,target,.45*raw*2*.35*component(self,"physical"),hit);self.off_attempts=getattr(self,"off_attempts",0)+1
+            if n>0:self.gain(3)
         live=[e for e in live if e.hp>0]
         if not live or self.pending or t<self.gcd:return
         target=min(live,key=lambda e:(e.boss,e.hp,e.id));low=health/hmax

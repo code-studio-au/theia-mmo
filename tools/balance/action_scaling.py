@@ -20,3 +20,16 @@ def warrior_stats(owner):
     raw=targets(owner.level)[3];g=getattr(owner,"action_gear",None)
     if g is None or factor(g,"physical")==1:return .30*raw,.15*raw*14
     return g.weapon_dps,g.attack_power
+
+
+def weapon_ticks(owner,default=8):
+    gear=getattr(owner,"action_gear",None)
+    return round(gear.weapon_speed*4) if gear is not None else default
+
+def weapon_ratio(owner,default=8):
+    return weapon_ticks(owner,default)/default
+
+def record_auto(owner,t,landed):
+    owner.auto_attempts=getattr(owner,"auto_attempts",0)+1
+    owner.auto_landed=getattr(owner,"auto_landed",0)+int(landed)
+    owner.auto_last=t

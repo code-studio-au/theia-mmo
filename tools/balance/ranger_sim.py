@@ -1,5 +1,5 @@
 """Provisional Ranger active-family model; no runtime companion authority."""
-from action_scaling import component
+from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from collections import Counter
 import random
@@ -203,7 +203,7 @@ class Ranger:
         if e and in_combat and self.pet_hp>0 and t>=self.next_pet:
             self.next_pet=t+8;self.strike(t,e,.58*targets(self.level)[3]*component(self,"companion_physical"),hit,True)
         if e and in_combat and not moving and not self.pending and t>=self.next_auto:
-            self.next_auto=t+8;self.strike(t,e,.65*targets(self.level)[3]*POWER[self.path]*component(self,"physical"),hit)
+            self.next_auto=t+weapon_ticks(self);record_auto(self,t,self.strike(t,e,.65*targets(self.level)[3]*POWER[self.path]*component(self,"physical")*weapon_ratio(self),hit)>0)
         if t<self.gcd or self.pending:return
         if not in_combat:
             self.apply(t,"Call Companion",None,mobs,hit,heal,in_combat=False);return

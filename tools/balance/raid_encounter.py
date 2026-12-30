@@ -169,12 +169,16 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 m=mana_actors[a];m.maximum=m.mana=max(1.,m.maximum+g.mana_bonus)
                 m.gear_regen_delta=g.regen_delta
     if action_scaling:
-        for a,m in {**mana_actors,**rogues,**rangers,**warrior_damage}.items():m.action_gear=gear[a]
+        for a,m in {**mana_actors,**rogues,**rangers,**warrior_damage}.items():
+            m.action_gear=gear[a]
+            if hasattr(m,"next_auto") and "weapon_speed" in equipment[a]:m.next_auto=round(gear[a].weapon_speed*4)
     supplies=Consumables(level,actors,mode,potion_stock=potion_stock,mana_users=set(mana_actors))
     def healing_bonus(a,t):return (1+supplies.output_bonus(a,t))*gear_output*(gear[a].heal_factor if a in gear and not action_scaling else 1)-1
     mana_min={a:100. for a in mana_actors};mana_low=Counter()
     momentum={a:0 for a in tanks};tank_gcd={a:0 for a in tanks};tank_ready={a:{} for a in tanks}
     tank_guard={a:0 for a in tanks}
+    tank_auto_ready={a:round(gear[a].weapon_speed*4) if action_scaling and a in gear else 8 for a in tanks}
+    tank_auto_attempts=Counter();tank_auto_landed=Counter()
     damage=Counter();deaths=[];stacks=Counter();last_hit={a:-1000 for a in tanks}
     interrupts=0;failed_casts=0;swaps=0;phase=0;add_count=0;add_kills=0
     hazard_hits=0;hazard_avoids=0;hazards=[];boss_swings=0
@@ -401,8 +405,11 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
             if not owned:
                 owned=[e for e in live() if not e.boss] or live()
             target=max(owned,key=lambda e:(e.table.victim!=a,max(e.table.threat.values(),default=0)-e.table.threat.get(a,0),-e.id))
-            if t%8==0:
-                hit(target,.9*raw*action_factor(gear.get(a) if action_scaling else None,"physical"),a);momentum[a]=min(100,momentum[a]+6)
+            speed=round(gear[a].weapon_speed*4) if action_scaling and a in gear else 8
+            if (t%8==0 if speed==8 else t>=tank_auto_ready[a]):
+                actual=hit(target,.9*raw*action_factor(gear.get(a) if action_scaling else None,"physical")*(speed/8),a)
+                tank_auto_attempts[a]+=1;tank_auto_landed[a]+=int(actual>0);tank_auto_ready[a]=t+speed
+                if actual>0:momentum[a]=min(100,momentum[a]+6)
             if t<tank_gcd[a] or target.hp<=0:continue
             if coordinated and target.table.victim!=a and target.owner==a and t>=r.get("Challenge",0):
                 if target.table.taunt(a,t/4):r["Challenge"]=t+60;tank_gcd[a]=t+6;continue
@@ -577,7 +584,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                     "healing":round(getattr(adapters.get(a),"healing",0),2),
                     "absorbed":round(getattr(adapters.get(a),"absorbed",0),2),
                     "actions":dict(getattr(adapters.get(a),"uses",getattr(adapters.get(a),"casts",{})))} for a in sorted(actors)}
-    return dict(action_scaling=action_scaling,role_telemetry={a:dict(incoming=round(actor_incoming[a],2),taken=round(actor_taken[a],2),prevention=round(actor_armour[a],2),min_health_pct=round(100*min_health[a]/maximum[a],2),target_ticks=actor_threat_ticks[a]) for a in sorted(actors)},equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
+    return dict(weapon_telemetry={a:dict(attempts=getattr(adapters.get(a),"auto_attempts",tank_auto_attempts[a]),landed=getattr(adapters.get(a),"auto_landed",tank_auto_landed[a]),off_attempts=getattr(adapters.get(a),"off_attempts",0)) for a in sorted(actors)},action_scaling=action_scaling,role_telemetry={a:dict(incoming=round(actor_incoming[a],2),taken=round(actor_taken[a],2),prevention=round(actor_armour[a],2),min_health_pct=round(100*min_health[a]/maximum[a],2),target_ticks=actor_threat_ticks[a]) for a in sorted(actors)},equipment={a:g.report() for a,g in gear.items()},route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
                 mechanics=mechanics,placement=placement,seed=seed,hazard_hits=hazard_hits,hazard_avoids=hazard_avoids,cleared=complete,clean_clear=complete and not deaths,time=t/4,boss_remaining_pct=round(100*boss.hp/boss.maximum,2),
                 deaths=len(deaths),death_order=deaths,tank_deaths=sum(a in tanks for a,_ in deaths),
                 mage_mana=mana(casters.values()),priest_mana=mana([p for a,p in mana_actors.items() if a in healer_ids]),

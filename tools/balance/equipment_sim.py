@@ -9,6 +9,7 @@ QUALITIES={"worn":.70,"standard":1.,"fine":1.30,"exceptional":1.60}
 SLOTS={"head":12,"chest":20,"hands":8,"legs":16,"feet":8,"main_hand":22,"off_hand":8,"accessory":6}
 PHYSICAL={"Bastion","Breaker","Skirmisher","Dawnsworn","Oathguard","Nightblade","Cutthroat","Saboteur","Longsight","Beastwarden","Trailkeeper","Wildheart","Ironhide","Stoneward"}
 AGILE={"Nightblade","Cutthroat","Saboteur","Longsight","Beastwarden","Trailkeeper","Wildheart","Skirmisher"}
+WEAPON_PATHS={"Bastion","Breaker","Skirmisher","Oathguard","Dawnsworn","Lightwarden","Nightblade","Cutthroat","Saboteur","Longsight","Beastwarden","Trailkeeper","Stoneward"}
 TANKS={"Bastion","Oathguard","Ironhide"}
 HEALERS={"Mender","Sanctuary","Lightwarden","Spiritweaver","Grovekeeper"}
 PATHS=PHYSICAL|HEALERS|{"Emberwright","Frostbinder","Arcanist","Penitent","Bonecaller","Plaguewright","Mortuary","Binder","Hexwright","Ruinweaver","Stormcaller"}
@@ -81,7 +82,7 @@ def generate(level,path,quality="standard",allocation="balanced",item_level=None
     slot_points=distribute(total,SLOTS)
     rating_scale=20+2*level
     # Neutral weapon speed matches the existing Warrior clocks; other adapters use average DPS only.
-    if weapon_speed is not None and (path not in {"Breaker","Skirmisher"} or not isinstance(weapon_speed,(int,float)) or isinstance(weapon_speed,bool) or not 1.5<=weapon_speed<=3.5):raise ValueError("unsupported candidate weapon speed")
+    if weapon_speed is not None and (path not in WEAPON_PATHS or not isinstance(weapon_speed,(int,float)) or isinstance(weapon_speed,bool) or not 1.5<=weapon_speed<=3.5 or weapon_speed*4!=round(weapon_speed*4)):raise ValueError("unsupported candidate weapon speed")
     speed=3. if path in {"Breaker","Dawnsworn"} else 2.
     if weapon_speed is not None:speed=float(weapon_speed)
     items=[]

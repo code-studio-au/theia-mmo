@@ -1,5 +1,5 @@
 """Rogue active-family prototype; not runtime combat authority."""
-from action_scaling import component
+from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from collections import Counter
 from fractions import Fraction as F
@@ -199,9 +199,9 @@ class Rogue:
         near=[e for e in mobs if e.hp>0 and abs(e.x-self.x)<=3]
         target=min(near,key=lambda e:(getattr(e,"boss",False),e.hp,e.id),default=None)
         if offensive and target and t>=self.next_auto and t>=self.stealth_until:
-            self.next_auto=t+8
-            if self.rng.random()<.05:self.missed+=1
-            else:hit(target,.85*targets(self.level)[3]*POWER[self.path]*component(self,"physical"))
+            self.next_auto=t+weapon_ticks(self)
+            if self.rng.random()<.05:self.missed+=1;record_auto(self,t,False)
+            else:record_auto(self,t,hit(target,.85*targets(self.level)[3]*POWER[self.path]*component(self,"physical")*weapon_ratio(self))>0)
         if t<self.gcd:return
         if not in_combat:
             if self.apply(t,"Conceal",None,mobs,hit,False):return

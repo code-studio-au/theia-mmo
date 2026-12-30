@@ -1,5 +1,5 @@
 """Shaman provisional balance fixture, not runtime authority."""
-from action_scaling import component
+from action_scaling import component,weapon_ticks,weapon_ratio,record_auto
 from dataclasses import dataclass,field
 from collections import Counter
 from fractions import Fraction as F
@@ -199,7 +199,7 @@ class Shaman:
         live=[e for e in mobs if e.hp>0 and abs(e.x-self.x())<=30]
         target=min(live,key=lambda e:(e.boss,e.hp,e.id),default=None)
         if self.path=="Stoneward" and offensive and target and abs(target.x-self.x())<=3 and t>=self.next_auto:
-            self.next_auto=t+8;hit(target,targets(self.level)[3]*.60*component(self,"physical"))
+            self.next_auto=t+weapon_ticks(self);record_auto(self,t,hit(target,targets(self.level)[3]*.60*component(self,"physical")*weapon_ratio(self))>0)
         for x,(nxt,left,n,credited) in list(self.hot.items()):
             if health.get(x,0)<=0:self.hot.pop(x);continue
             if t>=nxt:
