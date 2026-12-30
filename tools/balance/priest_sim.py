@@ -49,6 +49,8 @@ class Priest:
     path: str = "Mender"
     talents: tuple | None = None
     positions: dict = field(default_factory=lambda: {"tank":12,"mage":0,"priest":-2})
+    actor_id: str = "priest"
+    group: set | None = None
     mana: float = field(init=False)
     maximum: float = field(init=False)
     hp: float = field(init=False)
@@ -68,6 +70,7 @@ class Priest:
     still_until: int = 0
     guarded_until: int = 0
     shelter_until: int = 0
+    shelter_targets: set | None = None
     healing: float = 0
     overhealing: float = 0
     absorbed: float = 0
@@ -125,7 +128,7 @@ class Priest:
         # All wards share a combined floor with Mage and Warrior prevention.
         room=max(0,amount-floor)
         radius=15+(2 if self.trait("Sanctuary",3,1) else 0)
-        area=min(room,.12*amount) if t<self.shelter_until and abs(self.positions[actor]-self.positions["priest"])<=radius else 0
+        area=min(room,.12*amount) if t<self.shelter_until and (self.shelter_targets is None or actor in self.shelter_targets) and (self.group is None or actor in self.group) and abs(self.positions[actor]-self.positions[self.actor_id])<=radius else 0
         pool,end=self.wards.get(actor,(0,0))
         n=min(pool,room-area) if t<end else 0
         if n:self.wards[actor]=(pool-n,end)
@@ -183,7 +186,7 @@ class Priest:
                 potential*=1.5;self.crits+=1
             actual=min(maximum[actor]-health[actor],potential)
             health[actor]+=actual;self.healing+=actual;self.overhealing+=potential-actual
-            heal_threat(tables,"priest",actor,F(str(actual)))
+            heal_threat(tables,self.actor_id,actor,F(str(actual)))
         def ward(actor,fraction,duration=8):
             if health.get(actor,0)<=0:return
             if (a=="Sheltering Script" and self.trait("Sanctuary",0,0) or
@@ -193,7 +196,7 @@ class Priest:
             pool=targets(self.gate(a))[0]*fraction
             old,end=self.wards.get(actor,(0,0))
             if end<=t or pool>=old:self.wards[actor]=(pool,t+4*duration)
-        alive=sorted((x for x in health if health[x]>0),key=lambda k:(health[k]/maximum[k],k))
+        alive=sorted((x for x in health if health[x]>0 and (self.group is None or x in self.group)),key=lambda k:(health[k]/maximum[k],k))
         if a in OFFENSE:
             if target.hp<=0:return
             if a=="Rebuke Thought":
@@ -219,7 +222,9 @@ class Priest:
         elif a=="Renewing Shelter":
             ward(target,.18,6)
             self.echoes.append((t+24,target,self.amount(a)))
-        elif a=="Hallowed Refuge":self.shelter_until=t+24+(8 if self.trait("Sanctuary",3,0) else 0)
+        elif a=="Hallowed Refuge":
+            self.shelter_until=t+24+(8 if self.trait("Sanctuary",3,0) else 0)
+            self.shelter_targets=set(alive[:3]) if self.group is not None else None
         elif a=="Sanctuary Unbroken":
             for x in alive[:3]:ward(x,.20);restore(x,self.amount(a),True)
         elif a=="Lingering Renewal":
@@ -241,7 +246,7 @@ class Priest:
             if health.get(actor,0)<=0:return
             actual=min(maximum[actor]-health[actor],potential)
             health[actor]+=actual;self.healing+=actual;self.overhealing+=potential-actual
-            heal_threat(tables,"priest",actor,F(str(actual)))
+            heal_threat(tables,self.actor_id,actor,F(str(actual)))
         for actor,queue in list(self.hot.items()):
             for tick,n in queue:
                 if tick==t:restore(actor,n)
@@ -257,17 +262,17 @@ class Priest:
                 if tick==t and health[actor]>0:
                     loss=n-self.absorb(t,actor,n,.2*n)
                     health[actor]=max(0,health[actor]-loss)
-                    if actor=="priest" and loss>0 and self.pending and self.pending[0]=="Repose":
+                    if actor==self.actor_id and loss>0 and self.pending and self.pending[0]=="Repose":
                         self.pending=None;self.interrupts+=1
                     self.injured[actor]=t
             self.afflictions[actor]=[(tick,n) for tick,n in queue if tick>t]
-        if health.get("priest",0)<=0:
+        if health.get(self.actor_id,0)<=0:
             self.pending=None;return
         if self.pending:
             a,actor,end=self.pending
             if a=="Repose" and (end-t)%4==0:self.gain(.05*self.maximum)
             elif a=="Restoring Rhythm" and (end-t)%4==0:
-                for x in sorted((x for x in health if health[x]>0),key=lambda k:(health[k]/maximum[k],k))[:3]:
+                for x in sorted((x for x in health if health[x]>0 and (self.group is None or x in self.group)),key=lambda k:(health[k]/maximum[k],k))[:3]:
                     restore(x,self.amount(a)/4)
             elif a=="Binding Ray" and (end-t)%4==0 and hit and actor.hp>0:hit(actor,self.amount(a)/3)
             elif t==end and a not in ("Living Aegis","Repose","Restoring Rhythm","Binding Ray"):
@@ -277,13 +282,13 @@ class Priest:
         alive=[a for a in health if health[a]>0]
         if not alive:return
         actor=min(alive,key=lambda a:(health[a]/maximum[a],a))
-        ratio=health[actor]/maximum[actor]; injured=sum(health[a]/maximum[a]<.75 for a in alive)
-        target=min((e for e in mobs if e.hp>0 and abs(e.x+2)<=25),key=lambda e:(e.hp,e.id),default=None)
-        caster=next((e for e in mobs if e.hp>0 and e.cast_end>t and abs(e.x+2)<=20),None)
+        ratio=health[actor]/maximum[actor]; injured=sum(health[a]/maximum[a]<.75 for a in alive if self.group is None or a in self.group)
+        target=min((e for e in mobs if e.hp>0 and abs(e.x-self.positions[self.actor_id])<=25),key=lambda e:(e.hp,e.id),default=None)
+        caster=next((e for e in mobs if e.hp>0 and e.cast_end>t and abs(e.x-self.positions[self.actor_id])<=20),None)
         rot=[]
         def add(names,who=actor):rot.extend((a,who) for a in names)
-        if caster and caster.table.victim=="priest" and not self.still_until>t:
-            add(["Still Mind"],"priest")
+        if caster and caster.table.victim==self.actor_id and not self.still_until>t:
+            add(["Still Mind"],self.actor_id)
         if ratio<.45:
             if injured>=2:add(["Life's Refuge","Sanctuary Unbroken"])
             add(["Urgent Restoration"])
@@ -295,7 +300,7 @@ class Priest:
         if ratio<.65:add(["Measured Recovery","Deep Restoration"])
         if ratio<.85 and not self.hot.get(actor):add(["Lingering Renewal"])
         if ratio<.85:add(["Gentle Mend","Urgent Restoration"])
-        if ratio>.70 and self.mana/self.maximum<.45:add(["Repose"],"priest")
+        if ratio>.70 and self.mana/self.maximum<.45:add(["Repose"],self.actor_id)
         if offensive and target is not None and (self.path=="Penitent" or ratio>.94):
             if caster:add(["Rebuke Thought"],caster)
             if self.path=="Penitent" and self.marks.get(target.id,0)<=t:add(["Weight of Doubt"],target)
