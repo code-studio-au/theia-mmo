@@ -1,0 +1,365 @@
+"""Exploratory five-player dungeon and multi-party boss fixture.
+Uses real Priest/consumable/threat adapters; subset Warrior/Mage rotations.
+No runtime party or boss authority, no final raid sizes.
+"""
+from dataclasses import dataclass,field
+from fractions import Fraction as F
+from collections import Counter
+import itertools, statistics, unittest, random, math
+from mage_encounter import D,COSTS
+from mage_sim import targets,maxmana,roundhalf
+from warrior_sim import rank_base
+from priest_sim import Priest
+from threat_sim import Table,damage_threat,heal_threat
+from consumables import Consumables
+
+@dataclass
+class Mob:
+    id:int
+    hp:float
+    x:float
+    table:Table
+    maximum:float
+    owner:str
+    boss:bool=False
+    next_hit:int=8
+    next_cast:int=60
+    cast_end:int=0
+    lock:int=0
+
+@dataclass
+class Caster:
+    path:str
+    maximum:float
+    mana:float
+    ready:dict=field(default_factory=dict)
+    dots:list=field(default_factory=list)
+    gcd:int=0
+    pending:tuple|None=None
+    spent:float=0.
+    gained:float=0.
+    damage:float=0.
+    casts:Counter=field(default_factory=Counter)
+    minmana:float=100.
+    def gain(self,n):
+        d=min(n,self.maximum-self.mana)
+        self.mana+=d;self.gained+=d
+    def spend(self,n):
+        self.mana-=n;self.spent+=n
+        self.minmana=min(self.minmana,100*self.mana/self.maximum)
+
+def roster(size):
+    if size not in (5,10,20,40):raise ValueError("test sizes are 5, 10, 20, 40")
+    groups=[];tanks=[];healers=[];mages=[]
+    for g in range(size//5):
+        group=[]
+        # One tank per first two subgroups, two tanks total for larger fixtures.
+        if g<2:
+            a=f"tank{g}";tanks.append(a);group.append(a)
+        a=f"priest{g}";healers.append(a);group.append(a)
+        for j in range(5-len(group)):
+            a=f"mage{g}_{j}";mages.append(a);group.append(a)
+        groups.append(group)
+    return groups,tanks,healers,mages
+
+def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread"):
+    if mechanics not in ("legacy","role") or placement not in ("spread","stack"):raise ValueError("invalid mechanics fixture")
+    rng=random.Random(seed)
+    if level<10:raise ValueError("boss profiles start at specialization unlock")
+    groups,tanks,healer_ids,mage_ids=roster(size)
+    actors=set(tanks+healer_ids+mage_ids)
+    hp,ehp,ttk,raw=targets(level)
+    health={a:float(hp) for a in actors};maximum=health.copy()
+    positions={a:12. if a in tanks else -2. if a in healer_ids else 0. for a in actors}
+    # Fixed formation used only by the hazard proxy; all healing targets assumed in range.
+    non_tanks=sorted(actors-set(tanks))
+    coords={a:(12.,3.*i) for i,a in enumerate(tanks)}
+    for i,a in enumerate(non_tanks):
+        coords[a]=(float((i%6)*5-12),float((i//6)*5-8)) if placement=="spread" else (float((i%3)-1),float((i//3)%3-1))
+    priests={a:Priest(level,seed+i,"Mender" if i%2==0 else "Sanctuary",
+                      positions=positions,actor_id=a,group=set(groups[i])) for i,a in enumerate(healer_ids)}
+    casters={a:Caster(("Emberwright","Frostbinder","Arcanist")[i%3],maxmana(level),maxmana(level)) for i,a in enumerate(mage_ids)}
+    supplies=Consumables(level,actors,mode,potion_stock=12,mana_users=set(healer_ids+mage_ids))
+    momentum={a:0 for a in tanks};tank_gcd={a:0 for a in tanks};tank_ready={a:{} for a in tanks}
+    tank_guard={a:0 for a in tanks}
+    damage=Counter();deaths=[];stacks=Counter();last_hit={a:-1000 for a in tanks}
+    interrupts=0;failed_casts=0;swaps=0;phase=0;add_count=0;add_kills=0
+    hazard_hits=0;hazard_avoids=0;hazards=[];boss_swings=0
+    threat_ticks=Counter();incoming_total=0.;effective_damage=0.
+    # Fixed planned-roster budget, not scaled to surviving players or current actual DPS.
+    nominal_seconds=65 if size==5 else 100 if size==10 else 120
+    boss_hp=.8*raw*(len(mage_ids)*.75+len(tanks)*.55)*nominal_seconds*scale
+    limit=(150 if size==5 else 220)*4
+    def table(owner):
+        alive={a for a in actors if health[a]>0}
+        return Table({owner:F(0)} if owner in alive else {},owner if owner in alive else None,eligible=alive,melee=set(tanks)&alive)
+    boss=Mob(0,boss_hp,12.,table(tanks[0]),boss_hp,tanks[0],True)
+    mobs=[boss]
+    t=0
+    def live():return [e for e in mobs if e.hp>1e-8]
+    def alive():return sorted(a for a in actors if health[a]>0)
+    def hit(e,v,actor,ability=F(1)):
+        nonlocal add_kills
+        if e.hp<=0 or health[actor]<=0:return
+        v*=.8*(1+supplies.output_bonus(actor,t))*(rng.uniform(.95,1.05) if mechanics=="role" else 1)
+        n=min(e.hp,v);e.hp-=n;damage[actor]+=n
+        damage_threat(e.table,actor,F(str(n)),F(3,2) if actor in tanks else F(1),ability)
+        if e.hp<=0 and not e.boss:add_kills+=1
+    def kill(a):
+        deaths.append((a,t/4))
+        for e in mobs:e.table.remove(a)
+        for p in priests.values():
+            p.wards.pop(a,None);p.hot.pop(a,None)
+            if p.actor_id==a:p.pending=None
+        if a in casters:casters[a].pending=None
+    def injure(a,n,physical=True):
+        nonlocal incoming_total,effective_damage
+        if a not in health or health[a]<=0:return
+        n*=rng.uniform(.90,1.10) if mechanics=="role" else 1
+        incoming_total+=n
+        floor=.2*n
+        reduction=.30 if a in tanks and physical else .10 if physical else 0.
+        if a in tanks and t<tank_guard[a]:reduction=1-(1-reduction)*.8
+        resolved=max(floor,n*(1-reduction))
+        active=[(max(0,p.wards.get(a,(0,0))[0]) if t<p.wards.get(a,(0,0))[1] else 0,
+                 .12*resolved if t<p.shelter_until and a in p.group else 0,owner,p)
+                for owner,p in priests.items() if health[owner]>0]
+        # Pick one strongest eligible owner; no multiplying overlapping Priest wards.
+        if active:
+            _,_,_,p=max(active,key=lambda z:(z[0]+z[1],z[2]))
+            resolved-=p.absorb(t,a,resolved,floor)
+        actual=min(health[a],resolved);health[a]-=actual;effective_damage+=actual
+        for p in priests.values():p.injured[a]=t
+        if a in priests:
+            p=priests[a];p.hp=health[a]
+            if actual and p.pending and p.pending[0]=="Repose":p.interrupt(t)
+        if a in casters and actual and casters[a].pending and casters[a].pending[0]=="Quiet Study":
+            casters[a].pending=None
+        if health[a]<=0:kill(a)
+    def summon():
+        nonlocal add_count
+        for i in range(max(1,size//5)):
+            owners=[a for a in tanks if health[a]>0]
+            owner=owners[-1] if owners else alive()[0]
+            add_count+=1
+            n=ehp*1.5*scale
+            mobs.append(Mob(add_count,n,12.+i*.5,table(owner),n,owner,next_hit=t+8,next_cast=t+24))
+    def rank(a):return sum(level>=g for g in D[a][0])-1
+    def amount(a):
+        g,w,*_=D[a];return roundhalf(.6*targets(g[rank(a)])[3]*w)+.4*w*raw
+    def mage_effect(a,m,name,target):
+        nonlocal interrupts
+        if name=="Quiet Study":return
+        if target.hp<=0:return
+        if name=="Disrupt Pattern":
+            if target.cast_end>t:
+                target.cast_end=0;target.lock=t+12;interrupts+=1
+        elif name=="Kindle":
+            m.dots=[d for d in m.dots if d[1] is not target]
+            m.dots.extend((t+8*i,target,amount(name)/5) for i in range(1,6))
+        elif name=="Prism Burst":
+            candidates=sorted(live(),key=lambda e:(abs(e.x-target.x),e.id))[:3]
+            for i,e in enumerate(candidates):hit(e,amount(name)*(1 if i==0 else .7),a)
+        else:hit(target,amount(name),a)
+
+    for t in range(1,limit+1):
+        if not live() or not alive():break
+        if boss.hp>0:
+            newphase=2 if boss.hp/boss.maximum<=.35 else 1 if boss.hp/boss.maximum<=.70 else 0
+            while phase<newphase:
+                phase+=1;summon()
+        # Consumables and caster Mana pools are independent per player.
+        for a in alive():
+            m=casters.get(a) or priests.get(a)
+            h,r=supplies.potion(t,a,health[a],maximum[a],m.mana if m else None,m.maximum if m else None)
+            health[a]+=h
+            if h:heal_threat([e.table for e in live()],a,a,F(str(h)))
+            if m:m.gain(r)
+        for a in tanks:
+            if not live():break
+            if health[a]<=0:continue
+            if t-last_hit[a]>=48:stacks[a]=0
+            r=tank_ready[a]
+            # Swap at 3 stacks, or pick up loose adds, without replacing threat logic.
+            if coordinated and swap and boss.hp>0 and boss.table.victim in tanks and boss.table.victim!=a:
+                if stacks[boss.table.victim]>=3 and stacks[a]==0 and t>=r.get("Challenge",0):
+                    if boss.table.taunt(a,t/4):
+                        swaps+=1;r["Challenge"]=t+60;boss.owner=a
+            owned=[e for e in live() if e.owner==a]
+            if not owned:
+                owned=[e for e in live() if not e.boss] or live()
+            target=max(owned,key=lambda e:(e.table.victim!=a,max(e.table.threat.values(),default=0)-e.table.threat.get(a,0),-e.id))
+            if t%8==0:
+                hit(target,.9*raw,a);momentum[a]=min(100,momentum[a]+6)
+            if t<tank_gcd[a] or target.hp<=0:continue
+            if coordinated and target.table.victim!=a and target.owner==a and t>=r.get("Challenge",0):
+                if target.table.taunt(a,t/4):r["Challenge"]=t+60;tank_gcd[a]=t+6;continue
+            if health[a]/hp<.70 and momentum[a]>=20 and t>=r.get("Guard",0):
+                momentum[a]-=20;tank_guard[a]=t+20;r["Guard"]=t+60
+            elif len(owned)>1 and momentum[a]>=25 and t>=r.get("Sweep",0):
+                for i,e in enumerate(sorted(owned,key=lambda e:(e.id!=target.id,e.id))[:3]):hit(e,raw*1.6*(1 if i==0 else .65),a)
+                momentum[a]-=25;r["Sweep"]=t+32
+            elif t>=r.get("Shield",0):
+                hit(target,rank_base(level,"Shield Drive")+.45*raw,a,F(2))
+                momentum[a]=min(100,momentum[a]+6);r["Shield"]=t+20
+            else:
+                hit(target,rank_base(level,"Slash")+.45*raw,a);momentum[a]=min(100,momentum[a]+6)
+            tank_gcd[a]=t+6
+        for a,m in casters.items():
+            if health[a]<=0:continue
+            m.gain(.015*m.maximum/4)
+            for when,e,n in m.dots:
+                if when==t and e.hp>0:hit(e,n,a)
+            m.dots=[d for d in m.dots if d[0]>t and d[1].hp>0]
+            if m.pending:
+                name,e,end=m.pending
+                if name=="Quiet Study" and (end-t)%4==0:m.gain(.05*m.maximum)
+                if t>=end:mage_effect(a,m,name,e);m.pending=None
+            if not live() or m.pending or t<m.gcd or t<8:continue
+            target=min(live(),key=lambda e:(e.boss,e.hp,e.id))
+            caster=next((e for e in live() if e.cast_end>t),None)
+            rot=[]
+            if coordinated and caster:rot.append("Disrupt Pattern")
+            if m.mana/m.maximum<.30 and all(e.table.victim!=a for e in live()):rot.append("Quiet Study")
+            if len(live())>=2:rot.append("Prism Burst")
+            if not any(e is target for _,e,_ in m.dots):rot.append("Kindle")
+            rot += (["Cinder Lance"] if m.path=="Emberwright" else ["Rime Lance"] if m.path=="Frostbinder" else ["Fracture Script"])
+            rot += ["Arc Spark","Conflux Bolt"] if m.mana/m.maximum<.4 else ["Conflux Bolt","Arc Spark"]
+            for name in rot:
+                k=rank(name)
+                if k<0 or t<m.ready.get(name,0):continue
+                _,_,_,cast,cd=D[name]
+                cost=roundhalf(COSTS[name][k]*.85*(.75 if name=="Arc Spark" else 1))
+                if cost>m.mana:continue
+                m.spend(cost);m.casts[name]+=1;m.gcd=t+6;m.ready[name]=t+round(cd*4)
+                e=caster if name=="Disrupt Pattern" else target
+                if cast:m.pending=(name,e,t+round(cast*4))
+                else:mage_effect(a,m,name,e)
+                break
+        for a,p in priests.items():
+            if health[a]<=0:continue
+            p.hp=health[a];p.consumable_heal_bonus=supplies.output_bonus(a,t)
+            p.tick(t,health,maximum,[e.table for e in live()],live(),lambda e,n:hit(e,n,a))
+            p.hp=health[a]
+        # Resolve enemy attacks against the current threat-table victim.
+        for e in live():
+            victim=e.table.select(t/4)
+            if victim is None:continue
+            threat_ticks["tank" if victim in tanks else "other"]+=1
+            if t>=e.next_hit:
+                if e.boss:
+                    boss_swings+=1
+                    if victim in tanks:last_hit[victim]=t;stacks[victim]+=1
+                    if mechanics=="role" and size==5:
+                        # Single-tank dungeon: periodic heavy strike, no accumulating swap penalty.
+                        n=.13*hp*scale*(1+.08*phase)*(1.6 if boss_swings%6==0 else 1)
+                    else:n=.13*hp*scale*(1+.08*phase)*(1+.12*max(0,stacks[victim]-1))
+                else:n=.065*hp*scale
+                injure(victim,n)
+                e.next_hit=t+8
+            if e.cast_end and t>=e.cast_end:
+                failed_casts+=1
+                for a in alive():injure(a,.055*hp*scale*(1+.10*phase),False)
+                e.cast_end=0
+            elif not e.cast_end and t>=max(e.next_cast,e.lock):
+                e.cast_end=t+12;e.next_cast=t+(60 if e.boss else 80)
+        if mechanics=="role" and boss.hp>0:
+            if t%64==0:
+                candidates=[a for a in alive() if a not in tanks] or alive()
+                if candidates:
+                    marked=rng.choice(candidates);hazards.append((t+12,coords[marked]))
+            for when,(x,y) in hazards:
+                if when!=t:continue
+                for a in alive():
+                    ax,ay=coords[a]
+                    if math.hypot(ax-x,ay-y)>4:continue
+                    if rng.random()<(.85 if coordinated else .35):
+                        hazard_avoids+=1
+                        # A movement response may cancel ordinary casts, no refund.
+                        if a in casters:casters[a].pending=None
+                        if a in priests:
+                            p=priests[a]
+                            if p.pending and p.pending[0]=="Living Aegis":p.wards.pop(p.pending[1],None)
+                            p.pending=None
+                    else:
+                        hazard_hits+=1;injure(a,.16*hp*scale*(1+.10*phase),False)
+            hazards=[h for h in hazards if h[0]>t]
+        if boss.hp>0 and t%48==0:
+            for a in alive():injure(a,.065*hp*scale*(1+.15*phase),False)
+        if boss.hp>0 and t>limit*.8 and t%16==0:
+            # Enrage pressure: finite encounter clock, no invulnerable phase.
+            for a in alive():injure(a,.04*hp*scale,False)
+    for a,m in casters.items():
+        assert abs(m.maximum+m.gained-m.spent-m.mana)<1e-5 and 0<=m.mana<=m.maximum+1e-8
+    for a,p in priests.items():
+        assert abs(p.maximum+p.gained-p.spent-p.mana)<1e-5 and 0<=p.mana<=p.maximum+1e-8
+    assert all(0<=v<=maximum[a]+1e-8 for a,v in health.items())
+    assert all(0<=v<=100 for v in momentum.values())
+    mana=lambda xs:round(statistics.median(100*x.mana/x.maximum for x in xs),2)
+    return dict(level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,
+                mechanics=mechanics,placement=placement,seed=seed,hazard_hits=hazard_hits,hazard_avoids=hazard_avoids,cleared=not live(),clean_clear=not live() and not deaths,time=t/4,boss_remaining_pct=round(100*boss.hp/boss.maximum,2),
+                deaths=len(deaths),death_order=deaths,tank_deaths=sum(a in tanks for a,_ in deaths),
+                mage_mana=mana(casters.values()),priest_mana=mana(priests.values()),
+                healing=round(sum(p.healing for p in priests.values()),2),
+                overhealing=round(sum(p.overhealing for p in priests.values()),2),
+                absorbed=round(sum(p.absorbed for p in priests.values()),2),
+                interrupts=interrupts,failed_casts=failed_casts,swaps=swaps,adds=add_count,adds_killed=add_kills,
+                tank_aggro_pct=round(100*threat_ticks["tank"]/max(1,sum(threat_ticks.values())),2),
+                damage=round(sum(damage.values()),2),supplies=supplies.report())
+
+def scenarios():
+    for l,size,scale,mode,coord in itertools.product((20,40,80),(5,10,20),(1,1.25),("none","full"),(False,True)):
+        yield simulate(l,size,scale,mode,coord)
+
+def main():
+    rows=list(scenarios())
+    for size,scale,mode,coord in itertools.product((5,10,20),(1,1.25),("none","full"),(False,True)):
+        a=[r for r in rows if (r["size"],r["scale"],r["mode"],r["coordinated"])==(size,scale,mode,coord)]
+        print(size,scale,mode,coord,"clear",sum(r["cleared"] for r in a),len(a),
+              "clean",sum(r["clean_clear"] for r in a),"median boss remaining",statistics.median(r["boss_remaining_pct"] for r in a),"deaths",sum(r["deaths"] for r in a),flush=True)
+    for size in (5,10,20,40):
+        print("level80",size,simulate(80,size,1,"full",True),flush=True)
+
+def placement_scenarios():
+    for size,scale,mode,coord,placement,seed in itertools.product(
+            (5,10,20),(1,1.25),("none","full"),(False,True),("stack","spread"),range(3)):
+        yield simulate(80,size,scale,mode,coord,seed,mechanics="role",placement=placement)
+
+def placement_main():
+    rows=list(placement_scenarios())
+    for size,scale,mode,coord,placement in itertools.product((5,10,20),(1,1.25),("none","full"),(False,True),("stack","spread")):
+        a=[r for r in rows if (r["size"],r["scale"],r["mode"],r["coordinated"],r["placement"])==(size,scale,mode,coord,placement)]
+        print(size,scale,mode,coord,placement,"clear",sum(r["cleared"] for r in a),len(a),
+              "clean",sum(r["clean_clear"] for r in a),"deaths",sum(r["deaths"] for r in a),
+              "hazard hits/avoids",sum(r["hazard_hits"] for r in a),sum(r["hazard_avoids"] for r in a),flush=True)
+
+class Tests(unittest.TestCase):
+    def test_roster(self):
+        for n in (5,10,20,40):
+            g,t,h,m=roster(n);self.assertTrue(all(len(x)==5 for x in g))
+            self.assertEqual(sum(map(len,(t,h,m))),n)
+    def test_replay(self):
+        a=simulate(20,5,1,"full")
+        self.assertEqual(a,simulate(20,5,1,"full"))
+        self.assertGreater(a["damage"],0)
+        self.assertLessEqual(a["adds_killed"],a["adds"])
+    def test_seeded_dungeon(self):
+        kw=dict(mechanics="role",placement="stack")
+        a=simulate(80,5,1,"full",True,0,**kw)
+        self.assertEqual(a,simulate(80,5,1,"full",True,0,**kw))
+        self.assertNotEqual(a,simulate(80,5,1,"full",True,1,**kw))
+        self.assertEqual(a["swaps"],0)
+        self.assertGreater(a["hazard_avoids"]+a["hazard_hits"],0)
+    def test_subgroup_heal_threat_identity(self):
+        p=Priest(80,actor_id="p",positions={"p":0,"a":0,"b":0,"c":0},group={"p","a"})
+        health={x:1. for x in p.positions};maximum={x:1000. for x in health}
+        table=Table({"a":F(100)},"a",eligible=set(health))
+        p.effect(1,"Hearth Prayer","a",health,maximum,[table],[],None)
+        self.assertGreater(health["a"],1)
+        self.assertEqual(health["b"],1)
+        self.assertGreater(table.threat["p"],0)
+
+if __name__=="__main__":
+    import sys
+    if "--placement" in sys.argv:placement_main()
+    else:main()
