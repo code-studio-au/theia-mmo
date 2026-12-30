@@ -8,14 +8,14 @@ MODES=("none","potions","recovery","meal","full")
 SUPPLY={"health_potion":3,"mana_potion":3,"food":5,"drink":5,"meal":1,"tonic":1}
 
 class Consumables:
-    def __init__(self,level,actors,mode,potion_stock=3):
+    def __init__(self,level,actors,mode,potion_stock=3,mana_users=None):
         if not isinstance(potion_stock,int) or not 0<=potion_stock<=100:raise ValueError("invalid potion stock")
         if mode not in MODES:raise ValueError("invalid consumable mode")
         self.mode=mode;self.level=level;self.gate=max(g for g in GATES if g<=level)
         self.actors=sorted(actors);self.stock={a:Counter() for a in self.actors}
         for a in self.actors:
             for name,n in SUPPLY.items():
-                if a=="tank" and name in ("mana_potion","drink"):continue
+                if (a=="tank" if mana_users is None else a not in mana_users) and name in ("mana_potion","drink"):continue
                 if mode=="none" or (name=="tonic" and level<20):continue
                 if mode=="potions" and name not in ("health_potion","mana_potion"):continue
                 if mode=="recovery" and name in ("meal","tonic"):continue
