@@ -34,6 +34,8 @@ class Mob:
     next_cast:int=60
     cast_end:int=0
     lock:int=0
+    kind:str="add"
+    can_cast:bool=True
 
 @dataclass
 class Caster:
@@ -74,7 +76,11 @@ TANK_PATHS={"Bastion","Oathguard","Ironhide"}
 HEAL_PATHS={"Mender","Sanctuary","Lightwarden","Spiritweaver","Grovekeeper"}
 DAMAGE_PATHS=set(WARRIOR_DAMAGE_PATHS)|{"Emberwright","Frostbinder","Arcanist","Penitent","Dawnsworn","Stormcaller","Stoneward","Wildheart"}|set(ROGUE_PATHS)|set(RANGER_PATHS)|set(NECRO_PATHS)|set(WARLOCK_PATHS)
 
-def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None,druid_path=None,lineup=None,gear_health=1.,gear_output=1.,waves=1,rest_seconds=0,potion_stock=12):
+def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None,druid_path=None,lineup=None,gear_health=1.,gear_output=1.,waves=1,rest_seconds=0,potion_stock=12,route=None,rest_plan=None):
+    if route is not None:
+        if size!=5 or mechanics!="role" or waves!=1 or not isinstance(route,(list,tuple)) or not 2<=len(route)<=10 or any(k not in ("pack","elite","miniboss","boss") for k in route):raise ValueError("invalid dungeon route")
+        waves=len(route);route=tuple(route)
+    if rest_plan is not None and (route is None or len(rest_plan)!=waves-1 or any(not isinstance(g,int) or not 0<=g<=120 for g in rest_plan)):raise ValueError("invalid dungeon rest plan")
     if not isinstance(waves,int) or not 1<=waves<=10 or not isinstance(rest_seconds,int) or not 0<=rest_seconds<=120:raise ValueError("invalid expedition profile")
     if lineup is not None and any(x is not None for x in (druid_path,shaman_path,warlock_path,necro_path,rogue_path,ranger_path,paladin_role)):raise ValueError("mixed lineup and single substitution are exclusive")
     if not (.5<=gear_health<=1.5 and .5<=gear_output<=1.5):raise ValueError("invalid gear proxy")
@@ -165,8 +171,24 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     def table(owner):
         alive={a for a in actors if health[a]>0}
         return Table({owner:F(0)} if owner in alive else {},owner if owner in alive else None,eligible=alive,melee=melees&alive)
-    boss=Mob(0,boss_hp,12.,table(tanks[0]),boss_hp,tanks[0],True)
-    mobs=[boss]
+    mobs=[]
+    def spawn_wave(index,owner,start):
+        nonlocal add_count
+        kind=route[index] if route else "boss"
+        if kind in ("miniboss","boss"):
+            n=boss_hp*(.65 if kind=="miniboss" else 1.)
+            b=Mob(-index,n,12.,table(owner),n,owner,True,next_hit=start+8,next_cast=start+60,kind=kind)
+            mobs.append(b)
+            return b
+        # Ordinary packs have three melee and one caster; elites have a
+        # stronger interruptible leader and two ordinary escorts.
+        specs=[("ordinary",.85,False)]*3+[("ordinary",.85,True)] if kind=="pack" else [("elite",3.0,True),("ordinary",.85,False),("ordinary",.85,False)]
+        for i,(type_,mult,casts) in enumerate(specs):
+            add_count+=1;n=ehp*mult*scale
+            mobs.append(Mob(add_count,n,12.+i*.5,table(owner),n,owner,next_hit=start+8+i*2,next_cast=start+24+i*2,kind=type_,can_cast=casts))
+        # A dead sentinel disables boss-only attacks, phases, taunts and hazards.
+        return Mob(-index,0.,12.,table(owner),1.,owner)
+    boss=spawn_wave(0,tanks[0],0)
     for r in rogues.values():
         if r.path=="Nightblade":r.apply(0,"Conceal",None,mobs,lambda e,n:0,False)
     for r in rangers.values():
@@ -280,7 +302,17 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                        potion_ready=supplies.ready.get(a,0),stock=dict(supplies.stock[a])) for a in sorted(actors)}
     wave_results=[];wave_start=0;wave_initial=snapshot() if waves>1 else None
     rest_until=None;resting=False;completed=0
-    max_t=limit if waves==1 else waves*limit+(waves-1)*rest_seconds*4+waves
+    gaps=tuple(rest_plan) if rest_plan is not None else (rest_seconds,)*(waves-1)
+    wave_mob_start=0
+    wave_deaths=0;wave_failed_casts=0
+    def wave_record(index,cleared,end_tick):
+        current=mobs[wave_mob_start:]
+        return dict(wave=index,kind=route[index-1] if route else "boss",cleared=cleared,
+                    start_tick=wave_start,end_tick=end_tick,start=wave_initial,end=snapshot(),
+                    enemies=len(current),enemies_defeated=sum(e.hp<=1e-8 for e in current),
+                    remaining_pct=round(100*sum(e.hp for e in current)/max(1,sum(e.maximum for e in current)),2),
+                    deaths=len(deaths)-wave_deaths,failed_casts=failed_casts-wave_failed_casts)
+    max_t=limit if waves==1 else waves*limit+sum(gaps)*4+waves
     for t in range(1,max_t+1):
         if not alive():break
         if waves==1:
@@ -288,10 +320,10 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         elif not live():
             if rest_until is None:
                 completed+=1
-                wave_results.append(dict(wave=completed,cleared=True,start_tick=wave_start,end_tick=t-1,start=wave_initial,end=snapshot()))
+                wave_results.append(wave_record(completed,True,t-1))
                 if completed==waves:break
-                rest_until=t-1+rest_seconds*4
-                if rest_seconds:
+                rest_until=t-1+gaps[completed-1]*4
+                if gaps[completed-1]:
                     for a in alive():
                         m=mana_actors.get(a)
                         supplies.begin_rest(t-1,a,health[a],maximum[a],m.mana if m else None,m.maximum if m else None)
@@ -301,8 +333,8 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 supplies.end_rest();rest_until=None;resting=False
                 owner=next((a for a in tanks if health[a]>0),alive()[0])
                 wave_start=t-1;wave_initial=snapshot()
-                boss=Mob(-completed,boss_hp,12.,table(owner),boss_hp,owner,True,next_hit=wave_start+8,next_cast=wave_start+60)
-                mobs.append(boss)
+                wave_mob_start=len(mobs);wave_deaths=len(deaths);wave_failed_casts=failed_casts
+                boss=spawn_wave(completed,owner,wave_start)
                 phase=0;hazards=[];boss_swings=0;stacks.clear()
                 for a in tanks:last_hit[a]=-1000
         if waves>1 and not resting and t-wave_start>limit:break
@@ -450,14 +482,14 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                         # Single-tank dungeon: periodic heavy strike, no accumulating swap penalty.
                         n=.13*hp*scale*(1+.08*phase)*(1.6 if boss_swings%6==0 else 1)
                     else:n=.13*hp*scale*(1+.08*phase)*(1+.12*max(0,stacks[victim]-1))
-                else:n=.065*hp*scale
+                else:n={"ordinary":.045,"elite":.11}.get(e.kind,.065)*hp*scale
                 injure(victim,n)
                 e.next_hit=t+8
             if e.cast_end and t>=e.cast_end:
                 failed_casts+=1
-                for a in alive():injure(a,.055*hp*scale*(1+.10*phase),False)
+                for a in alive():injure(a,({"ordinary":.035,"elite":.075}.get(e.kind,.055))*hp*scale*(1+.10*phase),False)
                 e.cast_end=0
-            elif not e.cast_end and t>=max(e.next_cast,e.lock):
+            elif e.can_cast and not e.cast_end and t>=max(e.next_cast,e.lock):
                 e.cast_end=t+12;e.next_cast=t+(60 if e.boss else 80)
         if mechanics=="role" and boss.hp>0:
             if (t-wave_start)%64==0:
@@ -497,7 +529,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     if waves>1 and completed<waves and rest_until is None:
         cleared=not live()
         completed+=int(cleared)
-        wave_results.append(dict(wave=len(wave_results)+1,cleared=cleared,start_tick=wave_start,end_tick=t,start=wave_initial,end=snapshot()))
+        wave_results.append(wave_record(len(wave_results)+1,cleared,t))
     complete=not live() if waves==1 else completed==waves
     for a,m in casters.items():
         assert abs(m.maximum+m.gained-m.spent-m.mana)<1e-5 and 0<=m.mana<=m.maximum+1e-8
@@ -528,7 +560,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                     "healing":round(getattr(adapters.get(a),"healing",0),2),
                     "absorbed":round(getattr(adapters.get(a),"absorbed",0),2),
                     "actions":dict(getattr(adapters.get(a),"uses",getattr(adapters.get(a),"casts",{})))} for a in sorted(actors)}
-    return dict(waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
+    return dict(route=route,rest_plan=gaps,waves_requested=waves,waves_completed=completed if waves>1 else int(complete),wave_results=wave_results,rest_seconds=rest_seconds,level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,gear_health=gear_health,gear_output=gear_output,actor_state=actor_state,
                 mechanics=mechanics,placement=placement,seed=seed,hazard_hits=hazard_hits,hazard_avoids=hazard_avoids,cleared=complete,clean_clear=complete and not deaths,time=t/4,boss_remaining_pct=round(100*boss.hp/boss.maximum,2),
                 deaths=len(deaths),death_order=deaths,tank_deaths=sum(a in tanks for a,_ in deaths),
                 mage_mana=mana(casters.values()),priest_mana=mana([p for a,p in mana_actors.items() if a in healer_ids]),
