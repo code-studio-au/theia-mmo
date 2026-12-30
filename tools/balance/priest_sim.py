@@ -78,6 +78,7 @@ class Priest:
     cleanses: int = 0
     resisted: int = 0
     hostile_interrupts: int = 0
+    consumable_heal_bonus: float = 0.
 
     def __post_init__(self):
         if self.path not in PATHS:raise ValueError("invalid Priest path")
@@ -107,7 +108,7 @@ class Priest:
             a=="Renewing Shelter" and self.trait("Sanctuary",2,1) or
             a=="Admonishing Ray" and self.trait("Penitent",0,0) or
             a=="Weight of Doubt" and self.trait("Penitent",2,0)):v*=1.15
-        return v
+        return v*(1+self.consumable_heal_bonus) if a not in OFFENSE else v
 
     def cost(self,a):
         factor=1.
