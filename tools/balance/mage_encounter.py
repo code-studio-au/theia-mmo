@@ -7,6 +7,8 @@ from mage_utility import DATA as EXTRA
 from threat_sim import Table,damage_threat
 from warrior_sim import rank_base
 from priest_sim import Priest
+from consumables import Consumables
+from threat_sim import heal_threat
 D={**CORE}
 for a,(g,w,c,cd,cast) in EXTRA.items():D[a]=(g,w,c,cast,cd)
 # Canonical numbers for the approved rank gates, before experimental cost discount.
@@ -32,7 +34,7 @@ class Mob:
     pattern:int=0
     burn:list=field(default_factory=list)
     heat:list=field(default_factory=list)
-def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0,0),lead=2.,adaptive=True,priest=False,seed=0,priest_path="Mender",offensive=False,priest_mana=1.,mage_mana=1.,initial_hp=(1.,1.,1.),affliction=False,waves=1,rest=0.,priest_talents=None):
+def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0,0),lead=2.,adaptive=True,priest=False,seed=0,priest_path="Mender",offensive=False,priest_mana=1.,mage_mana=1.,initial_hp=(1.,1.,1.),affliction=False,waves=1,rest=0.,priest_talents=None,consumables="none",potion_stock=3):
     if waves<1 or rest<0:raise ValueError("invalid endurance scenario")
     if priest and not duo:raise ValueError("Priest requires party")
     if any(not 0<=x<=1 for x in (priest_mana,mage_mana,*initial_hp)):
@@ -50,6 +52,7 @@ def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0
     regen=max(.005,min(.03,.015+.00004*(spirit-pool/4)))
     actors={"mage","tank"} if duo else {"mage"}
     if healer:actors.add("priest")
+    supplies=Consumables(L,actors,consumables,potion_stock) if consumables!="none" else None
     def spawn(wave,now):
         return [Mob(wave*3000+i,ehp*scale,12+i*(6 if spread else 1.5),Table({"tank" if duo else "mage":F(0)},"tank" if duo else "mage",eligible=set(actors),melee={"tank"} if duo else set()),ward=ehp*.12 if i==0 and L>=12 and count>1 else 0,next_hit=now+8,next_cast=now+16) for i in range(count)]
     mobs=spawn(0,0)
@@ -64,10 +67,22 @@ def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0
     def gain(n):
         nonlocal mana,gained
         d=min(maxm-mana,n);mana+=d;gained+=d
+    def use_supplies(resting=False,begin=False):
+        nonlocal th,mh
+        if not supplies:return
+        for a in supplies.actors:
+            h,hmax,m,mmax=(th,hp,None,None) if a=="tank" else (mh,maxhp,mana,maxm) if a=="mage" else (healer.hp,healer.maxhp,healer.mana,healer.maximum)
+            if begin:supplies.begin_rest(t,a,h,hmax,m,mmax);continue
+            restore,resource=supplies.recover(t,a,h,hmax,m,mmax) if resting else supplies.potion(t,a,h,hmax,m,mmax)
+            if a=="tank":th+=restore
+            elif a=="mage":mh+=restore;gain(resource)
+            else:healer.hp+=restore;healer.gain(resource)
+            if restore and not resting:
+                heal_threat([e.table for e in live()],a,a,F(str(restore)))
     def hit(e,v,actor="mage"):
         nonlocal mage_dmg,tank_dmg,priest_dmg
         if e.hp<=0:return
-        v*=.8;absorb=min(e.ward,v*.8);e.ward-=absorb
+        v*=.8*(1+supplies.output_bonus(actor,t) if supplies else 1);absorb=min(e.ward,v*.8);e.ward-=absorb
         n=min(e.hp,v-absorb);e.hp-=n;e.root=e.distract=0
         damage_threat(e.table,actor,F(str(n)),F(3,2) if actor=="tank" else F(1))
         if actor=="mage":mage_dmg+=n
@@ -158,6 +173,7 @@ def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0
                 if completed==waves:break
                 resume=t+round(rest*4)
                 if rest:
+                    use_supplies(resting=True,begin=True)
                     # No new actions or passive health regen during recovery.
                     # Cancel casts without refunds; existing Priest ticks continue.
                     pending=None
@@ -167,13 +183,21 @@ def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0
                         healer.pending=None
             if t<resume:
                 gain(.04*maxm/4)
+                use_supplies(resting=True)
                 if healer:
                     health={"tank":th,"mage":mh,"priest":healer.hp}
+                    if supplies:
+                        for actor,queue in healer.afflictions.items():
+                            if any(when==t for when,n in queue):supplies.interrupt(actor)
                     healer.tick(t,health,{"tank":hp,"mage":maxhp,"priest":healer.maxhp},[],allow_cast=False,regen=.04)
                     th,mh,healer.hp=health["tank"],health["mage"],health["priest"]
                 continue
+            if supplies and rest:use_supplies(resting=True)
             mobs=spawn(completed,t);resume=None
+            if supplies:supplies.end_rest()
         gain(regen*maxm/4)
+        use_supplies()
+        if healer and supplies:healer.consumable_heal_bonus=supplies.output_bonus("priest",t)
         for e in live():
             for attr in ("burn","heat"):
                 queue=getattr(e,attr)
@@ -303,6 +327,7 @@ def simulate(L,path,alloc,count=1,scale=1.,duo=False,spread=False,talents=(0,0,0
             break
     assert abs(mage_initial+gained-spent-mana)<1e-5 and mana>=0
     result=dict(level=L,path=path,allocation=alloc,count=count,scale=scale,duo=duo,spread=spread,lead=lead,adaptive=adaptive,cleared=not live(),mage_alive=mh>0,tank_alive=th>0,time=t/4,mana_pct=round(mana/maxm*100,2),mage_hp_pct=round(mh/maxhp*100,2),tank_hp_pct=round(th/hp*100,2),tank_aggro_pct=round(100*tank_ticks/max(1,tank_ticks+mage_ticks+priest_ticks),2),mage_damage=round(mage_dmg,2),tank_damage=round(tank_dmg,2),ticks=ticks,interrupts=interrupts,uses=";".join(sorted(uses)))
+    if supplies:result["consumables"]=supplies.report()
     if waves>1:
         result.update(cleared=completed==waves,waves_cleared=completed,wave_report=report,rest=rest,min_mage_mana=round(100*minmana/maxm,2))
     if healer:
