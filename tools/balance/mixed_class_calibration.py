@@ -19,6 +19,7 @@ def build(size,tanks,heals,dps):
 LINEUPS={
 "5_baseline":(5,build(5,["Bastion"],["Mender"],["Emberwright","Frostbinder","Arcanist"])),
 "5_melee":(5,build(5,["Oathguard"],["Grovekeeper"],["Wildheart","Cutthroat","Stoneward"])),
+"5_warrior":(5,build(5,["Bastion"],["Mender"],["Breaker","Skirmisher","Emberwright"])),
 "5_summons":(5,build(5,["Ironhide"],["Spiritweaver"],["Binder","Bonecaller","Beastwarden"])),
 "5_caster":(5,build(5,["Bastion"],["Lightwarden"],["Hexwright","Plaguewright","Ruinweaver"])),
 "5_control":(5,build(5,["Ironhide"],["Sanctuary"],["Nightblade","Saboteur","Trailkeeper"])),
