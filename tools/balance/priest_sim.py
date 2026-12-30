@@ -296,9 +296,10 @@ class Priest:
         def add(names,who=actor):rot.extend((a,who) for a in names)
         if caster and caster.table.victim==self.actor_id and not self.still_until>t:
             add(["Still Mind"],self.actor_id)
+        penitent_group=not solo and self.path=="Penitent" and offensive
         if ratio<.45:
             if injured>=2:add(["Life's Refuge","Sanctuary Unbroken"])
-            if solo and ratio>.28 and self.mana/self.maximum<.40:add(["Gentle Mend"])
+            if (solo or penitent_group) and ratio>.28 and self.mana/self.maximum<.40:add(["Gentle Mend"])
             add(["Urgent Restoration"])
         for x in alive:
             if self.afflictions.get(x):add(["Cleanse Affliction"],x)
@@ -311,10 +312,15 @@ class Priest:
         if ratio>.70 and self.mana/self.maximum<(.65 if solo else .45) and (not solo or target is None):add(["Repose"],self.actor_id)
         if offensive and target is not None and (solo or self.path=="Penitent" or ratio>.94):
             if caster:add(["Rebuke Thought"],caster)
-            if solo and self.mana/self.maximum<.45:add(["Lifeward Bolt"],target)
+            if (solo or penitent_group) and self.mana/self.maximum<.45:add(["Lifeward Bolt"],target)
             if self.path=="Penitent" and self.marks.get(target.id,0)<=t:add(["Weight of Doubt"],target)
             add(["Final Reproof","Piercing Litany","Admonishing Ray","Binding Ray","Lifeward Bolt"],target)
         for a,who in rot:
+            # When an ally is injured, retain one legal economical heal's Mana.
+            # Interrupts retain their ordinary priority; no damage coefficient changes.
+            if (penitent_group and a in OFFENSE and a!="Rebuke Thought" and ratio<.75
+                and self.gate(a) and self.gate("Gentle Mend")
+                and self.mana-self.cost(a)<self.cost("Gentle Mend")):continue
             if self.start(t,a,who,health,mobs):
                 if not DATA[a][3] or a=="Living Aegis":self.effect(t,a,who,health,maximum,tables,mobs,hit)
                 break

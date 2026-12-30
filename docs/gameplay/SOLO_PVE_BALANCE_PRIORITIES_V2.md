@@ -247,3 +247,5 @@ replays and recovery are kept separate.
 | Stormcaller | 28→3 | 0→0 | 11→0 | 3→0 |
 | Trailkeeper | 8→8 | 0→0 | 9→9 | 0→0 |
 | Wildheart | 0→0 | 0→0 | 2→2 | 0→0 |
+
+Follow-up executed in [group and solo pack calibration V3](PVE_GROUP_AND_PACK_FOLLOWUP_V3.md).

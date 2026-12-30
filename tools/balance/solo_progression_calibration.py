@@ -99,7 +99,7 @@ def adapter_case(cls,path,l,seed,profile,g,stress=None):
         if cls=="Rogue":p.tick(t,health[a],hmax,mobs,hit,in_combat=in_combat)
         elif cls=="Ranger":p.tick(t,health[a],hmax,mobs,hit,heal,in_combat=in_combat)
         elif cls=="Necromancer":p.tick(t,health[a],hmax,mobs,hit,solo=True)
-        elif cls=="Warlock":p.tick(t,health[a],hmax,mobs,hit)
+        elif cls=="Warlock":p.tick(t,health[a],hmax,mobs,hit,solo=True)
         elif cls=="Priest":
             p.hp=health[a];p.tick(t,health,maximum,tables,mobs,hit,offensive=True,regen=.01+g.regen_delta,solo=True);p.hp=health[a]
         elif cls=="Shaman":

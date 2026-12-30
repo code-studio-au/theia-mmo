@@ -211,7 +211,7 @@ class Warlock:
         actual=self.strike(t,e,n,hit,pet=a=="Binding Command",ability=a,inherited=inherited)
         if a=="Cinder Hex" and actual>0:self.marks[e.id]=t+40
         return True
-    def tick(self,t,hp,hmax,mobs,hit,coordinated=True):
+    def tick(self,t,hp,hmax,mobs,hit,coordinated=True,solo=False):
         if hp<=0:return
         self.gain((.011+getattr(self,"gear_regen_delta",0))*self.maximum/4)
         if self.charges and t-self.last_gain>=60:
@@ -241,9 +241,11 @@ class Warlock:
         if not target or t<self.gcd:return
         rot=[]
         def add(*ns,e=target):rot.extend((a,e) for a in ns)
-        if hp/hmax<.55 and (t>=self.ward[1] or not self.ward[0]):add("Protective Circle",e=None)
+        early_pack=solo and self.level<25 and len(live)>1
+        if hp/hmax<(.75 if early_pack else .55) and (t>=self.ward[1] or not self.ward[0]):add("Protective Circle",e=None)
         if hp/hmax<.45 and not target.boss:add("Binding Knot")
         if self.mana<.25*self.maximum and (target.boss or hp/hmax>.8):add("Quiet Bargain",e=None)
+        if early_pack and self.path=="Binder" and not self.pet_hp:add("Bound Manifestation",e=None)
         if target.hp>targets(self.level)[3]*3:add("Lingering Brand")
         if t>=self.marks.get(target.id,0):add("Cinder Hex")
         if self.path=="Binder":

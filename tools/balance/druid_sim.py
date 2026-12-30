@@ -245,7 +245,7 @@ class Druid:
         if self.path=="Wildheart" and self.form=="wild" and own<.35 and self.mana>.20*self.maximum:add("Wild Shape",e=None)
         if self.path=="Ironhide" and self.form=="ironhide" and not tanking and own<.40 and self.mana>.20*self.maximum:add("Ironhide Form",e=None)
         under_pressure=tanking and target is not None and target.table.victim==self.actor_id and own<.85
-        if (own<(.82 if solo and self.path=="Ironhide" and len(live)>1 else .65) or under_pressure) and t>=self.guard[1]:
+        if (own<(.92 if solo and self.path=="Ironhide" and len(live)>1 and self.level<25 else .82 if solo and self.path=="Ironhide" and len(live)>1 else .65) or under_pressure) and t>=self.guard[1]:
             if self.path=="Ironhide":
                 if own<.45:add("Ancient Hide",e=None)
                 add("Stonebark",e=None)

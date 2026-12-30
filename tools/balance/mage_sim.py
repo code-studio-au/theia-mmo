@@ -181,8 +181,11 @@ def simulate(l,path,alloc,profile="melee",talents=(0,0,0,0),pulls=1, tuning=None
                 if l>=4 and (distance<=3 or enemy_cast) and hp/hpmax<(.65 if solo_policy and mana/mmax<.45 else .85) and (shield<=0 or t>=shield_until):rotation+=["Glacial Ward","Pattern Shield"] if path=="Frostbinder" else ["Pattern Shield"]
                 if mana/mmax<(.45 if solo_policy else .3) and (distance>3 or t<root_until) and not enemy_cast and (not solo_policy or remaining==1):rotation.append("Quiet Study")
                 if stress and remaining>1 and distance<=20 and abs(distance-others_distance)<=5 and (not solo_policy or mana/mmax>.40):rotation.append("Prism Burst")
-                if not burn or not burn.remaining:rotation.append("Kindle")
-                if solo_policy and mana/mmax<.45:rotation.append("Arc Spark")
+                # Avoid spending on a long periodic effect when an endurance/pack
+                # target is nearly dead. Preserve single-pull outcome controls.
+                pressured_solo=solo_policy and stress and (stress.pulls>1 or stress.count>1)
+                if (not burn or not burn.remaining) and (not pressured_solo or enemy>base(l,"Arc Spark",sp)*.8*1.5):rotation.append("Kindle")
+                if solo_policy and mana/mmax<(.60 if pressured_solo and l>=48 and remaining==1 else .45):rotation.append("Arc Spark")
                 if profile=="melee" and distance>3 and t>=slow_until:rotation.append("Rime Thread")
                 if path=="Emberwright":
                     if len([i for i in cinders if t-i<=80])>=2:rotation.append("Crown of Embers")

@@ -252,7 +252,7 @@ class Necromancer:
         if coordinated and casting:add("Sever Link",e=casting)
         if solo and len(live)>1 and self.level<=24 and self.path=="Bonecaller" and not self.primary() and hp/hmax>.35:
             add("Raise Husk",e=None)
-        if hp/hmax<(.70 if solo and len(live)>1 and self.level<=24 and self.path=="Mortuary" else .55) and (t>=self.ward[1] or self.ward[0]<=0):
+        if hp/hmax<(.75 if solo and len(live)>1 and self.level<=24 and self.path=="Mortuary" else .55) and (t>=self.ward[1] or self.ward[0]<=0):
             add("Ossuary Guard","Hollow Shell","Grave Ward",e=None)
         if t>=self.marks.get(target.id,0):add("Mortality Mark")
         if not self.primary() and (self.path=="Bonecaller" or hp/hmax<.65):add("Raise Husk",e=None)
