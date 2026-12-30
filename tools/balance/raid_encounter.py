@@ -16,6 +16,7 @@ from ranger_sim import Ranger,PATHS as RANGER_PATHS
 from necromancer_sim import Necromancer,PATHS as NECRO_PATHS
 from warlock_sim import Warlock,PATHS as WARLOCK_PATHS
 from shaman_sim import Shaman,PATHS as SHAMAN_PATHS
+from druid_sim import Druid,PATHS as DRUID_PATHS
 from threat_sim import Table,damage_threat,heal_threat
 from consumables import Consumables
 
@@ -68,7 +69,8 @@ def roster(size):
         groups.append(group)
     return groups,tanks,healers,mages
 
-def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None):
+def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,mechanics="legacy",placement="spread",paladin_role=None,melee_downtime=0.,rogue_path=None,ranger_path=None,ranged_movement=0.,necro_path=None,warlock_path=None,shaman_path=None,druid_path=None):
+    if druid_path is not None and (druid_path not in DRUID_PATHS or any(x is not None for x in (shaman_path,warlock_path,necro_path,rogue_path,ranger_path,paladin_role))):raise ValueError("invalid Druid substitution")
     if shaman_path is not None and (shaman_path not in SHAMAN_PATHS or any(x is not None for x in (warlock_path,necro_path,rogue_path,ranger_path,paladin_role))):raise ValueError("invalid Shaman substitution")
     if warlock_path is not None and (warlock_path not in WARLOCK_PATHS or any(x is not None for x in (necro_path,rogue_path,ranger_path,paladin_role))):raise ValueError("invalid Warlock substitution")
     if necro_path is not None and (necro_path not in NECRO_PATHS or rogue_path is not None or ranger_path is not None or paladin_role is not None):raise ValueError("invalid Necromancer substitution")
@@ -91,6 +93,9 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     for i,a in enumerate(non_tanks):
         coords[a]=(float((i%6)*5-12),float((i//6)*5-8)) if placement=="spread" else (float((i%3)-1),float((i//3)%3-1))
     pal_id=tanks[0] if paladin_role=="Oathguard" else healer_ids[0] if paladin_role=="Lightwarden" else mage_ids[0] if paladin_role=="Dawnsworn" else None
+    druid_id=tanks[0] if druid_path=="Ironhide" else healer_ids[0] if druid_path=="Grovekeeper" else mage_ids[0] if druid_path else None
+    if druid_path=="Wildheart":positions[druid_id]=12.;coords[druid_id]=(12.,6.)
+    druids={druid_id:Druid(level,druid_path,druid_id,seed,group=next(set(g) for g in groups if druid_id in g),positions=positions)} if druid_id else {}
     shaman_id=healer_ids[0] if shaman_path=="Spiritweaver" else mage_ids[0] if shaman_path else None
     if shaman_path=="Stoneward":positions[shaman_id]=12.;coords[shaman_id]=(12.,6.)
     shamans={shaman_id:Shaman(level,shaman_path,shaman_id,seed,group=next(set(g) for g in groups if shaman_id in g),positions=positions)} if shaman_id else {}
@@ -108,9 +113,9 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         if pal_id not in tanks:coords[pal_id]=(12.,6.)
     paladins={pal_id:Paladin(level,paladin_role,pal_id,seed,group=next(set(g) for g in groups if pal_id in g),positions=positions)} if pal_id else {}
     priests={a:Priest(level,seed+i,"Mender" if i%2==0 else "Sanctuary",
-                      positions=positions,actor_id=a,group=set(groups[i])) for i,a in enumerate(healer_ids) if a!=pal_id and a!=shaman_id}
-    casters={a:Caster(("Emberwright","Frostbinder","Arcanist")[i%3],maxmana(level),maxmana(level)) for i,a in enumerate(mage_ids) if a!=pal_id and a!=rogue_id and a!=ranger_id and a!=necro_id and a!=warlock_id and a!=shaman_id}
-    supplies=Consumables(level,actors,mode,potion_stock=12,mana_users=(set(healer_ids+mage_ids)|set(paladins))-set(rogues)-set(rangers))
+                      positions=positions,actor_id=a,group=set(groups[i])) for i,a in enumerate(healer_ids) if a!=pal_id and a!=shaman_id and a!=druid_id}
+    casters={a:Caster(("Emberwright","Frostbinder","Arcanist")[i%3],maxmana(level),maxmana(level)) for i,a in enumerate(mage_ids) if a!=pal_id and a!=rogue_id and a!=ranger_id and a!=necro_id and a!=warlock_id and a!=shaman_id and a!=druid_id}
+    supplies=Consumables(level,actors,mode,potion_stock=12,mana_users=(set(healer_ids+mage_ids)|set(paladins)|set(druids))-set(rogues)-set(rangers))
     momentum={a:0 for a in tanks};tank_gcd={a:0 for a in tanks};tank_ready={a:{} for a in tanks}
     tank_guard={a:0 for a in tanks}
     damage=Counter();deaths=[];stacks=Counter();last_hit={a:-1000 for a in tanks}
@@ -123,7 +128,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     limit=(150 if size==5 else 220)*4
     def table(owner):
         alive={a for a in actors if health[a]>0}
-        return Table({owner:F(0)} if owner in alive else {},owner if owner in alive else None,eligible=alive,melee=(set(tanks)|set(paladins)|set(rogues))&alive)
+        return Table({owner:F(0)} if owner in alive else {},owner if owner in alive else None,eligible=alive,melee=(set(tanks)|set(paladins)|set(rogues)|({druid_id} if druid_path=="Wildheart" else set()))&alive)
     boss=Mob(0,boss_hp,12.,table(tanks[0]),boss_hp,tanks[0],True)
     mobs=[boss]
     for r in rogues.values():
@@ -150,6 +155,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         if a in casters:casters[a].pending=None
         if a in warlocks:warlocks[a].die()
         if a in shamans:shamans[a].die()
+        if a in druids:druids[a].die()
         if a in necros:
             necros[a].constructs.clear();necros[a].dots.clear();necros[a].ring=None
         for p in paladins.values():
@@ -162,6 +168,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
         incoming_total+=n
         floor=.2*n
         reduction=.30 if (a in tanks or a in paladins) and physical else .20 if (a in rogues or a in rangers or a in shamans) and physical else .10 if physical else 0.
+        if a in druids and physical:reduction=.30 if druids[a].form=="ironhide" else .20
         if a in tanks and t<tank_guard[a]:reduction=1-(1-reduction)*.8
         resolved=max(floor,n*(1-reduction))
         active=[(max(0,p.wards.get(a,(0,0))[0]) if t<p.wards.get(a,(0,0))[1] else 0,
@@ -172,6 +179,9 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
             if health[owner]>0:
                 pool,pct=p.protection(t,a);active.append((pool,pct*resolved,owner,p))
         for owner,p in shamans.items():
+            if health[owner]>0:
+                pool,pct=p.protection(t,a);active.append((pool,pct*resolved,owner,p))
+        for owner,p in druids.items():
             if health[owner]>0:
                 pool,pct=p.protection(t,a);active.append((pool,pct*resolved,owner,p))
         if active:
@@ -232,7 +242,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 phase+=1;summon()
         # Consumables and caster Mana pools are independent per player.
         for a in alive():
-            m=casters.get(a) or priests.get(a) or paladins.get(a) or necros.get(a) or warlocks.get(a) or shamans.get(a)
+            m=casters.get(a) or priests.get(a) or paladins.get(a) or necros.get(a) or warlocks.get(a) or shamans.get(a) or druids.get(a)
             h,r=supplies.potion(t,a,health[a],maximum[a],m.mana if m else None,m.maximum if m else None)
             health[a]+=h
             if h:heal_threat([e.table for e in live()],a,a,F(str(h)))
@@ -248,6 +258,19 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                     if p.start(t,"Call to Duty",boss,health,live()):
                         p.effect(t,"Call to Duty",boss,health,maximum,[e.table for e in live()],live(),lambda e,n,m:hit(e,n,a,m))
                         swaps+=1;boss.owner=a
+                continue
+            if a in druids:
+                p=druids[a]
+                if coordinated and swap and boss.hp>0 and boss.table.victim in tanks and boss.table.victim!=a and stacks[boss.table.victim]>=3 and stacks[a]==0:
+                    if p.apply(t,"Guarding Growl",boss,health,maximum,[e.table for e in live()],live(),lambda e,n,m:hit(e,n,a,m)):swaps+=1
+                owned=[e for e in live() if e.owner==a]
+                if not owned:owned=[e for e in live() if not e.boss] or live()
+                # An off-tank may attack for threat but cannot taunt the boss outside the explicit swap gate.
+                target=max(owned,key=lambda e:(e.table.victim!=a,max(e.table.threat.values(),default=0)-e.table.threat.get(a,0),-e.id))
+                p.consumable_heal_bonus=supplies.output_bonus(a,t)
+                other=target.table.victim
+                hold=coordinated and target.boss and other in tanks and other!=a and target.table.threat.get(a,0)>=F(9,10)*target.table.threat.get(other,0)
+                p.tick(t,health,maximum,[e.table for e in live()],live(),lambda e,n,m:hit(e,n,a,m),allow_taunt=coordinated,target_override=target,offensive=not hold)
                 continue
             # Swap at 3 stacks, or pick up loose adds, without replacing threat logic.
             if coordinated and swap and boss.hp>0 and boss.table.victim in tanks and boss.table.victim!=a:
@@ -335,11 +358,15 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
             if health[a]>0:
                 r.consumable_heal_bonus=supplies.output_bonus(a,t)
                 r.tick(t,health,maximum,[e.table for e in live()],live(),lambda e,n:hit(e,n,a),offensive=not (r.path=="Stoneward" and t%80<round(melee_downtime*4)),coordinated=coordinated)
+        for a,r in druids.items():
+            if health[a]>0 and a not in tanks:
+                r.consumable_heal_bonus=supplies.output_bonus(a,t)
+                r.tick(t,health,maximum,[e.table for e in live()],live(),lambda e,n,m:hit(e,n,a,m),offensive=not (r.path=="Wildheart" and t%80<round(melee_downtime*4)))
         # Resolve enemy attacks against the current threat-table victim.
         for e in live():
             victim=e.table.select(t/4)
             if victim is None:continue
-            if any(health[a]>0 and t<r.controlled.get(e.id,0) for a,r in {**rogues,**necros,**warlocks}.items()):continue
+            if any(health[a]>0 and t<r.controlled.get(e.id,0) for a,r in {**rogues,**necros,**warlocks,**druids}.items()):continue
             threat_ticks["tank" if victim in tanks else "other"]+=1
             if t>=e.next_hit:
                 if e.boss:
@@ -373,6 +400,7 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                         # A movement response may cancel ordinary casts, no refund.
                         if a in warlocks:warlocks[a].cancel()
                         if a in shamans:shamans[a].pending=None
+                        if a in druids:druids[a].pending=None
                         if a in casters:casters[a].pending=None
                         if a in paladins:paladins[a].pending=None
                         if a in priests:
@@ -397,13 +425,17 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
     for r in necros.values():r.check()
     for r in warlocks.values():r.check()
     for r in shamans.values():r.check()
+    for r in druids.values():r.check()
     assert all(0<=v<=maximum[a]+1e-8 for a,v in health.items())
     assert all(0<=v<=100 for v in momentum.values())
     mana=lambda xs:round(statistics.median(100*x.mana/x.maximum for x in xs),2)
     return dict(level=level,size=size,scale=scale,mode=mode,coordinated=coordinated,swap=swap,
                 mechanics=mechanics,placement=placement,seed=seed,hazard_hits=hazard_hits,hazard_avoids=hazard_avoids,cleared=not live(),clean_clear=not live() and not deaths,time=t/4,boss_remaining_pct=round(100*boss.hp/boss.maximum,2),
                 deaths=len(deaths),death_order=deaths,tank_deaths=sum(a in tanks for a,_ in deaths),
-                mage_mana=mana(casters.values()),priest_mana=mana(list(priests.values())+[p for a,p in paladins.items() if a in healer_ids]+[p for a,p in shamans.items() if a in healer_ids]),
+                mage_mana=mana(casters.values()),priest_mana=mana(list(priests.values())+[p for a,p in paladins.items() if a in healer_ids]+[p for a,p in shamans.items() if a in healer_ids]+[p for a,p in druids.items() if a in healer_ids]),
+                druid_path=druid_path,druid_damage=round(damage[druid_id],2) if druid_id else 0,
+                druid_healing=round(druids[druid_id].healing,2) if druid_id else 0,druid_absorbed=round(druids[druid_id].absorbed,2) if druid_id else 0,
+                druid_mana=round(100*druids[druid_id].mana/druids[druid_id].maximum,2) if druid_id else None,druid_instinct=druids[druid_id].instinct if druid_id else None,druid_uses=dict(druids[druid_id].uses) if druid_id else {},
                 shaman_path=shaman_path,shaman_damage=round(damage[shaman_id],2) if shaman_id else 0,
                 shaman_healing=round(shamans[shaman_id].healing,2) if shaman_id else 0,shaman_absorbed=round(shamans[shaman_id].absorbed,2) if shaman_id else 0,
                 shaman_mana=round(100*shamans[shaman_id].mana/shamans[shaman_id].maximum,2) if shaman_id else None,shaman_resonance=shamans[shaman_id].resonance if shaman_id else None,shaman_uses=dict(shamans[shaman_id].uses) if shaman_id else {},
@@ -427,9 +459,9 @@ def simulate(level,size,scale=1.,mode="none",coordinated=True,seed=0,swap=True,m
                 paladin_healing=round(paladins[pal_id].healing,2) if pal_id else 0,
                 paladin_absorbed=round(paladins[pal_id].absorbed,2) if pal_id else 0,
                 paladin_alive=health[pal_id]>0 if pal_id else None,
-                healing=round(sum(p.healing for p in [*priests.values(),*paladins.values(),*shamans.values()]),2),
-                overhealing=round(sum(p.overhealing for p in [*priests.values(),*paladins.values(),*shamans.values()]),2),
-                absorbed=round(sum(p.absorbed for p in [*priests.values(),*paladins.values(),*shamans.values()]),2),
+                healing=round(sum(p.healing for p in [*priests.values(),*paladins.values(),*shamans.values(),*druids.values()]),2),
+                overhealing=round(sum(p.overhealing for p in [*priests.values(),*paladins.values(),*shamans.values(),*druids.values()]),2),
+                absorbed=round(sum(p.absorbed for p in [*priests.values(),*paladins.values(),*shamans.values(),*druids.values()]),2),
                 interrupts=interrupts+sum(r.interrupts for r in [*rogues.values(),*rangers.values(),*necros.values(),*shamans.values()]),failed_casts=failed_casts,swaps=swaps,adds=add_count,adds_killed=add_kills,
                 tank_aggro_pct=round(100*threat_ticks["tank"]/max(1,sum(threat_ticks.values())),2),
                 damage=round(sum(damage.values()),2),actor_damage={a:round(damage[a],2) for a in sorted(actors)},supplies=supplies.report())
