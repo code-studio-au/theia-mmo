@@ -33,6 +33,10 @@ async fn stalled_database_coalesces_bounded_jobs_flushes_latest_and_reports_back
     publisher.publish(&[record]).unwrap();
     let deadline = Instant::now() + Duration::from_millis(350);
     loop {
+        transaction
+            .query_one("SELECT pg_stat_clear_snapshot()", &[])
+            .await
+            .unwrap();
         let blocked:bool=transaction.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='theia-development-persistence' AND wait_event_type='Lock')",&[]).await.unwrap().get(0);
         if blocked {
             break;
@@ -141,6 +145,10 @@ async fn stalled_database_coalesces_bounded_jobs_flushes_latest_and_reports_back
     publisher.publish(&[cancelled]).unwrap();
     let deadline = Instant::now() + Duration::from_millis(350);
     loop {
+        transaction
+            .query_one("SELECT pg_stat_clear_snapshot()", &[])
+            .await
+            .unwrap();
         let blocked:bool=transaction.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='theia-development-persistence' AND wait_event_type='Lock')",&[]).await.unwrap().get(0);
         if blocked {
             break;
@@ -167,6 +175,44 @@ async fn stalled_database_coalesces_bounded_jobs_flushes_latest_and_reports_back
     assert_eq!(store.load(binding, world).await.unwrap(), Some(committed));
     assert!(publisher.publish(&[cancelled]).is_err());
     store.close().await.unwrap();
+    drop(admin);
+    driver.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires owned PostgreSQL; stress profile also checks a partial commit"]
+async fn failed_final_transaction_cannot_acknowledge_the_roster() {
+    let count = theia_core::party::MAX_ACTORS.min(9);
+    let (url, admin, driver) = support::owned().await;
+    let realm = RealmId::random();
+    let mut store = Store::connect_loopback(&url, realm).await.unwrap();
+    let mut rows = Vec::new();
+    for _ in 0..count {
+        let binding = Binding {
+            character: CharacterId::random(),
+            owner: OwnerId::random(),
+        };
+        let mut row = store
+            .seed(
+                binding,
+                [73; 32],
+                GlobalPosition::new([8060., -17., 8000.]).unwrap(),
+            )
+            .await
+            .unwrap();
+        row.sequence = 1;
+        rows.push(row);
+    }
+    rows[count - 1].binding.owner = OwnerId::random();
+    let (publisher, worker) = Worker::start(store);
+    let status = worker.subscribe_status();
+    publisher.publish(&rows).unwrap();
+    assert!(worker.shutdown().await.is_err());
+    let last = status.borrow();
+    assert!(last.failed);
+    assert_eq!(last.completed_generation, 0);
+    assert_eq!(last.committed_records, if count > 8 { 8 } else { 0 });
+    drop(last);
     drop(admin);
     driver.await.unwrap().unwrap();
 }

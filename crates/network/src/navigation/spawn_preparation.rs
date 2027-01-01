@@ -29,6 +29,8 @@ pub struct Prepared {
     points: Vec<GlobalPosition>,
     patches: Vec<std::sync::Arc<crate::procedural::Patch>>,
     access_identity: Option<[u8; 32]>,
+    // Derived only. Never included in population or route identities.
+    group_spacing: Option<field::Spacing>,
 }
 impl Check {
     pub fn report(&self) -> &serde_json::Value {
@@ -51,15 +53,17 @@ impl Prepared {
         {
             return Err("Additional creatures exceed the checked world population budget".into());
         }
-        for point in &extra.points {
-            let [x, _, z] = point.metres();
-            if self.points.iter().any(|other| {
-                let [ox, _, oz] = other.metres();
-                (x - ox).hypot(z - oz) < INTER_GROUP_SPACING
-            }) {
-                return Err("Additional creatures overlap another checked spawn".into());
+        // The checked group already owns its internal spacing. Use the same
+        // horizontal grid as field admission for inter-group separation rather
+        // than comparing every new point with every existing point.
+        let spacing = self.group_spacing.get_or_insert_with(|| {
+            let mut index = field::Spacing::new(INTER_GROUP_SPACING);
+            for &point in &self.points {
+                index.insert(point);
             }
-        }
+            index
+        });
+        spacing.append_group(&extra.points)?;
         let start = self.points.len();
         self.points.extend(extra.points);
         for patch in extra.patches {
@@ -149,13 +153,8 @@ impl<'a> Checks<'a> {
                 "Spawn collision checks currently require the development capsule profile".into(),
             );
         }
-        let tiles = navigation
-            .manifest()
-            .tiles
-            .iter()
-            .map(|t| navigation.tile(t.id))
-            .collect::<Result<Vec<_>>>()?;
-        let query = std::sync::Arc::new(query::Query::new(&tiles)?);
+        let (tiles, query) = query::Query::load(navigation)?;
+        let query = std::sync::Arc::new(query);
         Ok(Self {
             store,
             navigation: navigation.identity(),
@@ -180,9 +179,66 @@ impl<'a> Checks<'a> {
         Grounding::shared(self.store, &self.patches)
     }
     pub(crate) fn route(&self, points: &[[f64; 3]]) -> Result<Vec<GlobalPosition>> {
-        GroundedRoutes::new(self.query.clone(), self.grounding_shared()).route(points)
+        super::authored_checks::checked_travel(self.store, self.navigation, points, || {
+            GroundedRoutes::new(self.query.clone(), self.grounding_shared()).route(points)
+        })
     }
     pub(crate) fn group(
+        &self,
+        request: &spawn_candidates::Request,
+    ) -> Result<(Check, GroundedRoutes<'a>)> {
+        use theia_core::{coordinates::ChunkId, preparation};
+        if !preparation::active() {
+            return self.search_group(request);
+        }
+        request.validate()?;
+        let key = ("group-1", self.store.identity(), self.navigation, request);
+        let (feet, owners, report) = preparation::cached("placement", key, || {
+            let (checked, _) = self.search_group(request)?;
+            let feet: Vec<_> = checked.prepared.points.iter().map(|p| p.metres()).collect();
+            let owners: Vec<_> = checked
+                .prepared
+                .patches
+                .iter()
+                .map(|p| [p.owner.x, p.owner.z])
+                .collect();
+            Result::Ok((feet, owners, checked.report))
+        })?;
+        if feet.len() > request.count || owners.len() > 15_625 {
+            return Err("Invalid prepared group bounds".into());
+        }
+        let mut ground = self.grounding_shared();
+        for [x, z] in owners {
+            ground.patch(ChunkId { x, z })?;
+        }
+        let mut points: Vec<GlobalPosition> = Vec::with_capacity(feet.len());
+        for [x, y, z] in feet {
+            let point = GlobalPosition::new([x, y, z]).ok_or("Invalid prepared group foot")?;
+            if !request.volume.contains(point)
+                || points.iter().any(|p| {
+                    let [a, _, b] = p.metres();
+                    (x - a).hypot(z - b) < request.minimum_spacing_metres
+                })
+            {
+                return Err("Prepared group violates placement rules".into());
+            }
+            ground.patch(crate::procedural::owner(point).ok_or("Invalid group owner")?)?;
+            points.push(point);
+        }
+        let prepared = Prepared {
+            source: self.store.identity(),
+            navigation: self.navigation,
+            request: request.clone(),
+            points,
+            patches: ground.patches(),
+            access_identity: None,
+            group_spacing: None,
+        };
+        let routes = GroundedRoutes::new(self.query.clone(), ground);
+        Ok((Check { prepared, report }, routes))
+    }
+
+    fn search_group(
         &self,
         request: &spawn_candidates::Request,
     ) -> Result<(Check, GroundedRoutes<'a>)> {
@@ -287,6 +343,7 @@ impl<'a> Checks<'a> {
                 source: store.identity(),
                 navigation: self.navigation,
                 access_identity: None,
+                group_spacing: None,
                 request: request.clone(),
                 patches: grounding.patches(),
                 points: accepted

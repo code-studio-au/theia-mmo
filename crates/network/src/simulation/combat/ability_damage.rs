@@ -337,8 +337,20 @@ impl Profile {
             .recipes
             .recipe(ability)
             .ok_or("Unknown ability-damage recipe")?;
-        let starting =
-            super::level::scaled(self.starting(recipe, draws.base)?, draws.attack_level, 1500)?;
+        let starting = if let Some(skill) = theia_core::abilities::warrior::skill(ability.as_str())
+        {
+            let Recipe::WeaponSpecial { damage, .. } = recipe else {
+                return Err("Warrior requires a weapon recipe".into());
+            };
+            let rank = skill.rank(draws.attack_level).saturating_sub(1);
+            damage.training_damage(
+                draws.base,
+                self.physical().stats().player().attack_power(),
+                skill.bonuses[rank],
+            )?
+        } else {
+            super::level::scaled(self.starting(recipe, draws.base)?, draws.attack_level, 1500)?
+        };
         let player = self.physical().stats().player().physical();
         let defender = self
             .physical()

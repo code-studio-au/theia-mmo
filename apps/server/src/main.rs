@@ -1,20 +1,34 @@
 mod field_routes;
 mod persistence;
+#[cfg(feature = "r17l-stress")]
+mod r17l_stress;
+mod startup;
 use std::{net::SocketAddr, path::PathBuf};
 use theia_network::{Result, server, tls};
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let arguments: Vec<_> = std::env::args().skip(1).collect();
-    if arguments
-        .first()
-        .is_some_and(|arg| arg == "--prepare-field-routes")
+    let started = std::time::Instant::now();
+    let profile = std::env::var_os("THEIA_STARTUP_PROFILE").is_some();
+    let milestone = |name: &str| {
+        if profile {
+            println!("startup_ms {name} {}", started.elapsed().as_millis());
+        }
+    };
+    let mut arguments: Vec<_> = std::env::args().skip(1).collect();
+    if let Some(command @ ("--prepare-field-routes" | "--prepare-field-routes-v2")) =
+        arguments.first().map(String::as_str)
     {
         let [_, package] = arguments.as_slice() else {
-            return Err("Usage: theia-server --prepare-field-routes PACKAGE_DIRECTORY".into());
+            return Err(format!("Usage: theia-server {command} PACKAGE_DIRECTORY").into());
         };
-        return field_routes::prepare(std::path::Path::new(package));
+        return field_routes::prepare(
+            std::path::Path::new(package),
+            command == "--prepare-field-routes-v2",
+        );
     }
+    let preparation = startup::configure(&mut arguments)?;
+    println!("server_release={}", theia_server::SERVER_RELEASE);
     theia_network::simulation::population::configuration::validate_launch(&arguments)?;
     let mut args = arguments.into_iter();
     let bind: SocketAddr = args
@@ -89,6 +103,8 @@ async fn main() -> Result<()> {
     let mut origin = None;
     let mut replication_span = None;
     let mut world = theia_network::simulation::World::default();
+    // R17L hosted default. Explicit --tick-hz still overrides this.
+    assert!(world.set_tick_rate(theia_core::time::TickRate::Hz20));
     while let Some(option) = args.next() {
         match option.as_str() {
             "--test-players" => {
@@ -240,7 +256,9 @@ async fn main() -> Result<()> {
             }
             "--dev-tour" => {dev_tour=true;}
             "--authored-world" => { if world_selected {return Err("Choose one world".into());} world_selected=true; graybox=true;
-                terrain_source=theia_network::procedural::Source::Authored(std::sync::Arc::new(theia_network::authored_world::Store::open(&PathBuf::from(args.next().ok_or("Missing authored world directory")?))?)); }
+                milestone("terrain_start");
+                terrain_source=theia_network::procedural::Source::Authored(std::sync::Arc::new(theia_network::authored_world::Store::open(&PathBuf::from(args.next().ok_or("Missing authored world directory")?))?));
+                milestone("terrain_collision"); }
             "--saved-terrain" => { if world_selected {return Err("Choose one world".into());} world_selected=true; graybox=true;
                 terrain_source=theia_network::procedural::Source::Saved(std::sync::Arc::new(theia_network::saved_terrain::Store::open(&PathBuf::from(args.next().ok_or("Missing saved terrain directory")?))?)); }
             "--graybox-world" => { if world_selected {return Err("Choose one world".into());} world_selected=true; graybox=true; }
@@ -291,6 +309,21 @@ async fn main() -> Result<()> {
             _ => return Err("Expected --terrain-world or --chunk-world <directory>, --tick-hz <20|30|60> or --renet-tickets <fresh-directory>".into()),
         }
     }
+    // Cargo can unify features from another package. An expanded-capacity
+    // binary must never serve account sessions or bind a public interface.
+    if theia_network::wire::MAX_PLAYERS > 8
+        && (!cfg!(feature = "r17l-stress")
+            || !bind.ip().is_loopback()
+            || dev_persistence
+            || dev_relays.is_some()
+            || if account_login {
+                std::env::var_os("R17L_LOAD").is_none()
+            } else {
+                tickets.is_none()
+            })
+    {
+        return Err("Stress builds require loopback tickets or offline simulation".into());
+    }
     if test_players.is_some()
         && (tickets.is_none()
             || account_login
@@ -309,6 +342,9 @@ async fn main() -> Result<()> {
         && (!journal_mode || quest_catalog.is_none() || item_catalog.is_none())
     {
         return Err("Fixed quest rewards require journal, quest and item catalogues".into());
+    }
+    if preparation.is_some() && (!account_login || population_config.is_none()) {
+        return Err("Offline preparation requires an account population".into());
     }
     if status_catalog.is_some() && (character_stats.is_none() || combat_catalog.is_none()) {
         return Err("Statuses require combat and character stats".into());
@@ -361,6 +397,7 @@ async fn main() -> Result<()> {
     } else if dev_tour || dev_speed != 1. || dev_spawn != [8000., 8000.] {
         return Err("Developer travel requires --graybox-world".into());
     }
+    milestone("world");
     if predicted {
         world.enable_prediction()?;
     }
@@ -391,7 +428,9 @@ async fn main() -> Result<()> {
                 .procedural()
                 .ok_or("Population requires authored terrain")?
                 .source;
+            milestone("population_start");
             let loaded = field_routes::load(&path, source)?;
+            milestone("population_loaded");
             if loaded.definition().aggro().is_some()
                 && (creature_retaliation.is_none() || player_respawn.is_none())
             {
@@ -410,6 +449,7 @@ async fn main() -> Result<()> {
             } else {
                 world.enable_defined_population(prepared, binding)?
             };
+            milestone("actors");
             println!(
                 "development_population count={} respawn_ms={respawn_ms}",
                 targets.len()
@@ -718,6 +758,7 @@ async fn main() -> Result<()> {
         );
     }
     // Validate world options before opening an endpoint.
+    milestone("contacts_start");
     match (dialogue_catalog, guide_position) {
         (Some(path), Some(placement)) if graybox && (account_login || tickets.is_some()) => {
             use std::io::Read;
@@ -754,7 +795,8 @@ async fn main() -> Result<()> {
             );
         }
     }
-    let account_issuer = account_login
+    milestone("contacts");
+    let account_issuer = (account_login && preparation.is_none())
         .then(|| std::env::var("THEIA_OIDC_ISSUER"))
         .transpose()
         .map_err(|_| "Account login requires THEIA_OIDC_ISSUER")?;
@@ -982,6 +1024,7 @@ async fn main() -> Result<()> {
                     q.stages()
                         .any(|s| s.objectives().iter().any(|o| o.follow().is_some()))
                 }) {
+                    milestone("follow_start");
                     world.prepare_follow_quests(
                         wire.catalog(),
                         follow_navigation
@@ -989,6 +1032,7 @@ async fn main() -> Result<()> {
                             .ok_or("Follow quests require installed navigation")?,
                         &follow_destinations,
                     )?;
+                    milestone("follow");
                 }
                 let wire = std::sync::Arc::new(wire);
                 if profile.hash() != wire.hash() {
@@ -1093,6 +1137,21 @@ async fn main() -> Result<()> {
         if tickets.is_some() || dev_persistence || chunk_stream || !graybox || !predicted {
             return Err("Account login requires bound predicted terrain and excludes development ticket/persistence overrides".into());
         }
+        milestone("registries");
+        if std::env::var_os("THEIA_STARTUP_PINS").is_some() {
+            let expected = std::env::var("THEIA_STARTUP_WORLD")?;
+            if world.identity() != field_routes::parse_pin(&expected)? {
+                return Err("Prepared world differs from release identity".into());
+            }
+        }
+        if startup::finish(preparation)? {
+            println!("startup_prepared world={:?}", world.identity());
+            return Ok(());
+        }
+        #[cfg(feature = "r17l-stress")]
+        if std::env::var_os("R17L_LOAD").is_some() {
+            return r17l_stress::run(&mut world);
+        }
         let realm = theia_persistence::RealmId::parse(
             &std::env::var("THEIA_DEV_REALM_ID")
                 .unwrap_or_else(|_| "74686569-6100-0000-0000-000000000007".into()),
@@ -1100,7 +1159,9 @@ async fn main() -> Result<()> {
         .ok_or("Invalid account realm UUID")?;
         let url = std::env::var("THEIA_DATABASE_URL")
             .map_err(|_| "Account login requires THEIA_DATABASE_URL")?;
+        milestone("persistence_start");
         let store = theia_persistence::Store::connect_loopback(&url, realm).await?;
+        milestone("persistence");
         let config = theia_server::accounts::Config {
             session_seconds: std::env::var("THEIA_ACCOUNT_SESSION_SECONDS")
                 .ok()

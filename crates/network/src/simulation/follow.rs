@@ -39,6 +39,9 @@ impl Authority {
     pub(super) fn leave(&mut self, actor: u64) {
         self.actors.remove(&actor);
     }
+    pub(super) fn moving_contacts(&self, actor: u64) -> impl Iterator<Item = &ContentId> {
+        self.actors.get(&actor).into_iter().flat_map(|m| m.keys())
+    }
     pub(super) fn position(
         &self,
         actor: u64,

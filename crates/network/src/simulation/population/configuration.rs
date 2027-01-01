@@ -86,32 +86,43 @@ impl Inputs {
         let root = path
             .parent()
             .ok_or("Population configuration has no directory")?;
-        let document: Document =
-            serde_json::from_slice(&crate::content::read_bounded(&path, MAX_BYTES)?)?;
+        let config = crate::content::read_bounded(&path, MAX_BYTES)?;
+        let document: Document = serde_json::from_slice(&config)?;
         if !matches!(
             (document.schema, document.access_path),
             (1, None) | (2, Some(_)) | (3 | 4, _)
         ) {
             return Err("Unsupported population configuration schema".into());
         }
-        let zone = theia_zone::Zone::load_with_ground(
+        // Digest exactly the bytes we parse, even if staging paths change.
+        let bytes = crate::content::read_bounded(
             &contained(root, &document.zone)?,
-            store.imported().map(|ground| &***ground),
+            theia_zone::MAX_DOCUMENT_BYTES,
         )?;
+        let ground = store.imported().map(|ground| &***ground);
+        let zone = theia_zone::Zone::from_json_with_ground(&bytes, ground)?;
+        let zone_hash = crate::terrain::sha256(&bytes);
+        drop(bytes);
+        let mut profile = theia_core::preparation::Profile::start();
         let creature_bytes = crate::content::read_bounded(
             &contained(root, &document.creature)?,
             creatures::MAX_PROFILE_BYTES as u64,
         )?;
         let definition = creatures::Definition::from_json(&creature_bytes)?;
         // Refuse unresolved behavior/model/count before opening navigation.
-        authoring::binding(&zone, document.group, definition.clone())?;
+        let primary = zone
+            .spawn_groups
+            .iter()
+            .find(|g| g.id == document.group && g.enabled)
+            .ok_or("Missing or disabled primary spawn group")?;
+        authoring::group_binding(primary, definition.clone())?;
         let nav =
             navigation::Store::open(&contained(root, &document.navigation)?, store.identity())?;
         let mut digest = if document.schema == 4 {
             Some(presentation::digest(
                 root,
-                &path,
-                &document,
+                &config,
+                zone_hash,
                 &zone,
                 &creature_bytes,
                 &nav,
@@ -119,7 +130,9 @@ impl Inputs {
         } else {
             None
         };
+        profile.mark("population_assets");
         let field = field::Homes::open(root, &zone, &mut digest, document.field_enemy_patrols)?;
+        profile.mark("field_proposals");
         Ok(Self {
             root: root.to_path_buf(),
             document,
@@ -142,6 +155,7 @@ pub struct Loaded {
     query: std::sync::Arc<navigation::query::Query>,
     destinations: Vec<theia_zone::markers::Marker>,
     directory: PathBuf,
+    cache_format: &'static str,
     checked_groups: Option<Vec<field_cache::Group>>,
 }
 impl Loaded {
@@ -199,6 +213,10 @@ impl Loaded {
             feet: &self.prepared.points()[start..],
         }))
     }
+    /// Report the verified artifact format used for this load.
+    pub fn field_cache_format(&self) -> &'static str {
+        self.cache_format
+    }
     fn encode_field_cache(
         &self,
         release: Option<field_cache::ReleaseHomes<'_>>,
@@ -217,7 +235,8 @@ impl Loaded {
         )
     }
     /// Editor-only admission of proposed homes in a staging directory.
-    /// The world server rechecks every published home and refuses any failure.
+    /// Full authority preparation rechecks every published home; the trusted
+    /// release cache is built only from that strict preparation.
     pub fn open_for_export(
         path: &Path,
         source: &procedural::Source,
@@ -232,6 +251,16 @@ impl Loaded {
     ) -> Result<(Self, FieldReport)> {
         let procedural::Source::Authored(store) = source else {
             return Err("Population configuration requires an authored world".into());
+        };
+        let started = std::time::Instant::now();
+        let profile = std::env::var_os("THEIA_STARTUP_PROFILE").is_some();
+        let milestone = |name: &str| {
+            if profile {
+                println!(
+                    "population_load_ms {name} {}",
+                    started.elapsed().as_millis()
+                );
+            }
         };
         let Inputs {
             root,
@@ -250,7 +279,9 @@ impl Loaded {
         {
             return Err("Field cache does not match population inputs".into());
         }
+        milestone("inputs");
         let checks = navigation::spawn_preparation::Checks::new(store, &nav)?;
+        milestone("navigation");
         let (access, access_identity) = if let Some(path_id) = document.access_path {
             let waypoints =
                 authoring::access_waypoints(&zone, document.group, path_id, document.access_from)?;
@@ -356,6 +387,7 @@ impl Loaded {
                 },
             );
         }
+        milestone("primary_escorts");
         let mut requests = Vec::new();
         for group in zone
             .spawn_groups
@@ -444,6 +476,7 @@ impl Loaded {
                 }
             }
         }
+        milestone("groups");
         let report = if let Some(homes) = field {
             let start = prepared.points().len();
             let feet = cache
@@ -458,6 +491,7 @@ impl Loaded {
             } else {
                 checks.field(&mut prepared, &homes.rows, !for_export)?
             };
+            milestone("feet");
             let wanderers = homes.bind(&mut binding, start, &report, prepared.points())?;
             if let Some(cache) = cache {
                 cache.restore(
@@ -475,6 +509,7 @@ impl Loaded {
         } else {
             FieldReport::default()
         };
+        milestone("routes");
         if prepared.points().len() - binding.wildlife.len() > crate::targeting::MAX_HOSTILES {
             return Err("Prepared wolves exceed the authoritative hostile budget".into());
         }
@@ -498,6 +533,11 @@ impl Loaded {
                 query: checks.query(),
                 destinations,
                 directory: root.to_path_buf(),
+                cache_format: match cache {
+                    Some(c) if c.has_checked_feet() => "v3",
+                    Some(_) => "v2",
+                    None => "none",
+                },
                 checked_groups,
             },
             report,

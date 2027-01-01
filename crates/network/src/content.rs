@@ -159,6 +159,20 @@ impl Manifest {
         }
         Catalog::decode(bytes)
     }
+    /// The authored store owns the immutable visual buffer. Check that exact
+    /// buffer, including embedded dependency rules, without reopening the GLB.
+    pub(crate) fn verify_authored_visual(&self, visual: &[u8]) -> Result<()> {
+        if !self.document.shared_images.is_empty()
+            || self.document.visual_bytes != visual.len() as u64
+            || self.document.visual_sha256 != sha256(visual)
+        {
+            return Err("Authored visual changed after collision admission".into());
+        }
+        if self.has_particle_catalog() {
+            shared_images::verify_embedded(visual, self.document.schema)?;
+        }
+        Ok(())
+    }
     pub fn verify_collision(&self, bytes: &[u8]) -> Result<()> {
         if bytes.len() as u64 != self.document.collision_bytes
             || sha256(bytes) != self.document.collision_sha256

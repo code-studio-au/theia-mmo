@@ -81,7 +81,16 @@ impl Binding {
     pub fn profile_identity(&self, base: [u8; 32]) -> [u8; 32] {
         let routes = self.route_identity(base);
         self.inputs.map_or(routes, |inputs| {
-            configuration::published_identity(routes, inputs)
+            let population = configuration::published_identity(routes, inputs);
+            // Observe the digests already computed at installation. Avoid
+            // serializing every excursion again just to time startup.
+            if std::env::var_os("THEIA_STARTUP_PROFILE").is_some() {
+                println!(
+                    "population_identity {}",
+                    serde_json::json!({"inputs":inputs,"routes":routes,"population":population})
+                );
+            }
+            population
         })
     }
     fn route_identity(&self, base: [u8; 32]) -> [u8; 32] {
@@ -135,9 +144,20 @@ pub(super) fn nearby(a: GlobalPosition, b: GlobalPosition) -> bool {
     (ax - bx).powi(2) + (az - bz).powi(2) <= 160_f64.powi(2)
 }
 
+#[derive(Default)]
+pub(super) struct Scratch {
+    threats: Vec<GlobalPosition>,
+    neighbours: Vec<(EntityKey, GlobalPosition)>,
+    wildlife: Vec<usize>,
+}
+struct Window {
+    used: bool,
+    slots: Vec<usize>,
+}
 /// Spawn indices stay stable across respawns. The search margin includes
 /// movement away from home, so dormant creatures never need a per-tick scan.
 pub(super) struct Field {
+    windows: BTreeMap<[i32; 4], Window>,
     start: usize,
     cells: BTreeMap<(i32, i32), Vec<usize>>,
     awake: Vec<usize>,
@@ -159,14 +179,33 @@ impl Field {
             start,
             cells,
             awake: Vec::new(),
+            windows: BTreeMap::new(),
         }
     }
-    fn near(&self, at: GlobalPosition) -> impl Iterator<Item = usize> + '_ {
+    fn bounds(at: GlobalPosition) -> [i32; 4] {
         let [x, _, z] = at.metres();
-        let range = |centre| Self::cell(centre - 288.)..=Self::cell(centre + 288.);
-        range(x).flat_map(move |cx| {
+        [
+            Self::cell(x - 288.),
+            Self::cell(x + 288.),
+            Self::cell(z - 288.),
+            Self::cell(z + 288.),
+        ]
+    }
+    fn near(&self, at: GlobalPosition) -> impl Iterator<Item = usize> + '_ {
+        let key = Self::bounds(at);
+        let cached = self.windows.get(&key).map(|window| &window.slots);
+        cached.into_iter().flatten().copied().chain(
+            cached
+                .is_none()
+                .then_some(key)
+                .into_iter()
+                .flat_map(|k| self.scan(k)),
+        )
+    }
+    fn scan(&self, [x0, x1, z0, z1]: [i32; 4]) -> impl Iterator<Item = usize> + '_ {
+        (x0..=x1).flat_map(move |cx| {
             self.cells
-                .range((cx, *range(z).start())..=(cx, *range(z).end()))
+                .range((cx, z0)..=(cx, z1))
                 .flat_map(|(_, slots)| slots.iter().copied())
         })
     }
@@ -199,6 +238,21 @@ impl World {
         let Some(field) = self.field.as_mut() else {
             return;
         };
+        // Only immutable home candidates are cached. Retain at most one window per player.
+        if crate::optimise::enabled(crate::optimise::WINDOW) {
+            for player in self.players.values() {
+                let k = Field::bounds(player.position);
+                if let Some(window) = field.windows.get_mut(&k) {
+                    window.used = true;
+                } else {
+                    let slots = field.scan(k).collect();
+                    field.windows.insert(k, Window { used: true, slots });
+                }
+            }
+            field
+                .windows
+                .retain(|_, window| std::mem::take(&mut window.used));
+        }
         let mut awake = std::mem::take(&mut field.awake);
         awake.clear();
         for player in self.players.values() {
@@ -452,69 +506,78 @@ impl World {
         };
         self.wake_population(&combat);
         let directives = combat.advance_population_pursuit(self);
-        let threats: Vec<_> = if self
+        let mut scratch = std::mem::take(&mut self.population_scratch);
+        let Scratch {
+            threats,
+            neighbours,
+            wildlife,
+        } = &mut scratch;
+        threats.clear();
+        neighbours.clear();
+        wildlife.clear();
+        if self
             .population_binding
             .as_ref()
             .is_some_and(|binding| !binding.wildlife.is_empty())
         {
-            self.players
-                .iter()
-                .filter(|&(&id, _)| combat.player_alive(id))
-                .map(|(_, actor)| actor.position)
-                .chain(
-                    self.awake_population_slots(self.population_motion.len())
-                        .map(|slot| &self.population_motion[slot])
-                        .filter(|actor| {
-                            actor.kind.hunts_wildlife()
-                                && self.targets.contains_key(&actor.key.entity.value())
-                                && self.awake_near(actor.position())
-                        })
-                        .map(motion::Actor::position),
-                )
-                .collect()
-        } else {
-            Vec::new()
-        };
+            threats.extend(
+                self.players
+                    .iter()
+                    .filter(|&(&id, _)| combat.player_alive(id))
+                    .map(|(_, actor)| actor.position)
+                    .chain(
+                        self.awake_population_slots(self.population_motion.len())
+                            .map(|slot| &self.population_motion[slot])
+                            .filter(|actor| {
+                                actor.kind.hunts_wildlife()
+                                    && self.targets.contains_key(&actor.key.entity.value())
+                                    && self.awake_near(actor.position())
+                            })
+                            .map(motion::Actor::position),
+                    ),
+            );
+        }
         self.combat = Some(combat);
-        let neighbours: Vec<_> = directives
-            .iter()
-            .filter_map(|(key, directive)| {
-                matches!(
-                    directive.mode,
-                    theia_core::pursuit::Mode::Chase | theia_core::pursuit::Mode::Attack
-                )
-                .then(|| {
-                    self.population_actor(*key)
-                        .map(|actor| (*key, actor.position()))
-                })
-                .flatten()
+        neighbours.extend(directives.iter().filter_map(|(key, directive)| {
+            matches!(
+                directive.mode,
+                theia_core::pursuit::Mode::Chase | theia_core::pursuit::Mode::Attack
+            )
+            .then(|| {
+                self.population_actor(*key)
+                    .map(|actor| (*key, actor.position()))
             })
-            .collect();
+            .flatten()
+        }));
         let mut actors = std::mem::take(&mut self.population_motion);
         for (key, directive) in directives {
             if let Some(&slot) = self.population_slots.get(&key.entity.value()) {
-                actors[slot].advance(self, directive, &neighbours);
+                actors[slot].advance(self, directive, neighbours);
             }
         }
         if let Some(binding) = self.population_binding.as_ref() {
-            let wildlife = binding
-                .wildlife
-                .range(..self.field_start())
-                .map(|(&slot, _)| slot)
-                .chain(
-                    self.awake_field_slots()
-                        .filter(|slot| binding.wildlife.contains_key(slot)),
-                )
-                .collect::<Vec<_>>();
-            for slot in wildlife {
+            wildlife.extend(
+                binding
+                    .wildlife
+                    .range(..self.field_start())
+                    .map(|(&slot, _)| slot)
+                    .chain(
+                        self.awake_field_slots()
+                            .filter(|slot| binding.wildlife.contains_key(slot)),
+                    ),
+            );
+            for &slot in wildlife.iter() {
                 let actor = &mut actors[slot];
                 if self.targets.contains_key(&actor.key.entity.value())
                     && self.awake_near(actor.position())
                 {
-                    let directive = actor.wildlife_directive(&threats);
+                    let directive = actor.wildlife_directive(threats);
                     actor.advance(self, directive, &[]);
                 }
             }
+        }
+        if crate::optimise::enabled(crate::optimise::SCRATCH) {
+            self.population_scratch = scratch;
         }
         self.population_motion = actors;
     }
@@ -613,6 +676,8 @@ impl World {
             .iter()
             .copied()
             .filter(|point| homes.insert(crate::procedural::owner(*point)))
+            // Preserve ordinary streaming for any home without its own patch.
+            .filter(|point| !runtime.pin_population_home(*point))
             .collect();
         self.population = Some(prepared);
         Ok(keys)

@@ -39,8 +39,8 @@ impl AccountAdmissions for CreditAdmissions {
             lease: Box::new(CreditLease(self.ports[id as usize - 1].clone())),
         }))
     }
-    fn retained_positions(&self) -> Result<[Option<GlobalPosition>; 8]> {
-        Ok([None; 8])
+    fn retained_positions(&self) -> Result<[Option<GlobalPosition>; crate::wire::MAX_PLAYERS]> {
+        Ok([None; crate::wire::MAX_PLAYERS])
     }
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

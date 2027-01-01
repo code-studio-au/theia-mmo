@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 bevy = { workspace = true, features = ["std"] }
 avian3d.workspace = true
+base64 = "=0.22.1"
 theia-core.workspace = true
 theia-zone = { path = "../zone" }
 renet.workspace = true
@@ -46,4 +47,6 @@ name = "review_quest_update"
 test = true
 
 [features]
+r17l-qualify = []
+r17l-stress = ["theia-core/r17l-stress"]
 quest-playthrough = []

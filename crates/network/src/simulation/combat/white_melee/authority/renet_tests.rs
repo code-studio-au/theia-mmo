@@ -52,8 +52,8 @@ impl AccountAdmissions for Policy {
             lease: Box::new(Lease(self.0.clone())),
         }))
     }
-    fn retained_positions(&self) -> Result<[Option<GlobalPosition>; 8]> {
-        Ok([None; 8])
+    fn retained_positions(&self) -> Result<[Option<GlobalPosition>; crate::wire::MAX_PLAYERS]> {
+        Ok([None; crate::wire::MAX_PLAYERS])
     }
 }
 struct Stop(watch::Sender<bool>);
@@ -580,7 +580,7 @@ async fn ordinary_presentation_backpressure_disconnects_instead_of_dropping_fact
         failed
             .error
             .unwrap()
-            .contains("Combat presentation queue full or closed")
+            .contains("Combat presentation queue full")
     );
     stop.send_replace(true);
     peer.finish(true).await;

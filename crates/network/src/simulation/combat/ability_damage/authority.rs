@@ -294,6 +294,11 @@ impl Authority {
         self.commit_membership(membership);
         self.commit_credit(credit);
         self.ability_damage.as_mut().unwrap().commit(plan);
+        if result.damage.health_lost > 0
+            && let Some(skill) = theia_core::abilities::warrior::skill(hit.ability.as_str())
+        {
+            self.landed(actor.entity.value(), world.tick, world.rate, skill.gain);
+        }
         Ok(())
     }
     pub(in crate::simulation::combat) fn resolve_ability_damage(

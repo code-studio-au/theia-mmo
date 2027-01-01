@@ -11,7 +11,11 @@ use theia_core::coordinates::{ChunkId, GlobalPosition};
 type PatchSlot = Arc<OnceLock<std::result::Result<Arc<procedural::Patch>, String>>>;
 /// Lifetime limited to one verified admission. Parallel groups can build
 /// distinct owners without holding the index lock while loading geometry.
-pub(super) type SharedPatches = Mutex<BTreeMap<ChunkId, PatchSlot>>;
+#[derive(Default)]
+pub(super) struct SharedPatches {
+    owners: Mutex<BTreeMap<ChunkId, PatchSlot>>,
+    tiles: procedural::TileCache,
+}
 
 pub struct Grounding<'a> {
     store: &'a Store,
@@ -36,6 +40,7 @@ impl<'a> Grounding<'a> {
         if let std::collections::btree_map::Entry::Vacant(entry) = self.patches.entry(id) {
             let patch = if let Some(cache) = self.shared.upgrade() {
                 let slot = cache
+                    .owners
                     .lock()
                     .map_err(|_| "Grounding cache lock poisoned")?
                     .entry(id)
@@ -43,7 +48,7 @@ impl<'a> Grounding<'a> {
                     .clone();
                 slot.get_or_init(|| {
                     self.store
-                        .patch(id)
+                        .patch_shared(id, Some(&cache.tiles))
                         .map(Arc::new)
                         .map_err(|e| e.to_string())
                 })
@@ -143,7 +148,9 @@ pub fn grounded_route(
     if let Some(query) = &navigation.prepared {
         // The population verified every tile once. Each guide still gets a
         // fresh grounding context and continuous capsule clearance checks.
-        return GroundedRoutes::new(query.clone(), Grounding::new(world)).route(waypoints);
+        return checked_travel(world, navigation.identity(), waypoints, || {
+            GroundedRoutes::new(query.clone(), Grounding::new(world)).route(waypoints)
+        });
     }
     // Reading each tile below verifies its digest, source and agent.
     let tiles = navigation
@@ -154,6 +161,29 @@ pub fn grounded_route(
         .collect::<Result<Vec<_>>>()?;
     let query = Query::new(&tiles)?;
     GroundedRoutes::new(std::sync::Arc::new(query), Grounding::new(world)).route(waypoints)
+}
+
+/// Only after checking the source and navigation tile set. Follow policy,
+/// marker selection and process-local collision coverage remain live.
+pub(super) fn checked_travel(
+    world: &Store,
+    navigation: [u8; 32],
+    waypoints: &[[f64; 3]],
+    search: impl FnOnce() -> Result<Vec<GlobalPosition>>,
+) -> Result<Vec<GlobalPosition>> {
+    if !theia_core::preparation::active() {
+        return search();
+    }
+    let key = ("route-1", world.identity(), navigation, waypoints);
+    let rows = theia_core::preparation::cached("travel", key, || {
+        Result::Ok(search()?.iter().map(|p| p.metres()).collect::<Vec<_>>())
+    })?;
+    if !(2..=super::MAX_ROUTE_POINTS).contains(&rows.len()) {
+        return Err("Invalid prepared travel length".into());
+    }
+    rows.into_iter()
+        .map(|p| GlobalPosition::new(p).ok_or_else(|| "Invalid prepared travel point".into()))
+        .collect()
 }
 
 /// Keep the immutable, verified navigation mesh and the collision patches

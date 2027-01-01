@@ -1,4 +1,5 @@
 //! Bounded ephemeral informational interaction over the existing reliable channel.
+use super::RenetServer;
 use super::{Peer as RuntimePeer, ServerStats, retire_peers};
 use crate::{
     Result,
@@ -9,13 +10,14 @@ use crate::{
     simulation::World,
     wire::Welcome,
 };
-use renet::{RenetClient, RenetServer};
+use renet::RenetClient;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use theia_core::identity::{EntityId, EntityKey, WorldEpoch};
 use tokio::{sync::mpsc, time::Instant};
 
 #[derive(Default)]
 pub(super) struct Peer {
+    sample: Option<(u64, u64)>,
     view: Option<View>,
     presence: Option<Presence>,
     sent_reply: Option<Reply>,
@@ -89,6 +91,14 @@ pub(super) fn publish(
         let view = world
             .dialogue_view(peer.actor)
             .ok_or("Dialogue peer missing actor")?;
+        let sample = (world.completed_tick(), world.contact_revision());
+        if crate::optimise::enabled(crate::optimise::PUBLISH)
+            && dialogue.sample == Some(sample)
+            && dialogue.pending_reply.is_none()
+            && dialogue.view.as_ref() == Some(&view)
+        {
+            continue;
+        }
         let presence = Presence {
             actor: view.actor,
             profile_hash: profile.hash(),
@@ -121,6 +131,7 @@ pub(super) fn publish(
             slow.push(id);
             continue;
         }
+        dialogue.sample = Some(sample);
         // One ordered channel: publish the authoritative view before its reply.
         if let Some(bytes) = next_presence {
             server.send_message(id, EVENT_CHANNEL, bytes);

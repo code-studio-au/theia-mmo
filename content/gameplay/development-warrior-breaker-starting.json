@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "id": "theia.dev.ability-starting-fixture-v1",
+  "ruleset": "ability_starting_fixture_v1",
+  "weapon_definitions": "theia.dev.physical-damage-v1",
+  "recipes": [
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.slash",
+      "weapon_attack": "theia.dev.training-sword-swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 10000,
+      "flat_bonus": 5
+    },
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.driving-cut",
+      "weapon_attack": "theia.dev.training-sword-swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 17500,
+      "flat_bonus": 11
+    },
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.splintering-blow",
+      "weapon_attack": "theia.dev.training-sword-swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 14500,
+      "flat_bonus": 14
+    }
+  ]
+}

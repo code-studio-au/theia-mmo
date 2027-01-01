@@ -66,6 +66,24 @@ impl WeaponSpecial {
     pub fn weapon(self) -> Weapon {
         self.weapon
     }
+    /// Scale one second of weapon DPS and AP, then add the learned rank bonus.
+    pub fn training_damage(
+        self,
+        roll: u32,
+        attack_power: u32,
+        rank_bonus: u32,
+    ) -> Result<Amount, &'static str> {
+        let (n, d) = self
+            .weapon
+            .starting_damage(roll, attack_power)?
+            .exact_ratio();
+        Amount::ratio(
+            u128::from(n) * 1000,
+            u128::from(d) * u128::from(self.weapon.base_speed_ms()),
+        )?
+        .scale_bp(self.weapon_percent_bp)?
+        .add_flat(rank_bonus)
+    }
     pub fn starting_damage(self, roll: u32, attack_power: u32) -> Result<Breakdown, &'static str> {
         let ap_speed_ms = self.ap_speed.milliseconds(self.weapon);
         let weapon_with_ap = Weapon::new(self.weapon.range(), ap_speed_ms)
@@ -85,4 +103,15 @@ impl WeaponSpecial {
             starting,
         })
     }
+}
+
+#[test]
+fn training_special_normalizes_before_adding_rank_bonus() {
+    let weapon = Weapon::new(super::Range::new(12, 12).unwrap(), 2400).unwrap();
+    let damage = WeaponSpecial::new(weapon, ApSpeed::weapon_base(), 17500, 11).unwrap();
+    // (12 / 2.4 + 28 / 14) x 1.75 + 25
+    assert_eq!(
+        damage.training_damage(12, 28, 25).unwrap().exact_ratio(),
+        (149, 4)
+    );
 }

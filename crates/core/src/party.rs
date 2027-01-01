@@ -8,7 +8,11 @@ use std::collections::BTreeMap;
 
 pub mod marks;
 
-pub const MAX_ACTORS: usize = 8;
+pub const MAX_ACTORS: usize = if cfg!(feature = "r17l-stress") {
+    160
+} else {
+    8
+};
 pub const MAX_MEMBERS: usize = 5;
 pub const INVITATION_SECONDS: u64 = 60;
 pub const REQUEST_BURST: usize = 4;

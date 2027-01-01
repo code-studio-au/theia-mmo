@@ -90,6 +90,14 @@ fn distance(a: GlobalPosition, b: GlobalPosition) -> f64 {
         .sum::<f64>()
         .sqrt()
 }
+/// Use the same supported-ground tolerance for the final waypoint and
+/// the patrol handoff. Leash and combat ranges retain full 3D distance.
+pub fn waypoint_reached(goal: GlobalPosition, position: GlobalPosition) -> bool {
+    let a = goal.metres();
+    let b = position.metres();
+    (a[0] - b[0]).hypot(a[2] - b[2]) <= 0.1 && (a[1] - b[1]).abs() <= 0.25
+}
+
 fn valid_target(creature: EntityKey, target: Target) -> bool {
     target.alive && target.key.actor.epoch == creature.epoch && target.key.actor != creature
 }
@@ -250,11 +258,19 @@ impl State {
             return Ok(());
         }
         match self.mode {
-            Mode::Dead | Mode::Blocked => return Ok(()),
+            Mode::Dead => return Ok(()),
+            Mode::Blocked => {
+                // Retire stale path requests while blocked. On the next attempt
+                // retain the interruption point and never acquire a new target.
+                if self.expires.is_some_and(|until| now >= until) {
+                    self.evade(now)?;
+                }
+                return Ok(());
+            }
             Mode::Return => {
                 if self
                     .anchor
-                    .is_some_and(|anchor| distance(anchor, observation.position) <= 0.1)
+                    .is_some_and(|anchor| waypoint_reached(anchor, observation.position))
                 {
                     self.next_acquire = Some(self.deadline(now, self.settings.reacquire_ms)?);
                     self.mode = Mode::Patrol;
@@ -262,6 +278,7 @@ impl State {
                     self.expires = None;
                 } else if self.expires.is_some_and(|until| now >= until) {
                     self.mode = Mode::Blocked;
+                    self.expires = Some(self.deadline(now, 5000)?);
                 }
                 return Ok(());
             }

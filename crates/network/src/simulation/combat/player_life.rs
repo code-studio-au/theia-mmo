@@ -658,10 +658,17 @@ impl Combat {
             }
             let actor = self.actors.get_mut(&id).unwrap();
             actor.life.as_mut().unwrap().state = next;
-            actor.mana = self
-                .resources
-                .as_ref()
-                .map(|p| Pool::new(p.maximum_mana(), p.maximum_mana()).unwrap());
+            actor.mana = self.resources.as_ref().map(|p| {
+                Pool::new(
+                    if self.catalog.uses_momentum(actor.equipment.hand()) {
+                        0
+                    } else {
+                        p.maximum_mana()
+                    },
+                    p.maximum_mana(),
+                )
+                .unwrap()
+            });
             actor.cast = None;
             actor.queued = None;
             actor.interrupted = false;

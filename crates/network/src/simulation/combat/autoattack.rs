@@ -186,6 +186,21 @@ impl Authority {
             .get(&id)
             .and_then(|a| a.equipment.committed.clone());
         self.actor(id).equipment.observe(committed);
+        // Do not convert a full Mana bar into Momentum or reclaim spent
+        // resources by rapidly swapping kits. A rejected observation is inert.
+        let actor = self.actors.get_mut(&id).unwrap();
+        if self.catalog.warrior_training()
+            && actor.equipment.ready
+            && previous.as_ref().and_then(|(_, _, item)| item.as_ref()) != actor.equipment.hand()
+            && (self.catalog.uses_momentum(actor.equipment.hand())
+                || self
+                    .catalog
+                    .uses_momentum(previous.as_ref().and_then(|(_, _, item)| item.as_ref())))
+            && let Some(pool) = actor.mana
+        {
+            actor.mana = theia_core::resources::Pool::new(0, pool.maximum());
+            actor.momentum_until = 0;
+        }
         if self.catalog.schema() < 7 {
             return;
         }

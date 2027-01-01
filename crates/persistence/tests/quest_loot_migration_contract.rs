@@ -84,7 +84,7 @@ async fn version_thirteen_roll_and_claim_upgrade_without_changing_their_result()
         .await
         .unwrap()
         .get(0);
-    admin.batch_execute("ALTER TABLE theia.loot_rolls DROP CONSTRAINT loot_generation_snapshot, DROP COLUMN generation_eligible, DROP COLUMN generation_bag_revision, DROP COLUMN generation_journal_revision; DELETE FROM theia.schema_migrations WHERE version=14;").await.unwrap();
+    admin.batch_execute("ALTER TABLE theia.loot_rolls DROP CONSTRAINT loot_generation_snapshot, DROP COLUMN generation_eligible, DROP COLUMN generation_bag_revision, DROP COLUMN generation_journal_revision; ALTER TABLE theia.characters DROP COLUMN appearance; DELETE FROM theia.schema_migrations WHERE version>=14;").await.unwrap();
     let mut store = Store::connect_loopback(&url, realm).await.unwrap();
     let row=admin.query_one("SELECT ticket,generation_eligible,generation_bag_revision,generation_journal_revision FROM theia.loot_rolls WHERE realm_id=$1",&[&realm.value()]).await.unwrap();
     assert_eq!(row.get::<_, i32>(0), ticket);

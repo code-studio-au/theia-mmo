@@ -5,7 +5,7 @@ async fn invalid_document_open_requests_refuse_before_queue_acceptance() {
     let p = profiles();
     let who = binding();
     let world = [3; 32];
-    let (latest, _latest) = watch::channel(None);
+    let (latest, _latest) = watch::channel(Mailbox::default());
     let (accounts, _accounts) = mpsc::channel(16);
     let (inventory, mut requests) = mpsc::channel(16);
     let publisher = Publisher {

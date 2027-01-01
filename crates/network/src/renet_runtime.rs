@@ -3,6 +3,7 @@
 mod admissions;
 pub mod avatar_life;
 mod checkpoints;
+mod combat_interest;
 mod confirmation;
 pub mod creature_attacks;
 pub mod dialogue;
@@ -14,8 +15,12 @@ pub mod player_life;
 pub mod progression;
 pub mod quest_journal;
 pub mod quest_lifecycle;
+#[cfg(test)]
+mod rc_admission;
+mod target_updates;
 pub mod test_players;
 mod tickets;
+mod timing;
 use crate::{
     Result,
     client::{State, TransportStats},
@@ -25,7 +30,12 @@ use crate::{
 };
 pub use admissions::{AccountAdmissions, AdmissionLease, PlayerAdmission};
 pub use checkpoints::{ActorCheckpoint, AuthorityCheckpoint, CheckpointBridge};
-use renet::{RenetClient, RenetServer, ServerEvent};
+use renet::{RenetClient, ServerEvent};
+#[cfg(feature = "r17l-stress")]
+#[cfg_attr(test, allow(dead_code))]
+mod worker;
+#[cfg(any(not(feature = "r17l-stress"), test))]
+use renet::RenetServer;
 use renet_netcode::{ConnectToken, NetcodeServerTransport};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -42,6 +52,8 @@ use tokio::{
     sync::{Semaphore, mpsc, oneshot, watch},
     time::{Instant, MissedTickBehavior},
 };
+#[cfg(all(feature = "r17l-stress", not(test)))]
+use worker::Server as RenetServer;
 
 pub fn now() -> Result<Duration> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?)
@@ -113,6 +125,8 @@ struct Peer {
     party: parties::Peer,
     display_name: Option<theia_core::character_name::CharacterName>,
     appearance: theia_core::appearance::Appearance,
+    motion: crate::wire::packed::Sender,
+    identity_pending: Option<player_identity::Pending>,
     identity_sent: Option<crate::player_identity_wire::State>,
     avatar_life_sent: Option<crate::avatar_life_wire::Observation>,
     public_attack_sent: Option<crate::creature_attack_wire::Observation>,
@@ -144,6 +158,11 @@ struct Peer {
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct ServerStats {
+    pub movement_frames: u64,
+    pub movement_bytes: u64,
+    pub movement_max_bytes: usize,
+    pub movement_skipped: u64,
+    pub max_identity_queue_bytes: usize,
     pub party: parties::Stats,
     pub local_chat: local_chat::Stats,
     pub connection_confirmation: confirmation::Stats,
@@ -219,6 +238,7 @@ pub struct ServerStats {
     pub cast_requests_rejected: u64,
     pub cast_requests_ignored: u64,
     pub target_states_sent: u64,
+    pub target_states_deferred: u64,
     pub target_selections_accepted: u64,
     pub target_selections_rejected: u64,
     pub terrain_peak_resident: usize,
@@ -282,6 +302,9 @@ impl ServerStats {
             .max_pending_inputs
             .max(peers.values().filter(|p| p.latest.is_some()).count());
         for id in server.clients_id() {
+            self.max_identity_queue_bytes = self
+                .max_identity_queue_bytes
+                .max(CHANNEL_MEMORY_BYTES - server.channel_available_memory(id, IDENTITY_CHANNEL));
             self.max_movement_queue_bytes = self
                 .max_movement_queue_bytes
                 .max(CHANNEL_MEMORY_BYTES - server.channel_available_memory(id, MOVEMENT_CHANNEL));
@@ -679,6 +702,8 @@ fn admit_peer(
         party: parties::Peer::default(),
         display_name,
         appearance,
+        motion: Default::default(),
+        identity_pending: None,
         identity_sent: None,
         avatar_life_sent: None,
         public_attack_sent: None,
@@ -730,6 +755,16 @@ fn admit_peer(
     Ok(Some(peer))
 }
 
+// Only record the ephemeral world actor and transport metrics. Never log
+// admission data, endpoint addresses, account identifiers or message contents.
+fn log_close(server: &RenetServer, id: u64, actor: u64, cause: &'static str) {
+    let available = server.channel_available_memory(id, EVENT_CHANNEL);
+    eprintln!(
+        "peer_close actor={actor} cause={cause} event_free_bytes={available} rtt_ms={:.1}",
+        server.rtt(id) * 1000.
+    );
+}
+
 // Combat events are ordered gameplay data. A full reliable queue closes that
 // peer instead of silently dropping an event or coalescing through a death.
 fn retire_peers(
@@ -764,6 +799,7 @@ fn publish_progression(
             return Err("Earned progression owner failed".into());
         }
         if view.closed {
+            log_close(server, id, peer.actor, "progression_closed");
             retired.push(id);
             continue;
         }
@@ -805,6 +841,7 @@ fn publish_progression(
             };
             let bytes = state.encode(&owner.port.profile)?;
             if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+                log_close(server, id, peer.actor, "progression_backpressure");
                 retired.push(id);
                 continue;
             }
@@ -824,6 +861,7 @@ fn publish_progression(
             };
             let bytes = state.encode(profile)?;
             if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+                log_close(server, id, peer.actor, "quest_backpressure");
                 retired.push(id);
                 continue;
             }
@@ -834,6 +872,7 @@ fn publish_progression(
         if let Some(mode) = &mut owner.journal
             && !mode.publish(server, id, world, actor, &owner.port, stats)?
         {
+            log_close(server, id, peer.actor, "journal_backpressure");
             retired.push(id);
         }
         if let (Some(mode), Some(profile), Some(progress)) =
@@ -848,6 +887,7 @@ fn publish_progression(
                 stats,
             )?
         {
+            log_close(server, id, peer.actor, "quest_lifecycle_backpressure");
             retired.push(id);
         }
     }
@@ -920,19 +960,26 @@ fn publish_inventory(
         let Some(inventory) = &mut peer.inventory else {
             continue;
         };
+        if !inventory.needs_publication() {
+            continue;
+        }
         match inventory.view(
             world
                 .entity_key(peer.actor)
                 .ok_or("Inventory actor missing")?,
         )? {
             inventory::View::Loading => {}
-            inventory::View::Closed => retired.push(id),
+            inventory::View::Closed => {
+                log_close(server, id, peer.actor, "inventory_closed");
+                retired.push(id);
+            }
             inventory::View::State(state) => {
                 let bytes = match &inventory.port.documents {
                     Some(documents) => state.encode_with_documents(documents)?,
                     None => state.encode(&inventory.port.catalog, inventory.port.hash)?,
                 };
                 if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+                    log_close(server, id, peer.actor, "inventory_backpressure");
                     stats.inventory_backpressure_disconnects += 1;
                     retired.push(id);
                     continue;
@@ -951,6 +998,7 @@ fn publish_inventory(
                 .ok_or("Reward profile missing")?;
             let bytes = view.encode(profile.catalog(), profile.hash())?;
             if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+                log_close(server, id, peer.actor, "rewards_backpressure");
                 stats.inventory_backpressure_disconnects += 1;
                 retired.push(id);
                 continue;
@@ -1093,6 +1141,7 @@ fn publish_appearance(
         }
         let bytes = view.encode(&inventory.port.catalog, inventory.port.hash)?;
         if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+            log_close(server, id, peer.actor, "appearance_backpressure");
             stats.inventory_backpressure_disconnects += 1;
             slow.push(id);
             continue;
@@ -1118,56 +1167,76 @@ fn publish_combat_events(
         .ok_or("Combat event without catalog")?;
     let tick = world.completed_tick();
     let mut slow = Vec::new();
+    let audience: Vec<_> = events
+        .iter()
+        .map(|e| combat_interest::Audience::new(world, e))
+        .collect();
+    // Only this publication shares a catalog, tick, epoch and event array.
+    let limit = crate::combat_wire::max_batch_events(catalog);
+    let mut cache = vec![combat_interest::Encoded::default(); events.len().div_ceil(limit)];
+    let mut visible = Vec::with_capacity(events.len());
     for (&id, peer) in peers.iter_mut() {
-        let actor = world.entity_key(peer.actor);
-        let visible: Vec<_> = events
-            .iter()
-            .filter(|event| {
-                event
-                    .private_player_victim()
-                    .is_none_or(|target| Some(target) == actor)
-            })
-            .collect();
-        for chunk in visible.chunks(crate::combat_wire::max_batch_events(catalog)) {
+        let (Some(observer), Some(at)) = (
+            world.entity_key(peer.actor),
+            world.global_position(peer.actor),
+        ) else {
+            continue;
+        };
+        let selected = world.replication_target(peer.actor);
+        let party = world
+            .party_view(peer.actor)
+            .and_then(|v| v.membership.party);
+        let members = party.as_ref().map_or(&[][..], |p| p.members.as_slice());
+        visible.clear();
+        visible.extend(
+            audience.iter().enumerate().filter_map(|(index, a)| {
+                a.includes(observer, selected, members, at).then_some(index)
+            }),
+        );
+        for (chunk, slot) in visible.chunks(limit).zip(&mut cache) {
             let sequence = peer
                 .combat_event_sequence
                 .checked_add(1)
                 .ok_or("Combat event sequence exhausted")?;
-            let batch = crate::combat_wire::Batch {
-                epoch: world.epoch(),
-                sequence,
-                tick,
-                events: chunk.iter().map(|event| (*event).clone()).collect(),
-            };
-            let bytes = if let Some(profile) = world.ability_damage_profile() {
-                batch.encode_abilities(
-                    world
-                        .autoattack_catalog()
-                        .ok_or("Ability events require melee profile")?,
-                    profile,
-                )?
-            } else if let Some(profile) = world.white_melee_profile() {
-                batch.encode_white(
-                    catalog,
-                    world
-                        .autoattack_catalog()
-                        .ok_or("Ordinary events require melee profile")?,
-                    profile,
-                )?
-            } else if let Some(profile) = world.physical_damage_profile() {
-                batch.encode_physical(
-                    catalog,
-                    world
-                        .autoattack_catalog()
-                        .ok_or("Physical events require melee profile")?,
-                    profile,
-                )?
-            } else if let Some(weapons) = world.autoattack_catalog() {
-                batch.encode_melee(catalog, weapons)?
-            } else {
-                batch.encode(catalog)?
-            };
+            let bytes = slot.get_or_encode(sequence, chunk, || {
+                let batch = crate::combat_wire::Batch {
+                    epoch: world.epoch(),
+                    sequence,
+                    tick,
+                    events: chunk.iter().map(|&index| events[index].clone()).collect(),
+                };
+                let bytes = if let Some(profile) = world.ability_damage_profile() {
+                    batch.encode_abilities(
+                        world
+                            .autoattack_catalog()
+                            .ok_or("Ability events require melee profile")?,
+                        profile,
+                    )?
+                } else if let Some(profile) = world.white_melee_profile() {
+                    batch.encode_white(
+                        catalog,
+                        world
+                            .autoattack_catalog()
+                            .ok_or("Ordinary events require melee profile")?,
+                        profile,
+                    )?
+                } else if let Some(profile) = world.physical_damage_profile() {
+                    batch.encode_physical(
+                        catalog,
+                        world
+                            .autoattack_catalog()
+                            .ok_or("Physical events require melee profile")?,
+                        profile,
+                    )?
+                } else if let Some(weapons) = world.autoattack_catalog() {
+                    batch.encode_melee(catalog, weapons)?
+                } else {
+                    batch.encode(catalog)?
+                };
+                Ok(bytes)
+            })?;
             if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+                log_close(server, id, peer.actor, "combat_events_backpressure");
                 slow.push(id);
                 break;
             }
@@ -1208,6 +1277,7 @@ fn publish_status_state(
         }
         let bytes = view.encode(catalog)?;
         if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+            log_close(server, id, peer.actor, "status_backpressure");
             slow.push(id);
             continue;
         }
@@ -1242,6 +1312,7 @@ fn publish_melee_state(
         }
         let bytes = crate::combat_wire::melee::encode_state(&view, catalog)?;
         if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+            log_close(server, id, peer.actor, "melee_backpressure");
             slow.push(id);
             continue;
         }
@@ -1279,6 +1350,7 @@ fn publish_combat_state(
         }
         let bytes = view.encode(catalog)?;
         if !server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
+            log_close(server, id, peer.actor, "combat_state_backpressure");
             slow.push(id);
             continue;
         }
@@ -1292,7 +1364,7 @@ fn publish_combat_state(
 }
 #[allow(clippy::too_many_arguments)]
 async fn run_server_inner(
-    mut transport: NetcodeServerTransport,
+    transport: NetcodeServerTransport,
     mut shutdown: watch::Receiver<bool>,
     mut world: World,
     mut requests: ChunkRequests,
@@ -1309,12 +1381,34 @@ async fn run_server_inner(
     let public_presentation_enabled = world.public_creature_attack_profile().is_some()
         || world.public_population_attack_profile().is_some()
         || world.public_avatar_life_profile().is_some();
-    let mut server = RenetServer::new(if public_presentation_enabled {
+    let config = if public_presentation_enabled {
         connection_config_with_public_presentation()
     } else {
         connection_config()
-    });
+    };
+    #[cfg(feature = "r17l-stress")]
+    let config =
+        if checkpoints.is_some() && std::env::var("R17L_COMPARE_BUDGET").as_deref() == Ok("1") {
+            println!("stress_server_budget=4800");
+            renet::ConnectionConfig {
+                available_bytes_per_tick: 4800,
+                ..config
+            }
+        } else {
+            config
+        };
+    #[cfg(any(not(feature = "r17l-stress"), test))]
+    let (mut server, mut transport) = (RenetServer::new(config), transport);
+    #[cfg(all(feature = "r17l-stress", not(test)))]
+    let (mut server, mut transport) = worker::Transport::setup(
+        config,
+        transport,
+        checkpoints.is_some()
+            && authority.is_none()
+            && std::env::var("R17L_NETWORK_WORKER").as_deref() == Ok("1"),
+    )?;
     let mut stats = ServerStats::default();
+    let mut identity_tick = None;
     let mut peers = BTreeMap::<u64, Peer>::new();
     let mut pending = BTreeMap::<u64, admissions::Pending>::new();
     let mut confirmations = confirmation::Gate::default();
@@ -1328,15 +1422,33 @@ async fn run_server_inner(
     let mut last = Instant::now();
     let mut metrics = TickMetrics::default();
     let mut io_metrics = TickMetrics::default();
+    #[cfg(feature = "r17l-stress")]
+    let (mut delayed, mut expensive, mut overlapped, mut sim_end) =
+        (0u64, 0u64, 0u64, None::<Instant>);
     let mut combat_events = Vec::with_capacity(crate::simulation::combat::MAX_STEP_EVENTS);
+    let mut trace = timing::Trace::enabled();
     let wall_start = Instant::now();
     let mut previous_scheduled: Option<Instant> = None;
+    #[cfg(feature = "r17l-stress")]
+    let split = checkpoints.is_some()
+        && std::env::var("R17L_NETWORK_WORKER").as_deref() != Ok("1")
+        && std::env::var("R17L_SPLIT_STEP").as_deref() == Ok("1");
+    #[cfg(feature = "r17l-stress")]
+    let (mut in_step, mut during_misses) = (0u64, 0u64);
+    #[cfg(feature = "r17l-stress")]
+    let mut slot = Some(Box::new(world));
     let result: Result<()> = async {
-        loop { tokio::select! {
+        loop {
+        #[cfg(not(feature="r17l-stress"))]
+        let world=&mut world;
+        #[cfg(feature="r17l-stress")]
+        let world=slot.as_deref_mut().expect("world returned before dispatch");
+        tokio::select! {
             biased;
             _ = shutdown.changed() => break,
             scheduled = tick.tick() => {
                 let started = Instant::now();
+                if let Some(t)=&mut trace {t.begin(started,scheduled,peers.len());}
                 if let Some(previous) = previous_scheduled {
                     let intervals = scheduled.duration_since(previous).as_nanos() / rate.period().as_nanos();
                     stats.skipped_intervals = stats.skipped_intervals.saturating_add(intervals.saturating_sub(1) as u64);
@@ -1344,52 +1456,119 @@ async fn run_server_inner(
                 previous_scheduled = Some(scheduled);
                 let mut revoked = Vec::new();
                 for (&id, peer) in &peers {
-                    if let Some(admission) = &peer.admission && !admission.live()? { revoked.push(id); }
+                    if let Some(admission) = &peer.admission && !admission.live()? {
+                        log_close(&server, id, peer.actor, "admission_revoked");
+                        revoked.push(id);
+                    }
                 }
-                retire_peers(&mut server, &mut peers, &mut world, &revoked)?;
+                retire_peers(&mut server, &mut peers, world, &revoked)?;
                 for peer in peers.values_mut() {
                     if let Some(input) = peer.latest.take() && world.input(peer.actor, input) { stats.applied_inputs += 1; }
                 }
-                for peer in peers.values() { observe_combat_equipment(&mut world, peer); }
-                let snapshot = world.step();
-                avatar_life::publish(&mut server,&mut peers,&mut world,&mut stats)?;
-                creature_attacks::publish(&mut server,&mut peers,&mut world,&mut stats)?;
-                player_life::publish(&mut server,&mut peers,&mut world,&mut stats)?;
+                for peer in peers.values() { observe_combat_equipment(world, peer); }
+                if let Some(t)=&mut trace {t.mark(3);}
+                #[cfg(not(feature="r17l-stress"))]
+                let snapshot=if let Some(t)=&mut trace {
+                    let mut phase=3;
+                    world.step_observed(|| {phase+=1;t.mark(phase);})
+                } else {world.step()};
+                #[cfg(feature="r17l-stress")]
+                let snapshot = if split {
+                    let mut owned=slot.take().expect("one world step in flight");
+                    let mut step=tokio::task::spawn_blocking(move || {
+                        let frame=owned.step();
+                        (owned,frame)
+                    });
+                    // Renet retains inbound messages until the normal dispatch path.
+                    // Always recover the world before propagating a transport error.
+                    let mut failure=None;
+                    let (returned,frame)=loop {
+                        tokio::select! {
+                            biased;
+                            value=&mut step => break value?,
+                            due=io.tick(), if failure.is_none() => {
+                                let now=Instant::now();
+                                let delta=now.saturating_duration_since(last);
+                                last=now;
+                                server.update(delta);
+                                if let Err(e)=transport.update(delta,&mut server) {
+                                    failure=Some(e);
+                                } else {
+                                    transport.send_packets(&mut server);
+                                }
+                                let work=now.elapsed();
+                                let late=now.saturating_duration_since(due);
+                                let budget=Duration::from_millis(5);
+                                io_metrics.record_budget(budget,work,late);
+                                in_step+=1;
+                                if work+late>=budget {
+                                    during_misses+=1;
+                                    if work>=budget { expensive+=1; } else { delayed+=1; }
+                                }
+                            }
+                        }
+                    };
+                    slot=Some(returned);
+                    if let Some(e)=failure {
+                        #[cfg(test)]
+                        let e=e.into();
+                        return Err(e);
+                    }
+                    frame
+                } else {world.step()};
+                #[cfg(feature="r17l-stress")]
+                let world=slot.as_deref_mut().expect("world returned before replication");
+                if let Some(t)=&mut trace {t.mark(6);}
+                world.prepare_views();
+                avatar_life::publish(&mut server,&mut peers,world,&mut stats)?;
+                creature_attacks::publish(&mut server,&mut peers,world,&mut stats)?;
+                player_life::publish(&mut server,&mut peers,world,&mut stats)?;
                 stats.patrol = world.patrol_snapshot();
                 stats.hit_outcomes = world.combat_outcome_metrics();
                 stats.physical_damage = world.physical_damage_metrics();
                 stats.white_melee=world.white_melee_metrics();stats.ability_damage=world.ability_damage_metrics();
                 stats.projectiles = world.projectile_metrics();
-                stats.creature_pursuit = world.creature_pursuit_metrics();
-                stats.creature_threat = world.creature_threat_metrics();
-                for peer in peers.values() { admissions::capture(&world, peer)?; }
+                if !crate::optimise::enabled(crate::optimise::METRICS) {
+                    stats.creature_pursuit = world.creature_pursuit_metrics();
+                    stats.creature_threat = world.creature_threat_metrics();
+                }
+                if let Some(t)=&mut trace {t.mark(7);}
+                for peer in peers.values() { admissions::capture(world, peer)?; }
                 if let Some(bridge)=&mut checkpoints {
-                    stats.checkpoint_publications+=u64::from(bridge.capture(&world,&peers));
+                    stats.checkpoint_publications+=u64::from(bridge.capture(world,&peers));
                 }
                 if world.combat_enabled() {
                     let events = world.combat_events().to_vec();
-                    forward_reward_opportunities(&world, &peers, &mut stats, &events)?;
-                    forward_experience_opportunities(&mut world, &mut peers, &mut stats, &events)?;
-                    publish_combat_events(&mut server, &mut peers, &mut world, &mut stats, &events)?;
+                    forward_reward_opportunities(world, &peers, &mut stats, &events)?;
+                    forward_experience_opportunities(world, &mut peers, &mut stats, &events)?;
+                    publish_combat_events(&mut server, &mut peers, world, &mut stats, &events)?;
                 }
-                if world.procedural().is_some() {
-                    for (&id,peer) in &peers {server.send_message(id,MOVEMENT_CHANNEL,encode(&world.snapshot_for(peer.actor))?); if let Some(correction)=world.correction(peer.actor) {let bytes=if world.development_speed_enabled() {crate::development::encode(correction)?} else if world.classic_enabled() {crate::classic_wire::encode_correction(correction)?} else {correction.encode()?};server.send_message(id,MOVEMENT_CHANNEL,bytes);}}
-                } else {
-                    let bytes = encode(&snapshot)?;
-                    for &id in peers.keys() {server.send_message(id, MOVEMENT_CHANNEL, bytes.clone());}
+                if let Some(t)=&mut trace {t.mark(8);}
+                let grid = world.interest();
+                for (&id,peer) in &mut peers {
+                    let view=if world.procedural().is_some(){grid.view(peer.actor)}else{snapshot.clone()};
+                    let Ok(bytes)=peer.motion.encode(view,peer.actor,world.replication_target(peer.actor),grid.incoming(peer.actor)) else {
+                        log_close(&server,id,peer.actor,"movement_encoding");
+                        server.disconnect(id);
+                        continue;
+                    };
+                    if server.can_send_message(id,MOVEMENT_CHANNEL,bytes.len()){
+                        stats.movement_frames+=1;
+                        stats.movement_bytes+=bytes.len() as u64;
+                        stats.movement_max_bytes=stats.movement_max_bytes.max(bytes.len());
+                        server.send_message(id,MOVEMENT_CHANNEL,bytes);
+                    } else {stats.movement_skipped+=1;}
+                    if world.procedural().is_some() && let Some(correction)=world.correction(peer.actor) {
+                        let bytes=if world.development_speed_enabled() {crate::development::encode(correction)?} else if world.classic_enabled() {crate::classic_wire::encode_correction(correction)?} else {correction.encode()?};
+                        server.send_message(id,MOVEMENT_CHANNEL,bytes);
+                    }
                 }
+                if let Some(t)=&mut trace {t.mark(9);}
                 for (&id, peer) in &mut peers {
                     if world.targeting_enabled() {
                         let view = crate::targeting_wire::State::new(world.epoch(), snapshot.tick,
                             peer.target_sequence, peer.target_accepted, world.targeting_snapshot(peer.actor).unwrap());
-                        if peer.target_sent.as_ref().is_none_or(|old| !old.same_view(&view)) {
-                            let bytes = view.encode()?;
-                            if server.can_send_message(id, EVENT_CHANNEL, bytes.len()) {
-                                server.send_message(id, EVENT_CHANNEL, bytes);
-                                peer.target_sent = Some(view);
-                                stats.target_states_sent += 1;
-                            }
-                        }
+                        target_updates::publish(&mut server, id, &mut peer.target_sent, view, &mut stats)?;
                     }
                     if let Some(report) = &peer.pending_chunk_ack {
                         let bytes = encode(&ChunkEvent::Ack(ChunkAck::new(report, snapshot.tick)))?;
@@ -1400,17 +1579,23 @@ async fn run_server_inner(
                         }
                     }
                 }
-                publish_combat_state(&mut server, &mut peers, &mut world, &mut stats)?;
-                publish_melee_state(&mut server, &mut peers, &mut world, &mut stats)?;
-                publish_status_state(&mut server,&mut peers,&mut world,&mut stats)?;
-                dialogue::publish(&mut server,&mut peers,&mut world,&mut stats)?;
-                parties::publish(&mut server,&mut peers,&world,&mut stats.party)?;
+                publish_combat_state(&mut server, &mut peers, world, &mut stats)?;
+                world.clear_views();
+                publish_melee_state(&mut server, &mut peers, world, &mut stats)?;
+                publish_status_state(&mut server,&mut peers,world,&mut stats)?;
+                dialogue::publish(&mut server,&mut peers,world,&mut stats)?;
+                parties::publish(&mut server,&mut peers,world,&mut stats.party)?;
                 if let Some(chat)=&mut chat {
-                    chat.sync(&peers,&world)?;
+                    chat.sync(&peers,world)?;
                     chat.flush(&mut server,&peers,&mut stats.local_chat)?;
                 }
+                if let Some(t)=&mut trace {t.mark(10);}
                 stats.observe(&server, &peers);
-                metrics.record(rate, started.elapsed(), started.saturating_duration_since(scheduled));
+                let elapsed=started.elapsed();
+                metrics.record(rate, elapsed, started.saturating_duration_since(scheduled));
+                if let Some(t)=&mut trace {t.mark(11);t.finish(elapsed);}
+                #[cfg(feature = "r17l-stress")]
+                { sim_end=Some(Instant::now()); }
             }
             Some(request) = requests.0.recv() => {
                 match request {
@@ -1425,6 +1610,7 @@ async fn run_server_inner(
                 }
             }
             scheduled = io.tick() => {
+                let terrain_start=trace.as_ref().map(|_| Instant::now());
                 if let Some(authority) = &authority {
                     let retained = authority.retained_positions()?;
                     world.poll_terrain_keeping(&retained.into_iter().flatten().collect::<Vec<_>>())?;
@@ -1439,6 +1625,7 @@ async fn run_server_inner(
                     stats.terrain_resident=terrain.patches.len();
                 }
                 let current = Instant::now();
+                if let (Some(t),Some(start))=(&mut trace,terrain_start) {t.io(0,start);}
                 let delta = current.saturating_duration_since(last); last = current;
                 server.update(delta);
                 transport.update(delta, &mut server)?;
@@ -1447,12 +1634,13 @@ async fn run_server_inner(
                         ServerEvent::ClientConnected { client_id } => {
                             confirmations.connected(client_id, current, &mut server);
                         }
-                        ServerEvent::ClientDisconnected { client_id, .. } => {
+                        ServerEvent::ClientDisconnected { client_id, reason } => {
                             confirmations.disconnected(client_id);
                             pending.remove(&client_id);
-                            if let Some(bridge)=&mut checkpoints {stats.checkpoint_publications+=u64::from(bridge.capture(&world,&peers));}
+                            if let Some(bridge)=&mut checkpoints {stats.checkpoint_publications+=u64::from(bridge.capture(world,&peers));}
                             if let Some(peer) = peers.remove(&client_id) {
-                                admissions::capture(&world,&peer)?;
+                                eprintln!("peer_closed actor={} transport=renet reason={reason:?}", peer.actor);
+                                admissions::capture(world,&peer)?;
                                 world.leave(peer.actor); println!("player_leave id={} transport=renet", peer.actor);
                             }
                         }
@@ -1475,7 +1663,7 @@ async fn run_server_inner(
                         };
                         Some(position)
                     } else {checkpoints.as_ref().and_then(|b|b.position(client_id))};
-                    if let Some(peer) = admit_peer(&mut world, &mut server, client_id, restored, None, current)? {
+                    if let Some(peer) = admit_peer(world, &mut server, client_id, restored, None, current)? {
                         if let Some(bridge)=&mut checkpoints {
                             bridge.admitted(client_id);
                             println!("persistent_admit {}",serde_json::json!({"client_id":client_id,"actor":peer.actor,"epoch":world.epoch(),"position":world.global_position(peer.actor).unwrap().metres()}));
@@ -1502,22 +1690,23 @@ async fn run_server_inner(
                     let reservation = pending.remove(&id).unwrap();
                     if ready {
                         let PlayerAdmission {position, lease} = reservation.admission;
-                        if let Some(peer) = admit_peer(&mut world, &mut server, id, Some(position), Some(lease), current)? {
+                        if let Some(peer) = admit_peer(world, &mut server, id, Some(position), Some(lease), current)? {
                             stats.persistent_spawn_admissions += 1;
                             peers.insert(id, peer);
                         }
                     }
                 }
-                if let Some(chat)=&mut chat { chat.sync(&peers,&world)?; }
+                if let Some(chat)=&mut chat { chat.sync(&peers,world)?; }
+                let tail=trace.as_mut().map(|t| {t.io(1,current);Instant::now()});
                 let mut retired_combat_peers = Vec::new();
                 for (&id, peer) in &mut peers {
                     if let Some(admission) = &peer.admission && !admission.live()? {
-                        server.disconnect(id); retired_combat_peers.push(id); continue;
+                        log_close(&server, id, peer.actor, "admission_revoked"); server.disconnect(id); retired_combat_peers.push(id); continue;
                     }
                     if current.duration_since(peer.period) >= Duration::from_secs(1) { peer.period = current; peer.received = 0; peer.cast_requests = 0; peer.inventory_requests = 0; peer.lifecycle_requests = 0; }
                     if public_presentation_enabled && let Some(bytes)=server.receive_message(id, CRITICAL_PRESENTATION_CHANNEL) {
                         if crate::avatar_life_wire::is_state(&bytes) {stats.avatar_life_uploads_rejected+=1;} else {stats.public_attack_uploads_rejected+=1;}
-                        server.disconnect(id); retired_combat_peers.push(id); continue;
+                        log_close(&server, id, peer.actor, "invalid_presentation"); server.disconnect(id); retired_combat_peers.push(id); continue;
                     }
                     let mut controls = 0;
                     let mut invalid_control = false;
@@ -1528,7 +1717,7 @@ async fn run_server_inner(
                             invalid_control = true; stats.rejected_chunk_ready += 1; break;
                         }
                         if bytes.starts_with(crate::party_wire::REQUEST_TAG) {
-                            if parties::request(peer,&mut world,&bytes,&mut stats.party).is_err() {invalid_control=true;break;}
+                            if parties::request(peer,world,&bytes,&mut stats.party).is_err() {invalid_control=true;break;}
                             continue;
                         }
                         if bytes.starts_with(crate::party_wire::STATE_TAG) {
@@ -1536,7 +1725,7 @@ async fn run_server_inner(
                         }
                         if bytes.starts_with(crate::chat_wire::REQUEST_TAG) {
                             let Some(chat)=&mut chat else {stats.local_chat.disabled_uploads+=1;invalid_control=true;break;};
-                            if chat.request(peer,&world,&bytes,&mut stats.local_chat).is_err() {invalid_control=true;break;}
+                            if chat.request(peer,world,&bytes,&mut stats.local_chat).is_err() {invalid_control=true;break;}
                             continue;
                         }
                         if bytes.starts_with(crate::chat_wire::DELIVERY_TAG) || bytes.starts_with(crate::chat_wire::REPLY_TAG) {
@@ -1553,7 +1742,7 @@ async fn run_server_inner(
                         }
                         if bytes.starts_with(crate::dialogue_wire::REQUEST_TAG) {
                             let Some(dialogue)=&mut peer.dialogue else {stats.dialogue_requests_rejected+=1;invalid_control=true;break;};
-                            if dialogue.request(&mut world,peer.actor,&bytes,&mut stats,peer.progression.as_mut()).is_err() {invalid_control=true;break;}
+                            if dialogue.request(world,peer.actor,&bytes,&mut stats,peer.progression.as_mut()).is_err() {invalid_control=true;break;}
                             continue;
                         }
                         if bytes.starts_with(crate::quest_journal_wire::REQUEST_TAG) {
@@ -1561,7 +1750,7 @@ async fn run_server_inner(
                             if peer.lifecycle_requests>8 {invalid_control=true;break;}
                             let Some(owner)=&mut peer.progression else {invalid_control=true;break;};
                             let Some(mode)=&mut owner.journal else {invalid_control=true;break;};
-                            match mode.request(&world,&bytes,&owner.port) {
+                            match mode.request(world,&bytes,&owner.port) {
                                 Ok(true)=>stats.journal_requests_forwarded+=1,
                                 Ok(false)=>stats.journal_requests_ignored+=1,
                                 Err(_)=>{invalid_control=true;break;},
@@ -1573,7 +1762,7 @@ async fn run_server_inner(
                             if peer.lifecycle_requests>8 {invalid_control=true;break;}
                             let Some(owner)=&mut peer.progression else {invalid_control=true;break;};
                             let Some(mode)=&mut owner.lifecycle else {invalid_control=true;break;};
-                            match mode.request(&world,peer.actor,&bytes,&owner.port) {
+                            match mode.request(world,peer.actor,&bytes,&owner.port) {
                                 Ok(true)=>stats.lifecycle_requests_forwarded+=1,
                                 Ok(false)=>stats.lifecycle_requests_ignored+=1,
                                 Err(_)=>{invalid_control=true;break;},
@@ -1584,7 +1773,7 @@ async fn run_server_inner(
                             peer.inventory_requests+=1;
                             if peer.inventory_requests>8 {invalid_control=true;break;}
                             let Some(inventory)=&mut peer.inventory else {invalid_control=true;break;};
-                            match inventory.request_in_world(&world,peer.actor,&bytes) {
+                            match inventory.request_in_world(world,peer.actor,&bytes) {
                                 Ok(true)=>stats.inventory_requests_forwarded+=1,
                                 Ok(false)=>stats.inventory_requests_ignored+=1,
                                 Err(_)=>{invalid_control=true;break;},
@@ -1600,7 +1789,7 @@ async fn run_server_inner(
                                 Ok(command)=>command,
                                 Err(_)=>{stats.melee_requests_rejected+=1;invalid_control=true;break;}
                             };
-                            observe_combat_equipment(&mut world,peer);
+                            observe_combat_equipment(world,peer);
                             match world.request_autoattack(peer.actor,command).outcome {
                                 crate::simulation::combat::autoattack::Outcome::Ignored=>stats.melee_requests_ignored+=1,
                                 crate::simulation::combat::autoattack::Outcome::Rejected(_)=>stats.melee_requests_rejected+=1,
@@ -1618,12 +1807,17 @@ async fn run_server_inner(
                                 Ok(command)=>command,
                                 Err(_)=>{stats.cast_requests_rejected+=1;invalid_control=true;break;}
                             };
-                            observe_combat_equipment(&mut world,peer);
+                            observe_combat_equipment(world,peer);
                             let result=world.cast(peer.actor,command);
                             use crate::simulation::combat::Outcome;
                             match result.reply.outcome {
                                 Outcome::Ignored=>stats.cast_requests_ignored+=1,
-                                Outcome::Rejected(_)=>stats.cast_requests_rejected+=1,
+                                Outcome::Rejected(reason)=>{
+                                    #[cfg(feature="r17l-stress")]
+                                    println!("reject peer={id} sequence={} reason={reason:?}",result.reply.sequence);
+                                    let _ = reason;
+                                    stats.cast_requests_rejected+=1;
+                                },
                                 Outcome::Started {..} | Outcome::Queued {..}=>stats.cast_requests_accepted+=1,
                             }
                             // Route the bounded result batch after the peer loop:
@@ -1660,17 +1854,18 @@ async fn run_server_inner(
                         }
                     }
                     stats.max_control_batch = stats.max_control_batch.max(controls);
-                    if invalid_control { peer.latest = None; server.disconnect(id); if world.combat_enabled() { retired_combat_peers.push(id); } continue; }
+                    if invalid_control { peer.latest = None; log_close(&server, id, peer.actor, "invalid_control"); server.disconnect(id); if world.combat_enabled() { retired_combat_peers.push(id); } continue; }
                     let mut batch = 0;
                     for _ in 0..32 {
                         let Some(bytes) = server.receive_message(id, MOVEMENT_CHANNEL) else { break; };
                         peer.received += 1;
                         batch += 1; stats.received_inputs += 1;
-                        if peer.received > 180 { stats.rejected_inputs += 1; peer.latest = None; server.disconnect(id); break; }
+                        if peer.received > 180 { stats.rejected_inputs += 1; peer.latest = None; log_close(&server, id, peer.actor, "input_limit"); server.disconnect(id); break; }
+                        if peer.motion.acknowledge(&bytes){continue;}
                         if world.prediction_enabled() {
                             match if world.classic_enabled() {crate::classic_wire::decode_commands(&bytes)} else {crate::prediction_wire::Commands::decode(&bytes)} {
                                 Ok(packet) => {stats.queued_commands += world.command(peer.actor,&packet) as u64;}
-                                Err(_) => {stats.rejected_inputs += 1; server.disconnect(id); break;}
+                                Err(_) => {stats.rejected_inputs += 1; log_close(&server, id, peer.actor, "invalid_command"); server.disconnect(id); break;}
                             }
                             continue;
                         }
@@ -1679,7 +1874,7 @@ async fn run_server_inner(
                                 if input.epoch != world.epoch() { stats.rejected_inputs += 1; continue; }
                                 if peer.latest.is_none_or(|old| input.sequence > old.sequence) { peer.latest = Some(input); }
                             }
-                            Err(_) => { stats.rejected_inputs += 1; peer.latest = None; server.disconnect(id); break; }
+                            Err(_) => { stats.rejected_inputs += 1; peer.latest = None; log_close(&server, id, peer.actor, "invalid_input"); server.disconnect(id); break; }
                         }
                     }
                     stats.max_input_batch = stats.max_input_batch.max(batch);
@@ -1698,17 +1893,22 @@ async fn run_server_inner(
                     retired_combat_peers.extend(peers.keys().copied().filter(|id| !server.is_connected(*id)));
                     retired_combat_peers.sort_unstable(); retired_combat_peers.dedup();
                     if !combat_events.is_empty() {
-                    forward_reward_opportunities(&world,&peers,&mut stats,&combat_events)?;
-                    forward_experience_opportunities(&mut world,&mut peers,&mut stats,&combat_events)?;
+                    forward_reward_opportunities(world,&peers,&mut stats,&combat_events)?;
+                    forward_experience_opportunities(world,&mut peers,&mut stats,&combat_events)?;
                 }
-                retire_peers(&mut server,&mut peers,&mut world,&retired_combat_peers)?;
-                    if world.combat_enabled() {publish_combat_events(&mut server,&mut peers,&mut world,&mut stats,&combat_events)?;}
-                    publish_inventory(&mut server,&mut peers,&mut world,&mut stats)?;
-                    publish_progression(&mut server,&mut peers,&mut world,&mut stats)?;
-                    publish_appearance(&mut server,&mut peers,&mut world,&mut stats)?;
-                    dialogue::publish(&mut server,&mut peers,&mut world,&mut stats)?;
-                    player_identity::publish(&mut server,&mut peers,&world,&mut stats)?;
-                    parties::publish(&mut server,&mut peers,&world,&mut stats.party)?;
+                retire_peers(&mut server,&mut peers,world,&retired_combat_peers)?;
+                    if world.combat_enabled() {publish_combat_events(&mut server,&mut peers,world,&mut stats,&combat_events)?;}
+                    publish_inventory(&mut server,&mut peers,world,&mut stats)?;
+                    publish_progression(&mut server,&mut peers,world,&mut stats)?;
+                    publish_appearance(&mut server,&mut peers,world,&mut stats)?;
+                    dialogue::publish(&mut server,&mut peers,world,&mut stats)?;
+                    // Re-evaluate labels once per authority step. Do not rebuild
+                    // identical rosters on every high-frequency transport poll.
+                    if identity_tick!=Some(world.completed_tick()){
+                        player_identity::publish(&mut server,&mut peers,world,&mut stats)?;
+                        identity_tick=Some(world.completed_tick());
+                    }
+                    parties::publish(&mut server,&mut peers,world,&mut stats.party)?;
                     combat_events.clear();
                 }
                 stats.observe(&server, &peers);
@@ -1720,18 +1920,50 @@ async fn run_server_inner(
                 {updates.send_replace(Some(next));}
                 transport.send_packets(&mut server);
                 // The I/O pump has a 5ms budget, independent of simulation rate.
-                io_metrics.record_budget(Duration::from_millis(5), current.elapsed(), current.saturating_duration_since(scheduled));
+                let work=current.elapsed();
+                let late=current.saturating_duration_since(scheduled);
+                let budget=Duration::from_millis(5);
+                if let (Some(t),Some(start))=(&mut trace,tail) {t.io(2,start);}
+                io_metrics.record_budget(budget, work, late);
+                #[cfg(feature = "r17l-stress")]
+                if work+late>=budget {
+                    if work>=budget { expensive+=1; } else { delayed+=1; }
+                    if sim_end.is_some_and(|end|scheduled<=end) { overlapped+=1; }
+                }
             }
         }}
         Ok(())
     }.await;
+    #[cfg(feature = "r17l-stress")]
+    let Some(world) = slot else {
+        #[cfg(any(not(feature = "r17l-stress"), test))]
+        transport.disconnect_all(&mut server);
+        #[cfg(all(feature = "r17l-stress", not(test)))]
+        transport.finish(&mut server)?;
+        return Err(result
+            .err()
+            .unwrap_or_else(|| "simulation worker terminated before returning world".into()));
+    };
     if let Some(bridge) = &mut checkpoints {
         stats.checkpoint_publications += u64::from(bridge.capture(&world, &peers));
     }
     let final_capture = peers
         .values()
         .try_for_each(|peer| admissions::capture(&world, peer));
+    if !peers.is_empty() {
+        eprintln!(
+            "realm_close active_peers={} failed={}",
+            peers.len(),
+            result.is_err()
+        );
+    }
+    #[cfg(any(not(feature = "r17l-stress"), test))]
     transport.disconnect_all(&mut server);
+    #[cfg(all(feature = "r17l-stress", not(test)))]
+    transport.finish(&mut server)?;
+    if let Some(t) = trace {
+        t.report();
+    }
     pending.clear();
     peers.clear();
     println!(
@@ -1742,15 +1974,27 @@ async fn run_server_inner(
         metrics.max_work.as_micros(),
         metrics.max_lateness.as_micros()
     );
+    println!(
+        "movement_summary frames={} bytes={} max_bytes={} skipped={} movement_queue={} identity_queue={} event_queue={}",
+        stats.movement_frames,
+        stats.movement_bytes,
+        stats.movement_max_bytes,
+        stats.movement_skipped,
+        stats.max_movement_queue_bytes,
+        stats.max_identity_queue_bytes,
+        stats.max_event_queue_bytes
+    );
     result?;
     final_capture?;
-    if let Some(metrics) = world.creature_pursuit_metrics() {
+    stats.creature_pursuit = world.creature_pursuit_metrics();
+    stats.creature_threat = world.creature_threat_metrics();
+    if let Some(metrics) = &stats.creature_pursuit {
         eprintln!(
             "{}",
             serde_json::json!({"creature_pursuit_summary":metrics})
         );
     }
-    if let Some(metrics) = world.creature_threat_metrics() {
+    if let Some(metrics) = &stats.creature_threat {
         eprintln!("{}", serde_json::json!({"creature_threat_summary":metrics}));
     }
     if let Some(metrics) = world.creature_reset_metrics() {
@@ -1773,6 +2017,13 @@ async fn run_server_inner(
     stats.tick_hz = rate.hz();
     stats.simulation = (&metrics).into();
     stats.io = (&io_metrics).into();
+    #[cfg(feature = "r17l-stress")]
+    if checkpoints.is_some() {
+        println!("split enabled={split} network_polls={in_step} missed={during_misses}");
+        println!(
+            "pump work_over_budget={expensive} late_plus_work={delayed} due_by_sim_end={overlapped}"
+        );
+    }
     Ok(stats)
 }
 
@@ -2279,12 +2530,17 @@ async fn run_client_inner(
         "[::1]:0"
     };
     let mut transport = secure_client(UdpSocket::bind(bind)?, now()?, token)?;
-    let mut client = RenetClient::new(if public_attacks.is_some() || avatar_life.is_some() {
-        connection_config_with_public_presentation()
-    } else {
-        connection_config()
-    });
-    let mut io = tokio::time::interval(Duration::from_millis(5));
+    let config = client_connection_config(public_attacks.is_some() || avatar_life.is_some());
+    let mut client = RenetClient::new(config);
+    let period = Duration::from_millis(5);
+    #[cfg(feature = "r17l-stress")]
+    let period =
+        if address.ip().is_loopback() && std::env::var("R17L_CLIENT_10MS").as_deref() == Ok("1") {
+            Duration::from_millis(10)
+        } else {
+            period
+        };
+    let mut io = tokio::time::interval(period);
     io.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut last = Instant::now();
     let started = last;
@@ -2295,6 +2551,8 @@ async fn run_client_inner(
     let mut melee_sequence = 0u64;
     let mut melee_state: Option<crate::simulation::combat::autoattack::Snapshot> = None;
     let mut combat_event_sequence = 0u64;
+    let mut presentation_full_since = None;
+    let mut deferred_combat = None;
     let mut combat_state: Option<crate::combat_wire::State> = None;
     let mut quest_state: Option<crate::quest_wire::State> = None;
     let mut progression_state: Option<crate::progression_wire::State> = None;
@@ -2318,6 +2576,8 @@ async fn run_client_inner(
     let mut last_origin = None;
     let mut rebases = 0;
     let mut latest_tick = 0;
+    let mut motion = crate::wire::packed::Receiver::default();
+    let mut pages = player_identity::Pages::default();
     let mut correction: Option<crate::prediction_wire::Corrected> = None;
     let mut correction_received = None;
     let mut correction_ready = None;
@@ -2345,7 +2605,9 @@ async fn run_client_inner(
                 if let Some(mode)=&journal {mode.check(started.elapsed(),id.is_some(),current)?;}
                 if let Some(mode)=&lifecycle {mode.check(started.elapsed(),id.is_some(),current)?;}
                 for _ in 0..8 {
-                    let Some(bytes) = client.receive_message(EVENT_CHANNEL) else { break; };
+                    // Retry the same ordered message before reading another.
+                    // Movement and other channels still run on this poll.
+                    let Some(bytes) = deferred_combat.take().or_else(||client.receive_message(EVENT_CHANNEL)) else { break; };
                     if id.is_none() {
                         let welcome=Welcome::decode(&bytes, expected_world)?;
                         if commands.is_some() && !welcome.terrain_stream {return Err("Prediction requires streamed terrain".into());}
@@ -2430,19 +2692,6 @@ async fn run_client_inner(
                             state.send_modify(|s|{s.rewards=mode.rewards.clone();s.transport=Some(stats.clone());});
                             continue;
                         }
-                        if bytes.starts_with(crate::player_identity_wire::STATE_TAG) {
-                            let welcome=admission.as_ref().ok_or("Identity before admission")?;
-                            let view=crate::player_identity_wire::State::decode(&bytes)?;
-                            let owner=theia_core::identity::EntityKey {
-                                epoch:theia_core::identity::WorldEpoch::new(welcome.epoch).ok_or("Invalid owner epoch")?,
-                                entity:theia_core::identity::EntityId::new(welcome.id).ok_or("Invalid owner ID")?,
-                            };
-                            view.validate_successor(owner,welcome.world,identity_state.as_ref())?;
-                            identity_state=Some(view);
-                            stats.player_identity_states_received+=1;
-                            state.send_modify(|s|{s.player_identity=identity_state.clone();s.transport=Some(stats.clone());});
-                            continue;
-                        }
                         if bytes.starts_with(crate::appearance_wire::STATE_TAG) {
                             let mode=inventory.as_mut().ok_or("Unexpected opt-in appearance state")?;
                             let welcome=admission.as_ref().unwrap();
@@ -2487,6 +2736,10 @@ async fn run_client_inner(
                         }
                         if bytes.starts_with(crate::combat_wire::EVENTS_TAG) || bytes.starts_with(crate::combat_wire::OUTCOME_EVENTS_TAG) || bytes.starts_with(crate::combat_wire::PROJECTILE_EVENTS_TAG) || bytes.starts_with(crate::combat_wire::melee::EVENTS_TAG) || bytes.starts_with(crate::combat_wire::physical::EVENTS_TAG) || bytes.starts_with(crate::combat_wire::white_melee::EVENTS_TAG) || bytes.starts_with(crate::combat_wire::ability_damage::EVENTS_TAG) {
                             let mode=combat.as_ref().ok_or("Unexpected opt-in combat events")?;
+                            if !combat_interest::can_read(&mode.events,&mut presentation_full_since,current)? {
+                                deferred_combat=Some(bytes);
+                                break;
+                            }
                             let batch=if let Some(melee)=&mode.melee {
                                 if let Some(profile)=&melee.ability {
                                     crate::combat_wire::Batch::decode_abilities(&bytes,&melee.catalog,profile)?
@@ -2504,7 +2757,10 @@ async fn run_client_inner(
                                 return Err("Foreign private physical result".into());
                             }
                             let next=batch.sequence;let count=batch.events.len();
-                            mode.events.try_send(batch).map_err(|_| "Combat presentation queue full or closed; disconnecting instead of dropping gameplay events")?;
+                            mode.events.try_send(batch).map_err(|error| match error {
+                                mpsc::error::TrySendError::Full(_) => "Combat presentation queue full",
+                                mpsc::error::TrySendError::Closed(_) => "Combat presentation queue closed",
+                            })?;
                             combat_event_sequence=next;stats.combat_events_received+=count as u64;
                             state.send_modify(|value| value.transport=Some(stats.clone()));
                             continue;
@@ -2570,6 +2826,21 @@ async fn run_client_inner(
                         state.send_modify(|value|{value.public_creature_attack=public_attack_state.clone();value.public_population_attack=public_population_attack_state.clone();value.transport=Some(stats.clone());});
                     }
                 }
+                if id.is_some(){
+                    while let Some(page)=client.receive_message(IDENTITY_CHANNEL){
+                        let Some(bytes)=pages.push(&page)? else {continue;};
+                            let welcome=admission.as_ref().ok_or("Identity before admission")?;
+                            let view=crate::player_identity_wire::State::decode(&bytes)?;
+                            let owner=theia_core::identity::EntityKey {
+                                epoch:theia_core::identity::WorldEpoch::new(welcome.epoch).ok_or("Invalid owner epoch")?,
+                                entity:theia_core::identity::EntityId::new(welcome.id).ok_or("Invalid owner ID")?,
+                            };
+                            view.validate_successor(owner,welcome.world,identity_state.as_ref())?;
+                            identity_state=Some(view);
+                            stats.player_identity_states_received+=1;
+                            state.send_modify(|s|{s.player_identity=identity_state.clone();s.transport=Some(stats.clone());});
+                    }
+                }
                 // Snapshots may arrive before reliable welcome; discard those
                 // rather than publishing an identity-less presentation state.
                 while let Some(bytes) = client.receive_message(MOVEMENT_CHANNEL) {
@@ -2592,7 +2863,9 @@ async fn run_client_inner(
                         state.send_modify(|value| {value.correction=correction;value.correction_received=correction_received;value.correction_ready=correction_ready.clone();});
                         continue;
                     }
-                    let snapshot = Snapshot::decode(&bytes)?;
+                    let Some(observer)=id else {continue;};
+                    let Some((snapshot,ack))=motion.decode(&bytes,observer)? else {stats.stale_snapshots_discarded+=1;continue;};
+                    if let Some(ack)=ack && client.can_send_message(MOVEMENT_CHANNEL,ack.len()) {client.send_message(MOVEMENT_CHANNEL,ack);}
                     if avatar_life_state.as_ref().is_some_and(|s|s.rate().hz()!=snapshot.tick_hz) {return Err("Snapshot disagrees with public avatar rate".into());}
                     if public_attack_state.as_ref().is_some_and(|s|s.rate().hz()!=snapshot.tick_hz) || public_population_attack_state.as_ref().is_some_and(|s|s.rate().hz()!=snapshot.tick_hz) {return Err("Snapshot disagrees with public attack rate".into());}
                     if player_life_state.as_ref().is_some_and(|s|s.rate().hz()!=snapshot.tick_hz) {return Err("Snapshot disagrees with player-life rate".into());}

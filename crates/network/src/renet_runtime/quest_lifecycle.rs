@@ -1,4 +1,5 @@
 //! Bounded private explicit quest actions over the existing reliable channel.
+use super::RenetServer;
 use super::{
     ServerStats,
     progression::{ActionReply, Input, Port},
@@ -11,7 +12,7 @@ use crate::{
     simulation::World,
     wire::Welcome,
 };
-use renet::{RenetClient, RenetServer};
+use renet::RenetClient;
 use std::{sync::Arc, time::Duration};
 use theia_core::{
     identity::{EntityId, EntityKey, WorldEpoch},

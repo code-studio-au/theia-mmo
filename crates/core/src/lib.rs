@@ -16,6 +16,7 @@ pub mod inventory;
 pub mod npc;
 pub mod party;
 pub mod player_life;
+pub mod preparation;
 pub mod progression;
 pub mod projectiles;
 pub mod pursuit;

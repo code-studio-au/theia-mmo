@@ -131,6 +131,9 @@ impl HeightPolygon {
 /// An error when validating a navigation mesh.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Error)]
 pub enum ValidationError {
+  /// The precomputed dense undirected edge index disagrees with this mesh.
+  #[error("Invalid prepared edge slots")]
+  InvalidEdgeSlots,
   /// Stores the number of polygons and the number of type indices.
   #[error(
     "The polygon type indices do not have the same length as the polygons. There are {0} polygons, but {1} type indices."
@@ -190,7 +193,16 @@ impl<CS: CoordinateSystem> NavigationMesh<CS> {
   /// navigation mesh. Returns an error if the navigation mesh is invalid in
   /// some way.
   pub fn validate(
+    self,
+  ) -> Result<ValidNavigationMesh<CS>, ValidationError> {
+    self.validate_with_edge_slots(None)
+  }
+
+  /// Theia: optional sorted dense edge IDs in polygon traversal order.
+  /// Recheck every association and retain the ordinary geometry validator.
+  pub fn validate_with_edge_slots(
     mut self,
+    slots: Option<&[u16]>,
   ) -> Result<ValidNavigationMesh<CS>, ValidationError> {
     if self.polygons.len() != self.polygon_type_indices.len() {
       return Err(ValidationError::TypeIndicesHaveWrongLength(
@@ -233,6 +245,22 @@ impl<CS: CoordinateSystem> NavigationMesh<CS> {
       },
     }
     let mut connectivity_set = HashMap::new();
+    let mut dense = Vec::new();
+    if let Some(slots) = slots {
+      let edges: usize = self.polygons.iter().map(Vec::len).sum();
+      if slots.len() != edges {
+        return Err(ValidationError::InvalidEdgeSlots);
+      }
+      if let Some(&last) = slots.iter().max() {
+        if usize::from(last) >= edges {
+          return Err(ValidationError::InvalidEdgeSlots);
+        }
+        dense.resize_with(usize::from(last) + 1, || {
+          ((0, 0), ConnectivityState::Disconnected)
+        });
+      }
+    }
+    let mut cursor = 0;
 
     for (polygon_index, polygon) in self.polygons.iter_mut().enumerate() {
       if polygon.len() < 3 {
@@ -271,9 +299,20 @@ impl<CS: CoordinateSystem> NavigationMesh<CS> {
 
         // Derive connectivity for the edge.
 
-        let state = connectivity_set
-          .entry(edge)
-          .or_insert(ConnectivityState::Disconnected);
+        let state = if let Some(slots) = slots {
+          let (key, state) = &mut dense[usize::from(slots[cursor])];
+          cursor += 1;
+          if matches!(state, ConnectivityState::Disconnected) {
+            *key = edge;
+          } else if *key != edge {
+            return Err(ValidationError::InvalidEdgeSlots);
+          }
+          state
+        } else {
+          connectivity_set
+            .entry(edge)
+            .or_insert(ConnectivityState::Disconnected)
+        };
         match state {
           ConnectivityState::Disconnected => {
             *state =
@@ -371,7 +410,12 @@ impl<CS: CoordinateSystem> NavigationMesh<CS> {
       .collect::<Vec<_>>();
 
     let mut boundary_edges = Vec::new();
-    for connectivity_state in connectivity_set.values() {
+    if dense.windows(2).any(|w| w[0].0 >= w[1].0)
+      || dense.iter().any(|(_, s)| matches!(s, ConnectivityState::Disconnected))
+    {
+      return Err(ValidationError::InvalidEdgeSlots);
+    }
+    for connectivity_state in connectivity_set.values().chain(dense.iter().map(|p| &p.1)) {
       match connectivity_state {
         ConnectivityState::Disconnected => panic!("Value is never stored"),
         &ConnectivityState::Boundary { polygon, edge } => {

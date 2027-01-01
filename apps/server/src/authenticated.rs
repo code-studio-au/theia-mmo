@@ -199,6 +199,7 @@ pub async fn run_with_profiles(
         .development_player_spawn(1)
         .ok_or("Account spawn lacks collision support")?;
     world.validate_restored_player(spawn)?;
+    let starts = crate::accounts::starts::Starts::prepare(&terrain.source, spawn)?;
     let (transport, issuer) = if config.hosted() {
         renet_runtime::secure_hosted_issuer(socket, advertised)?
     } else {
@@ -207,7 +208,8 @@ pub async fn run_with_profiles(
     let mut lifecycle = lifecycle::Lifecycle::from_environment(config.hosted())?;
     let (publisher, worker) = Worker::start(store);
     let status = worker.subscribe_status();
-    let mut service = AccountService::prepare(config, publisher.clone(), identity, spawn).await?;
+    let mut service =
+        AccountService::prepare_starts(config, publisher.clone(), identity, starts).await?;
     let gate = service.enable_game_with_profiles(
         issuer,
         crate::accounts::GameProfiles {
@@ -230,7 +232,11 @@ pub async fn run_with_profiles(
     )?;
     println!(
         "account_game_ready {}",
-        serde_json::json!({"account_address":service.address(),"world":world.identity()})
+        serde_json::json!({
+            "account_address":service.address(),
+            "world":world.identity(),
+            "server":crate::SERVER_RELEASE
+        })
     );
     let (stop, shutdown) = watch::channel(false);
     let (finished, done) = watch::channel(false);

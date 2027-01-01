@@ -5,9 +5,9 @@ use theia_core::{
     identity::{EntityId, WorldEpoch},
 };
 
-// PN05 carries legacy and Sidekick appearances. Reject older authenticated peers.
-pub const VERSION: u32 = 17;
-pub const MAX_PLAYERS: usize = 8;
+// TMS2 movement and paged PN05 identity. Isolate stress peers at handshake.
+pub const VERSION: u32 = if MAX_PLAYERS > 8 { 21 } else { 22 };
+pub const MAX_PLAYERS: usize = theia_core::party::MAX_ACTORS;
 pub const MAX_BYTES: usize = 1200;
 pub const TICK_HZ: u32 = 30;
 pub const WORLD_LIMIT: f32 = 19.;
@@ -218,7 +218,9 @@ impl Snapshot {
         Some(projected)
     }
     pub fn decode(bytes: &[u8]) -> crate::Result<Self> {
-        let value: Self = decode(bytes)?;
+        Self::validate_snapshot(decode(bytes)?)
+    }
+    fn validate_snapshot(value: Self) -> crate::Result<Self> {
         if value.version != VERSION
             || WorldEpoch::new(value.epoch).is_none()
             || GlobalPosition::new(value.origin).is_none()
@@ -487,10 +489,10 @@ mod tests {
             origin: [1.0e9 + 0.012345, -1.0e9 - 0.012345, 1.0e9 + 0.012345],
             tick: u64::MAX,
             tick_hz: TICK_HZ,
-            players: (1..=MAX_PLAYERS as u64)
+            players: (1..=8u64)
                 .map(|id| Player {
                     facing: None,
-                    id: u64::MAX - MAX_PLAYERS as u64 + id,
+                    id: u64::MAX - 8 + id,
                     xz: [4095.1235, -4095.1235],
                     y: 4095.1235,
                     applied_sequence: u64::MAX,
@@ -633,3 +635,9 @@ mod capacity_tests {
         }
     }
 }
+
+pub(crate) mod packed;
+pub use packed::Receiver as MovementReceiver;
+
+#[cfg(test)]
+mod movement_lab;

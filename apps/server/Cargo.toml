@@ -1,9 +1,12 @@
 [package]
 name = "theia-server"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
+[package.metadata.theia]
+release = "0.1.0.20"
 
 [dependencies]
 theia-core.workspace = true
@@ -21,13 +24,19 @@ subtle = "2"
 url = "2"
 
 [dev-dependencies]
+socket2 = "=0.6.5"
 tokio-postgres = "=0.7.18"
 renet.workspace = true
 renet_netcode.workspace = true
 
 [features]
+r17l-stress = ["theia-network/r17l-stress"]
 quest-playthrough = ["theia-network/quest-playthrough"]
 
 [[example]]
 name = "covenant_quests"
 required-features = ["quest-playthrough"]
+
+[[example]]
+name = "combined"
+required-features = ["r17l-stress"]

@@ -103,6 +103,14 @@ fn path(root: &Path, name: &str) -> Result<std::path::PathBuf> {
 }
 impl Store {
     pub fn open(root: &Path) -> Result<Self> {
+        Self::load(root, crate::saved_terrain::Store::open)
+    }
+
+    pub fn open_client(root: &Path) -> Result<Self> {
+        Self::load(root, crate::saved_terrain::Store::open_client)
+    }
+
+    fn load(root: &Path, ground: fn(&Path) -> Result<crate::saved_terrain::Store>) -> Result<Self> {
         let root = root.canonicalize()?;
         let bytes = content::read_bounded(&path(&root, ANCHOR_FILE)?, MAX_ANCHOR_BYTES as u64)?;
         let anchor: Anchor = serde_json::from_slice(&bytes)?;
@@ -160,16 +168,13 @@ impl Store {
         }
         let visual =
             content::read_bounded(&path(&root, "terrain.glb")?, MAX_AUTHORED_GLB_BYTES as u64)?;
-        if sha256(&visual) != terrain.visual_sha256 {
-            return Err("Authored visual changed after collision admission".into());
-        }
+        package.verify_authored_visual(&visual)?;
         let particles = if package.has_particle_catalog() {
             let bytes = content::read_bounded(
                 &path(&root, "particles/catalog.json")?,
                 crate::particle_content::MAX_CATALOG_BYTES,
             )?;
             let catalog = package.verify_particle_catalog(&bytes)?;
-            package.verify_visual_for_particle_catalog(&path(&root, "terrain.glb")?, &bytes)?;
             // Validate exact dependency bytes at startup, without renderer or simulation I/O.
             catalog.read_effects(&path(&root, "particles/effects")?)?;
             catalog.read_textures(&path(&root, "particles/textures")?)?;
@@ -192,7 +197,7 @@ impl Store {
                 {
                     return Err("Imported ground requires a contained relative directory".into());
                 }
-                let store = crate::saved_terrain::Store::open(&path(&root, &binding.directory)?)?;
+                let store = ground(&path(&root, &binding.directory)?)?;
                 if store.identity() != binding.identity {
                     return Err("Imported ground identity mismatch".into());
                 }
@@ -229,25 +234,32 @@ impl Store {
             // alone and never perform these loads in the fixed simulation step.
             // Residents often share a street. Build its collision patch once,
             // validate every footprint, then release it before the next chunk.
-            let mut checks = std::collections::BTreeMap::<_, Vec<_>>::new();
-            for feet in result
-                .contact
-                .iter()
-                .chain(result.contacts.iter())
-                .map(|c| c.feet)
-                .chain(std::iter::once(
-                    result.spawn(0).ok_or("Missing imported spawn")?.metres(),
-                ))
-            {
-                let p = GlobalPosition::new(feet).ok_or("Invalid imported feet")?;
-                checks
-                    .entry(procedural::owner(p).ok_or("Imported feet outside domain")?)
-                    .or_default()
-                    .push(p);
+            let key = ("contact-demand-1", result.identity());
+            let checks = theia_core::preparation::cached("travel", key, || {
+                let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+                for feet in result
+                    .contact
+                    .iter()
+                    .chain(result.contacts.iter())
+                    .map(|c| c.feet)
+                    .chain(std::iter::once(
+                        result.spawn(0).ok_or("Missing imported spawn")?.metres(),
+                    ))
+                {
+                    let p = GlobalPosition::new(feet).ok_or("Invalid imported feet")?;
+                    let id = procedural::owner(p).ok_or("Imported feet outside domain")?;
+                    groups.entry([id.x, id.z]).or_default().push(feet);
+                }
+                Result::Ok(groups.into_iter().collect::<Vec<_>>())
+            })?;
+            let count = result.contacts.len() + usize::from(result.contact.is_some()) + 1;
+            if checks.iter().map(|(_, v)| v.len()).sum::<usize>() != count {
+                return Err("Bad contact support count".into());
             }
-            for (id, positions) in checks {
-                let patch = result.patch(id)?;
-                for position in positions {
+            for ([x, z], positions) in checks {
+                let patch = result.patch(ChunkId { x, z })?;
+                for feet in positions {
+                    let position = GlobalPosition::new(feet).ok_or("Bad contact support")?;
                     patch
                         .try_spawn_near(position)
                         .ok_or("Imported feet have no combined terrain/object support")?;
@@ -362,9 +374,16 @@ impl Store {
         })
     }
     pub fn patch(&self, owner: ChunkId) -> Result<procedural::Patch> {
+        self.patch_shared(owner, None)
+    }
+    pub(crate) fn patch_shared(
+        &self,
+        owner: ChunkId,
+        cache: Option<&procedural::TileCache>,
+    ) -> Result<procedural::Patch> {
         if let Some(imported) = &self.imported {
-            let mut patch =
-                procedural::Patch::load(owner, &procedural::Source::Saved(imported.clone()))?;
+            let source = procedural::Source::Saved(imported.clone());
+            let mut patch = procedural::Patch::load_shared(owner, &source, cache)?;
             if !self.objects_intersect_patch(owner) {
                 return Ok(patch);
             }
@@ -378,23 +397,33 @@ impl Store {
                 offset[i * 2] + bounds[1][i] >= -128. && offset[i * 2] + bounds[0][i] <= 256.
             }) {
                 let mut colliders = patch.scene.colliders.clone();
-                colliders.extend(self.terrain.object_colliders().iter().filter_map(|object| {
-                    let centre = object.center + Vec3::from_array(offset);
-                    let bounds = object.shape.aabb(centre, Quat::IDENTITY, 0.);
-                    if bounds.max.x < -128.
-                        || bounds.min.x > 256.
-                        || bounds.max.z < -128.
-                        || bounds.min.z > 256.
-                    {
-                        return None;
+                let objects = self.terrain.object_colliders();
+                let offset = Vec3::from_array(offset);
+                let key = ("static-objects-1", self.identity, owner.x, owner.z);
+                let indices = theia_core::preparation::cached("collision", key, || {
+                    let mut indices = Vec::new();
+                    for (i, object) in objects.iter().enumerate() {
+                        let centre = object.center + offset;
+                        let bounds = object.shape.aabb(centre, Quat::IDENTITY, 0.);
+                        if bounds.max.x >= -128.
+                            && bounds.min.x <= 256.
+                            && bounds.max.z >= -128.
+                            && bounds.min.z <= 256.
+                        {
+                            indices.push(i);
+                        }
                     }
-                    let mut collider = object.clone();
-                    collider.center = centre;
-                    Some(collider)
-                }));
-                self.terrain
-                    .trunks
-                    .append(Vec3::from_array(offset), &mut colliders);
+                    Result::Ok(indices)
+                })?;
+                if indices.len() > objects.len() || indices.windows(2).any(|w| w[0] >= w[1]) {
+                    return Err("Invalid collision broad-phase order".into());
+                }
+                for i in indices {
+                    let mut collider = objects.get(i).ok_or("Invalid collider index")?.clone();
+                    collider.center += offset;
+                    colliders.push(collider);
+                }
+                self.terrain.trunks.append(offset, &mut colliders);
                 if colliders.len() > patch.scene.colliders.len() {
                     patch.scene = StaticScene::new(colliders);
                 }
@@ -517,6 +546,37 @@ mod tests {
         });
         (folder, anchor)
     }
+    #[test]
+    fn client_lods_share_verified_reads_and_retry_failed_tiles() -> Result<()> {
+        let (folder, _) = imported_fixture();
+        let root = folder.0.join("heightfield");
+        let id = ChunkId { x: 64, z: 64 };
+        let path = root.join("tile_64_64.height");
+        let original = std::fs::read(&path)?;
+        let client = crate::saved_terrain::Store::open_client(&root)?;
+        let cold = crate::saved_terrain::Store::open(&root)?;
+        std::thread::scope(|scope| {
+            for cells in [8, 32, 64, 32] {
+                let (client, cold) = (&client, &cold);
+                scope.spawn(move || {
+                    assert_eq!(
+                        client.geometry(id, cells).unwrap().positions,
+                        cold.geometry(id, cells).unwrap().positions
+                    );
+                });
+            }
+        });
+        assert_eq!(client.stats().tile_reads, 1);
+        assert_eq!(cold.stats().tile_reads, 4);
+        let reopened = crate::saved_terrain::Store::open_client(&root)?;
+        std::fs::write(&path, [0; 24])?;
+        assert!(reopened.geometry(id, 32).is_err());
+        std::fs::write(&path, original)?;
+        assert!(reopened.geometry(id, 32).is_ok());
+        assert_eq!(reopened.stats().tile_reads, 2);
+        Ok(())
+    }
+
     #[test]
     fn regional_trunks_are_digest_bound_and_only_block_nearby_imported_patches() {
         let (folder, mut anchor) = imported_fixture();

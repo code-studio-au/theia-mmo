@@ -70,3 +70,4 @@ pub(crate) mod test_relay;
 pub mod chat;
 pub mod chat_client;
 pub mod chat_wire;
+mod optimise;

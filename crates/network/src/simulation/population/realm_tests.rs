@@ -77,11 +77,36 @@ fn check_field_view(world: &mut World, actor: u64) {
     let targets = world.targeting_snapshot(actor).unwrap();
     let health = world.combat_snapshot(actor).unwrap();
     world.field = Some(field);
+    let combat = world.combat.take().unwrap();
+    world.wake_population(&combat);
+    world.combat = Some(combat);
+    if crate::optimise::enabled(crate::optimise::WINDOW) {
+        let field = world.field.as_ref().unwrap();
+        // Nearby observers may share a window. Distant observers need distinct ones.
+        let expected: std::collections::BTreeSet<_> = world
+            .players
+            .keys()
+            .map(|&id| Field::bounds(world.global_position(id).unwrap()))
+            .collect();
+        assert!(field.windows.keys().copied().eq(expected.iter().copied()));
+        for key in expected {
+            assert_eq!(
+                field.windows[&key].slots,
+                field.scan(key).collect::<Vec<_>>()
+            );
+        }
+    }
+    world.prepare_views();
+    if crate::optimise::enabled(crate::optimise::VIEW) {
+        assert!(world.frame_views.contains_key(&actor));
+    }
     let indexed = world.targeting_snapshot(actor).unwrap();
     assert_eq!(indexed.selected, targets.selected);
     assert_eq!(indexed.selected_member, targets.selected_member);
     assert_eq!(indexed.targets, targets.targets);
     assert_eq!(world.combat_snapshot(actor).unwrap(), health);
+    world.clear_views();
+    assert!(world.frame_views.is_empty());
 }
 
 #[test]

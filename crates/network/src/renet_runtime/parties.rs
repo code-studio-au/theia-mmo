@@ -85,17 +85,32 @@ pub(super) fn publish(
     roster.sort_by_key(|actor| actor.key.entity);
     let identity = world.identity();
     for (&id, peer) in peers.iter_mut() {
-        let state = party_wire::State {
+        let mut state = party_wire::State {
             world: identity,
             tick: world.completed_tick(),
             view: world.party_view(peer.actor).ok_or("Party owner missing")?,
             refusal: peer.party.refusal,
-            roster: roster.clone(),
+            roster: if crate::optimise::enabled(crate::optimise::PUBLISH) {
+                Vec::new()
+            } else {
+                roster.clone()
+            },
             member_vitals: world
                 .party_member_vitals(peer.actor)
                 .ok_or("Party owner missing")?,
         };
-        if peer
+        if crate::optimise::enabled(crate::optimise::PUBLISH) {
+            if peer.party.sent.as_ref().is_some_and(|old| {
+                old.roster == roster
+                    && old.world == state.world
+                    && old.refusal == state.refusal
+                    && old.view == state.view
+                    && old.member_vitals == state.member_vitals
+            }) {
+                continue;
+            }
+            state.roster = roster.clone();
+        } else if peer
             .party
             .sent
             .as_ref()

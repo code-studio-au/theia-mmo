@@ -223,15 +223,10 @@ impl Imported {
             .surface
             .as_ref()
             .ok_or("Imported terrain is not loaded")?;
-        let mut next = self.edited.as_ref().map_or_else(
-            || Edited {
-                heights: s.heights.clone(),
-                weights: vec![None; s.heights.len()],
-                overrides: vec![None; s.heights.len()],
-                stamps: 0,
-            },
-            |e| (**e).clone(),
-        );
+        // Stamps must sample the pre-stroke surface (especially Smooth).
+        // Stage just the touched tiles, then commit together. Replaying a long
+        // journal no longer copies three world-sized vectors for every stamp.
+        let mut updates = Vec::new();
         let spacing = 128. / self.cells as f64;
         let max = [s.counts[0] * self.cells, s.counts[1] * self.cells];
         let low: [usize; 2] = std::array::from_fn(|i| {
@@ -250,6 +245,9 @@ impl Imported {
                 ..=(high[0] / self.cells).min(s.counts[0] - 1)
             {
                 let tile = tz * s.counts[0] + tx;
+                let mut heights = self.heights()[tile].clone();
+                let mut weights = self.edited.as_ref().and_then(|e| e.weights[tile].clone());
+                let mut overrides = self.edited.as_ref().and_then(|e| e.overrides[tile].clone());
                 for z in low[1].max(tz * self.cells)..=high[1].min((tz + 1) * self.cells) {
                     for x in low[0].max(tx * self.cells)..=high[0].min((tx + 1) * self.cells) {
                         let dx = self.bounds[0][0] + x as f64 * spacing - centre[0];
@@ -289,12 +287,12 @@ impl Imported {
                                     "Brush would exceed imported height limits (+/-1024 m)",
                                 )?;
                                 if value != old {
-                                    Arc::make_mut(&mut next.heights[tile])[i] = value;
+                                    Arc::make_mut(&mut heights)[i] = value;
                                     changed = true;
                                 }
                             }
                             Stamp::Paint { paint } => {
-                                let old = next.weights[tile].as_ref().map_or(GRASS, |w| w[i]);
+                                let old = weights.as_ref().map_or(GRASS, |w| w[i]);
                                 let mut value = old;
                                 let target = paint.surface.index();
                                 let mut others = 0_u16;
@@ -309,15 +307,14 @@ impl Imported {
                                 }
                                 value[target] = (255 - others) as u8;
                                 if value != old {
-                                    let weights = next.weights[tile].get_or_insert_with(|| {
+                                    let weights = weights.get_or_insert_with(|| {
                                         vec![GRASS; (self.cells + 1).pow(2)].into()
                                     });
                                     Arc::make_mut(weights)[i] = value;
                                     changed = true;
                                 }
-                                let previous = next.overrides[tile]
-                                    .as_ref()
-                                    .map_or([0, 0, 0, 0, 255], |p| p[i]);
+                                let blank = [0, 0, 0, 0, 255];
+                                let previous = overrides.as_ref().map_or(blank, |p| p[i]);
                                 let mut override_value = previous;
                                 let mut remaining = 255_u16;
                                 for (channel, weight) in override_value.iter_mut().enumerate() {
@@ -331,7 +328,7 @@ impl Imported {
                                 }
                                 override_value[target] = remaining as u8;
                                 if override_value != previous {
-                                    let data = next.overrides[tile].get_or_insert_with(|| {
+                                    let data = overrides.get_or_insert_with(|| {
                                         vec![[0, 0, 0, 0, 255]; (self.cells + 1).pow(2)].into()
                                     });
                                     Arc::make_mut(data)[i] = override_value;
@@ -341,11 +338,25 @@ impl Imported {
                         }
                     }
                 }
+                updates.push((tile, heights, weights, overrides));
             }
         }
         require(changed, "Brush did not change any samples")?;
+        let edited = self.edited.get_or_insert_with(|| {
+            Arc::new(Edited {
+                heights: s.heights.clone(),
+                weights: vec![None; s.heights.len()],
+                overrides: vec![None; s.heights.len()],
+                stamps: 0,
+            })
+        });
+        let next = Arc::make_mut(edited);
+        for (tile, heights, weights, overrides) in updates {
+            next.heights[tile] = heights;
+            next.weights[tile] = weights;
+            next.overrides[tile] = overrides;
+        }
         next.stamps += 1;
-        self.edited = Some(Arc::new(next));
         Ok(())
     }
 }

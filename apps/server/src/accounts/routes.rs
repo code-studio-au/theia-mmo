@@ -399,7 +399,7 @@ pub(super) async fn create(
             *context.owner(),
             state.world,
             name,
-            state.spawn,
+            state.starts.position(create.appearance),
             create.appearance,
         )
         .await
@@ -501,6 +501,12 @@ pub(super) async fn enter(
         .select_character(binding, state.world)
         .await
         .map_err(database)?;
+    if state.starts.unavailable(selected.appearance) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Dominion world map is not implemented yet. Choose a Covenant character.",
+        ));
+    }
     if reservation
         .check_gameplay_profiles(&state.publisher)
         .await
