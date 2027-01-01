@@ -2,7 +2,7 @@
 use theia_core::{
     identity::{EntityId, EntityKey, WorldEpoch},
     inventory::{Bag, ItemCommand},
-    vendors::Command,
+    vendors::{Command, MAX_OFFERS},
 };
 use theia_network::{
     inventory_wire,
@@ -64,7 +64,11 @@ fn vendor_frames_reject_truncation_trailing_aliases_and_invalid_bounds() {
     let mut extended = original.clone();
     extended.push(0);
     assert!(Request::decode(&extended).is_err());
-    for (at, value) in [(0, b'X'), (60, 8), (60, 255)] {
+    let limit = u8::try_from(MAX_OFFERS).unwrap();
+    let mut last = request();
+    last.command.offer = limit - 1;
+    assert_eq!(Request::decode(&last.encode().unwrap()).unwrap(), last);
+    for (at, value) in [(0, b'X'), (60, limit), (60, 255)] {
         let mut bytes = original.clone();
         bytes[at] = value;
         assert!(Request::decode(&bytes).is_err());
