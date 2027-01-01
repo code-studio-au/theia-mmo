@@ -6,6 +6,10 @@ on:
         description: Reviewed client and installer digests (JSON)
         required: true
         type: string
+      realm:
+        description: Optional reviewed R17L realm profile (JSON)
+        required: false
+        type: string
 permissions: {}
 jobs:
   sign:
@@ -18,6 +22,7 @@ jobs:
         shell: python
         env:
           REQUEST: ${{ inputs.descriptors }}
+          REALM: ${{ inputs.realm }}
           KEY: ${{ secrets.THEIA_RELEASE_SIGNING_KEY }}
         run: |
           import base64, hashlib, json, os, re, subprocess, tempfile
@@ -41,6 +46,17 @@ jobs:
                   or type(row['bytes']) is not int or not 0 < row['bytes'] <= 256 * 1024**2):
                   raise ValueError(name)
               print(name, row['version'], row['bytes'], row['sha256'])
+          # Never sign an arbitrary realm, endpoint, certificate or game argument.
+          realm = os.environ.pop('REALM', '')
+          if realm:
+              profile = json.loads(realm)
+              raw = json.dumps(profile, sort_keys=True, separators=(',', ':')).encode()
+              if hashlib.sha256(raw).hexdigest() != '3fcb87ecd5cb6b0f87d3e68685499e86b1d1f087f9eadb170917492cd29148a2':
+                  raise ValueError('Unreviewed realm')
+              if any(rows[name]['version'] != profile['realm']['client_version'] for name in clients):
+                  raise ValueError('Realm and client versions differ')
+              rows['realm.json'] = profile
+              print('realm', profile['realm']['client_version'], hashlib.sha256(raw).hexdigest())
           out = Path('signatures')
           out.mkdir()
           with tempfile.TemporaryDirectory() as tmp:
