@@ -1,0 +1,20 @@
+name: Verify public alpha signatures
+on:
+  push:
+    branches: [ops/verify-alpha21]
+permissions:
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/code-studio-au/theia-mmo/actions/artifacts/18467877977/zip > metadata.zip
+          echo 'f47325d10781e67fbb1622df2759eb2f31b51a3818ef2e608bc1ad0d3cb44792  metadata.zip' | sha256sum -c
+          for name in linux-x86_64 windows-x86_64 launcher-linux launcher-appimage launcher-windows realm.json; do
+            sig=$(unzip -p metadata.zip "$name" | jq -er .signature)
+            test "$(echo "$sig" | base64 -d | wc -c)" = 64
+            echo "PUBLIC_SIGNATURE $name $sig"
+          done
