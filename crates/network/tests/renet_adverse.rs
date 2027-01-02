@@ -194,6 +194,12 @@ impl Peer {
         self.worker.await.unwrap().unwrap();
     }
 }
+// The observer receives a signed millimetre pose. Keep same-observer
+// expiry checks exact and compare different recipients on the wire grid.
+fn remote_xz(owner: [f32; 2]) -> [f32; 2] {
+    owner.map(|axis| (axis * 1000.).round() / 1000.)
+}
+
 fn actor(state: &State, id: u64) -> Option<&Player> {
     state.snapshot.as_ref()?.players.iter().find(|p| p.id == id)
 }
@@ -276,7 +282,7 @@ async fn real_udp_loss_delay_duplicate_reorder_and_bandwidth_profiles() {
         let stopped = actor(&a.state.borrow(), id).unwrap().xz;
         sleep(Duration::from_millis(350)).await;
         assert_eq!(actor(&a.state.borrow(), id).unwrap().xz, stopped);
-        assert_eq!(actor(&b.state.borrow(), id).unwrap().xz, stopped);
+        assert_eq!(actor(&b.state.borrow(), id).unwrap().xz, remote_xz(stopped));
         let max_queue = samples
             .iter()
             .map(|s| s.max_movement_queue_bytes)
@@ -339,7 +345,7 @@ async fn outages_expire_inputs_disconnect_and_old_packets_cannot_move_replacemen
     );
     a.input.send_replace(Intent::default());
     authority.controls[0].lock().unwrap().blocked = false;
-    a.until(|s| s.id == Some(id) && actor(s, id).is_some_and(|p| p.xz == stopped))
+    a.until(|s| s.id == Some(id) && actor(s, id).is_some_and(|p| remote_xz(p.xz) == stopped))
         .await;
     // Short interruption retained the session. Now force a transport timeout.
     a.input.send_replace(Intent {
@@ -507,8 +513,18 @@ async fn procedural_seams_and_readiness_withdrawal_survive_delayed_lost_reordere
         x == sx && z == sz && (y - sy).abs() < 0.00001
     };
     assert!(settled(global(&a.state.borrow(), id)));
-    b.until(|s| actor(s, id).is_some_and(|_| settled(global(s, id))))
-        .await;
+    b.until(|s| {
+        actor(s, id).is_some_and(|_| {
+            // Chunk origins can differ. Compare in world space and allow half
+            // a millimetre of rounding plus the ground query's 0.01 mm.
+            global(s, id)
+                .metres()
+                .into_iter()
+                .zip(stopped.metres())
+                .all(|(remote, owner)| (remote - owner).abs() <= 0.00051)
+        })
+    })
+    .await;
     a.finish().await;
     b.finish().await;
     let report = authority.finish().await;

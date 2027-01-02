@@ -253,6 +253,7 @@ async fn read_only_preflight_survives_cancelled_answer_and_bounded_flood() {
     let first = tokio::spawn(async move { p.check_gameplay_profiles(a, WORLD, changed).await });
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
+            admin.query_one("SELECT pg_stat_clear_snapshot()", &[]).await.unwrap();
             let waiting: bool = admin.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='theia-development-persistence' AND wait_event_type='Lock' AND query LIKE 'SELECT 0::int AS role%')", &[]).await.unwrap().get(0);
             if waiting {break}
             tokio::time::sleep(Duration::from_millis(5)).await;

@@ -61,6 +61,40 @@ fn configuration(
     {
         return Err("Status abilities require explicit status and resource profiles".into());
     }
+    if catalog.warrior_training() {
+        use theia_core::abilities::warrior;
+        let mixed = catalog.ability("theia.dev.sword-slash").is_some();
+        if !(if mixed {
+            catalog.abilities().len() == 11 && catalog.ability("theia.dev.arcane-bolt").is_some()
+        } else {
+            matches!(catalog.abilities().len(), 3 | 9)
+        }) || catalog.ability(warrior::SLASH).is_none()
+            || catalog.ability(warrior::CUT).is_none()
+            || profile
+                .as_ref()
+                .is_none_or(|p| p.maximum_mana() != 100 || !p.level_scaling())
+            || catalog.abilities().iter().any(|a| {
+                if mixed {
+                    let expected = match a.id().as_str() {
+                        "theia.dev.sword-slash" => Some("theia.dev.training-sword"),
+                        "theia.dev.arcane-bolt" => Some("theia.dev.training-wand"),
+                        _ => None,
+                    };
+                    if expected.is_some() {
+                        return a.requires_main_hand().map(|item| item.as_str()) != expected;
+                    }
+                }
+                (catalog.abilities().len() >= 9
+                    && a.requires_main_hand().map(|item| item.as_str())
+                        != warrior::kit(a.id().as_str()))
+                    || warrior::skill(a.id().as_str()).is_none_or(|s| s.cost != a.mana_cost())
+                    || a.strike_ticks(theia_core::time::TickRate::Hz30).is_some()
+                    || a.projectile().is_some()
+            })
+        {
+            return Err("Invalid Warrior training loadout".into());
+        }
+    }
     for ability in catalog.abilities() {
         if let Effect::ApplyStatus { status } = ability.effect() {
             let definition = status_catalog
@@ -379,6 +413,7 @@ struct Actor {
     cooldowns: BTreeMap<ContentId, u64>,
     interrupted: bool,
     committed_level: u8,
+    momentum_until: u64,
 }
 /// A trusted committed inventory observation. This has no client wire setter.
 #[derive(Default)]
@@ -387,6 +422,11 @@ struct Equipment {
     ready: bool,
 }
 impl Equipment {
+    fn hand(&self) -> Option<&ContentId> {
+        self.committed
+            .as_ref()
+            .and_then(|(_, _, item)| item.as_ref())
+    }
     fn observe(&mut self, value: Option<([u8; 32], u64, Option<ContentId>)>) {
         self.ready = false;
         let Some((hash, revision, hand)) = value else {
@@ -721,11 +761,34 @@ impl Authority {
             events: Vec::with_capacity(event_capacity),
         })
     }
+    fn landed(&mut self, actor: u64, tick: u64, rate: theia_core::time::TickRate, gain: u32) {
+        if !self
+            .catalog
+            .uses_momentum(self.actors.get(&actor).and_then(|a| a.equipment.hand()))
+        {
+            return;
+        }
+        let a = self.actor(actor);
+        a.momentum_until = tick.saturating_add(6 * u64::from(rate.hz()));
+        if let Some(pool) = a.mana {
+            a.mana = Pool::new(
+                pool.current().saturating_add(gain).min(pool.maximum()),
+                pool.maximum(),
+            );
+        }
+    }
     fn actor(&mut self, id: u64) -> &mut Actor {
-        let mana = self
-            .resources
-            .as_ref()
-            .map(|p| Pool::new(p.maximum_mana(), p.maximum_mana()).unwrap());
+        let mana = self.resources.as_ref().map(|p| {
+            Pool::new(
+                if self.catalog.uses_momentum(None) {
+                    0
+                } else {
+                    p.maximum_mana()
+                },
+                p.maximum_mana(),
+            )
+            .unwrap()
+        });
         self.actors.entry(id).or_insert_with(|| Actor {
             mana,
             committed_level: 1,
@@ -873,6 +936,14 @@ impl Authority {
         let actor = world.players.get(&id).ok_or(Reason::Interrupted)?;
         let self_cast = ability.target() == theia_core::abilities::Target::SelfAlive;
         if !self_cast && !self.population_target_ready(target) {
+            use theia_core::pursuit::Mode;
+            if matches!(
+                self.population_encounter(target),
+                Some((Mode::Return | Mode::Blocked, _))
+            ) {
+                // Existing clients render this as "Target unavailable".
+                return Err(Reason::UnknownTarget);
+            }
             return Err(Reason::NotReady);
         }
         if !self.player_alive(id) {
@@ -987,6 +1058,15 @@ impl Authority {
         request: Request,
     ) -> std::result::Result<Event, Reason> {
         let ability = self.catalog.ability(request.ability.as_str()).unwrap();
+        if ability.id().as_str().starts_with("theia.warrior.") {
+            let level = self.actors.get(&id).map_or(1, |a| a.committed_level.max(1));
+            if self.ability_damage.is_none()
+                || theia_core::abilities::warrior::skill(ability.id().as_str())
+                    .is_none_or(|s| s.rank(level) == 0)
+            {
+                return Err(Reason::Unavailable);
+            }
+        }
         let mana_cost = ability.mana_cost();
         if ability.projectile().is_some() && !self.projectile_capacity(id) {
             self.projectile_metrics.capacity_refusals += 1;
@@ -1145,12 +1225,22 @@ impl Authority {
     fn advance(&mut self, world: &mut World, before: &BTreeMap<u64, GlobalPosition>) {
         self.events.clear();
         if let Some(profile) = &self.resources {
-            for actor in self.actors.values_mut() {
+            for (&id, actor) in &mut self.actors {
                 if actor.life.as_ref().is_some_and(|p| !p.state.alive()) {
                     continue;
                 }
                 if let Some(mana) = &mut actor.mana {
-                    mana.regenerate(world.rate, profile.mana_regeneration_per_second());
+                    if !self.catalog.uses_momentum(actor.equipment.hand()) {
+                        mana.regenerate(world.rate, profile.mana_regeneration_per_second());
+                    } else if self.membership.as_ref().is_some_and(|m| m.engaged(id)) {
+                        actor.momentum_until =
+                            world.tick.saturating_add(6 * u64::from(world.rate.hz()));
+                    } else if world.tick >= actor.momentum_until {
+                        // Five full seconds of grace, then five Momentum per elapsed second.
+                        mana.spend(mana.current().min(5));
+                        actor.momentum_until =
+                            world.tick.saturating_add(u64::from(world.rate.hz()));
+                    }
                 }
                 if let Some(life) = &mut actor.life {
                     life.state
@@ -1643,16 +1733,43 @@ impl World {
                 profile.maximum_health()
             },
             life.map_or(profile.maximum_health(), |p| p.state.maximum_health()),
-            state
-                .and_then(|a| a.mana)
-                .map_or(profile.maximum_mana(), |m| m.current()),
+            state.and_then(|a| a.mana).map_or_else(
+                || {
+                    if authority.catalog.uses_momentum(None) {
+                        0
+                    } else {
+                        profile.maximum_mana()
+                    }
+                },
+                |m| m.current(),
+            ),
             profile.maximum_mana(),
         )
     }
     /// Field interest uses the same live set for targeting, vitals and public
     /// attacks. Dead creatures can fill unused health slots only. The grid
     /// contains home positions, so always check distance to the current pose.
+    // Only shared during publication, after stepping and before further commands.
+    pub(crate) fn prepare_views(&mut self) {
+        debug_assert!(self.frame_views.is_empty());
+        if crate::optimise::enabled(crate::optimise::VIEW) && self.has_field() {
+            self.frame_views = self
+                .players
+                .iter()
+                .filter_map(|(&id, a)| self.compute_field_view_slots(a).map(|slots| (id, slots)))
+                .collect();
+        }
+    }
+    pub(crate) fn clear_views(&mut self) {
+        self.frame_views.clear();
+    }
     pub(super) fn field_view_slots(&self, actor: &super::Actor) -> Option<Vec<usize>> {
+        self.frame_views
+            .get(&actor.id.value())
+            .cloned()
+            .or_else(|| self.compute_field_view_slots(actor))
+    }
+    pub(super) fn compute_field_view_slots(&self, actor: &super::Actor) -> Option<Vec<usize>> {
         let limit = crate::targeting::MAX_TARGETS;
         if !self.has_field() || self.population_motion.len() <= limit {
             return None;

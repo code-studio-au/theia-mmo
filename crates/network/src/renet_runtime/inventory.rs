@@ -463,7 +463,7 @@ impl Peer {
                 )
             })
     }
-    pub(super) fn new(port: Port) -> crate::Result<Self> {
+    pub(super) fn new(mut port: Port) -> crate::Result<Self> {
         if port.documents.as_ref().is_some_and(|d| {
             d.inventory_hash() != port.hash || d.catalog().inventory() != port.catalog.as_ref()
         }) {
@@ -494,6 +494,7 @@ impl Peer {
         {
             return Err("Invalid trusted reward port capacity/profile".into());
         }
+        port.state.mark_changed();
         Ok(Self {
             port,
             sequence: 0,
@@ -683,6 +684,7 @@ impl Peer {
         {
             self.sequence = message.sequence;
             self.pending = Some(message.sequence);
+            self.port.state.mark_changed();
             self.local_reply = Some(crate::inventory_wire::Reply {
                 sequence: message.sequence,
                 outcome: crate::inventory_wire::Outcome::Rejected(
@@ -701,6 +703,19 @@ impl Peer {
         self.sequence = message.sequence;
         self.pending = Some(message.sequence);
         Ok(true)
+    }
+    // Both bag and rewards use the same watch. Mark before reading so a
+    // concurrent commit always schedules another pass. Closed watches must
+    // reach view() so owner failures cannot be mistaken for idle state.
+    pub(super) fn needs_publication(&mut self) -> bool {
+        if !crate::optimise::enabled(crate::optimise::PUBLISH) {
+            return true;
+        }
+        if matches!(self.port.state.has_changed(), Ok(false)) {
+            return false;
+        }
+        self.port.state.mark_unchanged();
+        true
     }
     pub(super) fn rewards_view(
         &self,

@@ -1,5 +1,6 @@
 //! Bounded immutable development ability data. No combat execution or I/O.
 pub mod classic;
+pub mod warrior;
 use crate::{content::ContentId, time::TickRate};
 use serde::Deserialize;
 use std::{collections::BTreeSet, time::Duration};
@@ -158,6 +159,7 @@ impl Ability {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Catalog {
+    warrior_training: bool,
     schema: u32,
     abilities: Vec<Ability>,
     global_cooldown_ms: u32,
@@ -301,7 +303,11 @@ impl Catalog {
                 effect,
             });
         }
+        let warrior_training = abilities
+            .iter()
+            .any(|a| a.id().as_str().starts_with("theia.warrior."));
         Ok(Self {
+            warrior_training,
             schema: raw.schema,
             abilities,
             global_cooldown_ms: raw.global_cooldown_ms,
@@ -310,6 +316,23 @@ impl Catalog {
     }
     pub fn schema(&self) -> u32 {
         self.schema
+    }
+    pub fn warrior_training(&self) -> bool {
+        self.warrior_training
+    }
+    /// Legacy Warrior-only realms start empty. Mixed realms follow the
+    /// character's committed equipment, including after a reconnect.
+    pub fn uses_momentum(&self, hand: Option<&ContentId>) -> bool {
+        self.warrior_training
+            && (self.ability("theia.dev.sword-slash").is_none()
+                || hand.is_some_and(|item| {
+                    matches!(
+                        item.as_str(),
+                        "theia.warrior.bastion"
+                            | "theia.warrior.breaker"
+                            | "theia.warrior.skirmisher"
+                    )
+                }))
     }
     pub fn abilities(&self) -> &[Ability] {
         &self.abilities

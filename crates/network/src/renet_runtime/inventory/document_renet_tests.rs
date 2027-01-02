@@ -65,8 +65,10 @@ impl AccountAdmissions for Policy {
             }),
         }))
     }
-    fn retained_positions(&self) -> crate::Result<[Option<GlobalPosition>; 8]> {
-        let mut positions = [None; 8];
+    fn retained_positions(
+        &self,
+    ) -> crate::Result<[Option<GlobalPosition>; crate::wire::MAX_PLAYERS]> {
+        let mut positions = [None; crate::wire::MAX_PLAYERS];
         positions[0] = Some(self.position);
         positions[1] = Some(self.position);
         Ok(positions)

@@ -7,6 +7,7 @@ use renet_netcode::{
 use std::{net::UdpSocket, time::Duration};
 
 pub const MOVEMENT_CHANNEL: u8 = 0;
+pub const IDENTITY_CHANNEL: u8 = 3;
 pub const EVENT_CHANNEL: u8 = 1;
 pub const CRITICAL_PRESENTATION_CHANNEL: u8 = 2;
 pub const CREATURE_ATTACK_CHANNEL: u8 = CRITICAL_PRESENTATION_CHANNEL;
@@ -48,15 +49,67 @@ pub fn connection_config() -> ConnectionConfig {
             send_type: SendType::Unreliable,
         },
     ];
+    let mut outbound = channels.clone();
+    outbound.push(ChannelConfig {
+        channel_id: IDENTITY_CHANNEL,
+        max_memory_usage_bytes: CHANNEL_MEMORY_BYTES,
+        send_type: SendType::ReliableOrdered {
+            resend_time: Duration::from_millis(100),
+        },
+    });
     ConnectionConfig {
         available_bytes_per_tick: 2400,
-        server_channels_config: channels.clone(),
+        server_channels_config: outbound,
         client_channels_config: channels,
     }
 }
 
+/// Ordered delivery may retain several acknowledged windows behind one lost
+/// message. Increase only the client receiver, keeping all sender limits fixed.
+pub(crate) fn client_connection_config(presentation: bool) -> ConnectionConfig {
+    let mut config = if presentation {
+        connection_config_with_public_presentation()
+    } else {
+        connection_config()
+    };
+    #[cfg(feature = "r17l-stress")]
+    if std::env::var("R17L_OLD_QUEUE").as_deref() == Ok("1") {
+        return config;
+    }
+    for channel in &mut config.server_channels_config {
+        if channel.channel_id == EVENT_CHANNEL {
+            channel.max_memory_usage_bytes = 4 * CHANNEL_MEMORY_BYTES;
+        }
+    }
+    config
+}
+
+#[test]
+fn only_client_event_receive_has_extra_headroom() {
+    for presentation in [false, true] {
+        let config = client_connection_config(presentation);
+        let mut events = 0;
+        for ch in config.server_channels_config {
+            if ch.channel_id == EVENT_CHANNEL {
+                events += 1;
+                assert_eq!(ch.max_memory_usage_bytes, 32768);
+            } else {
+                assert_eq!(ch.max_memory_usage_bytes, 8192);
+            }
+        }
+        assert_eq!(events, 1);
+        for ch in config
+            .client_channels_config
+            .into_iter()
+            .chain(connection_config_with_public_presentation().server_channels_config)
+        {
+            assert_eq!(ch.max_memory_usage_bytes, 8192);
+        }
+    }
+}
+
 /// Explicit opt-in critical timing channel. Renet sends channels in vector order.
-/// Legacy peers keep the original two-channel configuration.
+/// Identity pages remain below gameplay and movement in send priority.
 pub fn connection_config_with_public_presentation() -> ConnectionConfig {
     let mut config = connection_config();
     let critical = ChannelConfig {

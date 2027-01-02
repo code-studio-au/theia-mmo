@@ -51,8 +51,8 @@ impl AccountAdmissions for Policy {
             lease: Box::new(Lease(self.ports[index].clone())),
         }))
     }
-    fn retained_positions(&self) -> Result<[Option<GlobalPosition>; 8]> {
-        let mut p = [None; 8];
+    fn retained_positions(&self) -> Result<[Option<GlobalPosition>; crate::wire::MAX_PLAYERS]> {
+        let mut p = [None; crate::wire::MAX_PLAYERS];
         p[0] = Some(self.position);
         p[1] = Some(self.position);
         Ok(p)

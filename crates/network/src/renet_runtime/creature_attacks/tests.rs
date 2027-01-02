@@ -61,16 +61,25 @@ fn critical_channel_is_bounded_reliable_and_first_only_in_opt_in_config() {
             .iter()
             .map(|c| c.channel_id)
             .collect::<Vec<_>>(),
-        vec![EVENT_CHANNEL, MOVEMENT_CHANNEL]
+        vec![EVENT_CHANNEL, MOVEMENT_CHANNEL, IDENTITY_CHANNEL]
     );
     let active = connection_config_with_public_attacks();
-    for channels in [
-        &active.server_channels_config,
-        &active.client_channels_config,
+    for (channels, server) in [
+        (&active.server_channels_config, true),
+        (&active.client_channels_config, false),
     ] {
         assert_eq!(
             channels.iter().map(|c| c.channel_id).collect::<Vec<_>>(),
-            vec![CREATURE_ATTACK_CHANNEL, EVENT_CHANNEL, MOVEMENT_CHANNEL]
+            if server {
+                vec![
+                    CREATURE_ATTACK_CHANNEL,
+                    EVENT_CHANNEL,
+                    MOVEMENT_CHANNEL,
+                    IDENTITY_CHANNEL,
+                ]
+            } else {
+                vec![CREATURE_ATTACK_CHANNEL, EVENT_CHANNEL, MOVEMENT_CHANNEL]
+            }
         );
         assert_eq!(channels[0].max_memory_usage_bytes, CHANNEL_MEMORY_BYTES);
         assert!(matches!(

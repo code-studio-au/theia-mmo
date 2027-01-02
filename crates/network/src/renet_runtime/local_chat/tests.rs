@@ -131,6 +131,7 @@ struct Raw {
     replies: Vec<crate::chat_wire::Reply>,
     inbox: Option<crate::chat_client::Inbox>,
     snapshots: usize,
+    motion: crate::wire::MovementReceiver,
     world: [u8; 32],
 }
 impl Raw {
@@ -150,6 +151,7 @@ impl Raw {
             replies: Vec::new(),
             inbox: None,
             snapshots: 0,
+            motion: Default::default(),
             world,
         }
     }
@@ -200,19 +202,23 @@ impl Raw {
                     .receive_reply(reply.clone())
                     .unwrap();
                 self.replies.push(reply);
-            } else if bytes.starts_with(crate::player_identity_wire::STATE_TAG) {
-                crate::player_identity_wire::State::decode(&bytes).unwrap();
             } else {
                 panic!("Unexpected headless chat fixture event tag");
             }
         }
         while let Some(bytes) = self.client.receive_message(MOVEMENT_CHANNEL) {
-            if Snapshot::decode(&bytes).is_ok() {
-                self.snapshots += 1;
-            } else if bytes.starts_with(crate::classic_wire::CORRECTION_TAG) {
+            if bytes.starts_with(crate::classic_wire::CORRECTION_TAG) {
                 crate::classic_wire::decode_correction(&bytes).unwrap();
-            } else {
+            } else if bytes.starts_with(crate::prediction_wire::CORRECTION_TAG) {
                 crate::prediction_wire::Corrected::decode(&bytes).unwrap();
+            } else if let Some(owner) = &self.welcome
+                && let Some((frame, ack)) = self.motion.decode(&bytes, owner.id).unwrap()
+            {
+                assert!(owner.accepts(&frame));
+                self.snapshots += 1;
+                if let Some(a) = ack {
+                    self.client.send_message(MOVEMENT_CHANNEL, a);
+                }
             }
         }
         self.transport.send_packets(&mut self.client).unwrap();

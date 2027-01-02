@@ -485,6 +485,7 @@ async fn worker_flow(with_chat: bool) {
             .is_err()
     );
     let began = Instant::now();
+    let mut last_movement_tick = 0;
     while began.elapsed() < Duration::from_millis(800) {
         let state = peers[0].state.borrow().clone();
         if let Some(driven) = predictor
@@ -492,6 +493,9 @@ async fn worker_flow(with_chat: bool) {
             .unwrap()
             && let Some(commands) = driven.packet
         {
+            for command in &commands.commands {
+                last_movement_tick = last_movement_tick.max(command.tick);
+            }
             peers[0]._commands.send(commands).await.unwrap();
         }
         tokio::time::sleep(Duration::from_millis(8)).await;
@@ -561,7 +565,14 @@ async fn worker_flow(with_chat: bool) {
         target,
         symbol: Some(symbol),
     };
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    // Under load, 600 ms of wall time can cover fewer simulation ticks
+    // than the movement hold interval. Compare poses only once the final
+    // submitted movement tick has passed and the server reports idle input.
+    until(&peers, || {
+        let input = peers[0].state.borrow().correction.unwrap().state.input;
+        input.tick >= last_movement_tick && input.intent == crate::wire::Intent::default()
+    })
+    .await;
     let initial_poses: Vec<_> = peers
         .iter()
         .map(|p| p.state.borrow().correction.unwrap().state.pose)

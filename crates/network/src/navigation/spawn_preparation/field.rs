@@ -2,18 +2,15 @@
 //! inherit the camp polygon or the road to their template group's camp.
 use super::{Checks, INTER_GROUP_SPACING, Prepared};
 use crate::{Result, procedural, targeting};
-use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
-    sync::Arc,
-};
-use theia_core::coordinates::{ChunkId, GlobalPosition};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use theia_core::coordinates::GlobalPosition;
 
 type Proposal = (u64, f64, f64, f64);
 type Admission = std::result::Result<GlobalPosition, &'static str>;
 
 #[derive(Default)]
 pub struct FieldReport {
-    /// Preserve the original metres for exactly one projection on every load.
+    /// Preserve the original metres for exactly one projection on cold preparation.
     /// Only the checked feet in Prepared enter the simulation.
     pub accepted: Vec<Proposal>,
     pub rejected: BTreeMap<&'static str, usize>,
@@ -28,51 +25,10 @@ impl Checks<'_> {
         proposals: &[Proposal],
         feet: Vec<GlobalPosition>,
     ) -> Result<FieldReport> {
-        self.check_field_capacity(prepared, proposals.len())?;
         if feet.len() != proposals.len() {
             return Err("Checked field home count mismatch".into());
         }
-        let existing: BTreeSet<_> = prepared.patches.iter().map(|patch| patch.owner).collect();
-        let owners = feet
-            .iter()
-            .map(|&point| procedural::owner(point).ok_or("Invalid cached field owner"))
-            .collect::<std::result::Result<BTreeSet<_>, _>>()?;
-        let owners = owners.difference(&existing).copied().collect::<Vec<_>>();
-        let patches = self.load_field_patches(&owners)?;
-        prepared.points.extend(feet);
-        prepared.patches.extend(patches);
-        Ok(FieldReport {
-            accepted: proposals.to_vec(),
-            ..FieldReport::default()
-        })
-    }
-
-    fn load_field_patches(&self, owners: &[ChunkId]) -> Result<Vec<Arc<procedural::Patch>>> {
-        let load = |owners: &[ChunkId]| -> Result<Vec<_>> {
-            let mut ground = self.grounding_shared();
-            for &owner in owners {
-                ground.patch(owner)?;
-            }
-            Ok(ground.patches())
-        };
-        if owners.len() < 2 {
-            return load(owners);
-        }
-        std::thread::scope(|scope| {
-            let workers = owners
-                .chunks(owners.len().div_ceil(field_workers()))
-                .map(|slice| {
-                    std::thread::Builder::new()
-                        .name("field-patch".into())
-                        .spawn_scoped(scope, move || load(slice))
-                })
-                .collect::<std::io::Result<Vec<_>>>()?;
-            let mut patches = Vec::with_capacity(owners.len());
-            for worker in workers {
-                patches.extend(worker.join().map_err(|_| "Field patch worker failed")??);
-            }
-            Ok(patches)
-        })
+        self.admit_field(prepared, proposals, true, Some(feet))
     }
 
     fn check_field_capacity(&self, prepared: &Prepared, count: usize) -> Result<()> {
@@ -92,11 +48,24 @@ impl Checks<'_> {
         proposals: &[Proposal],
         strict: bool,
     ) -> Result<FieldReport> {
+        self.admit_field(prepared, proposals, strict, None)
+    }
+
+    // V3 replaces projection only. Both paths arbitrate spacing in proposal
+    // order and publish feet only after every required owner patch succeeds.
+    fn admit_field(
+        &self,
+        prepared: &mut Prepared,
+        proposals: &[Proposal],
+        strict: bool,
+        projected: Option<Vec<GlobalPosition>>,
+    ) -> Result<FieldReport> {
         self.check_field_capacity(prepared, proposals.len())?;
         let mut report = FieldReport::default();
         if proposals.is_empty() {
             return Ok(report);
         }
+        let mut profile = theia_core::preparation::Profile::start();
         let mut spacing = Spacing::new(
             prepared
                 .request
@@ -111,16 +80,17 @@ impl Checks<'_> {
             .iter()
             .map(|p| p.owner)
             .collect::<BTreeSet<_>>();
-        let mut extra = self.grounding_shared();
+        let mut missing = BTreeSet::new();
         let mut feet = Vec::with_capacity(proposals.len());
         // Check geometry in parallel, then arbitrate spacing in input order.
         // Neither thread scheduling nor an editor rejection can shift the
         // authority's effective priority among the rows which were published.
-        for (i, (&row, result)) in proposals
-            .iter()
-            .zip(self.check_homes(proposals)?)
-            .enumerate()
-        {
+        let checked = match projected {
+            Some(points) => points.into_iter().map(Ok).collect(),
+            None => self.check_homes(proposals)?,
+        };
+        profile.mark("field_projection");
+        for (i, (&row, result)) in proposals.iter().zip(checked).enumerate() {
             let result = result.and_then(|point| {
                 if spacing.overlaps(point) {
                     Err("spacing")
@@ -133,7 +103,7 @@ impl Checks<'_> {
                     spacing.insert(point);
                     let owner = procedural::owner(point).ok_or("Invalid checked field owner")?;
                     if owners.insert(owner) {
-                        extra.patch(owner)?;
+                        missing.insert(owner);
                     }
                     feet.push(point);
                     report.accepted.push(row);
@@ -146,8 +116,19 @@ impl Checks<'_> {
                 Err(reason) => *report.rejected.entry(reason).or_default() += 1,
             }
         }
+        profile.mark("field_spacing");
+        // Schedule only accepted owners. Keep the previous BTreeMap order
+        // and commit nothing if any required collision patch fails.
+        let missing: Vec<_> = missing.into_iter().collect();
+        let patches = theia_core::preparation::ordered(&missing, |&owner| {
+            self.grounding_shared().patch(owner).cloned()
+        })?;
+        profile.mark("field_patches");
+        // The field may use a larger minimum distance. Drop the group-only
+        // index so a later append cannot miss newly admitted field points.
+        prepared.group_spacing = None;
         prepared.points.extend(feet);
-        prepared.patches.extend(extra.patches());
+        prepared.patches.extend(patches);
         Ok(report)
     }
 
@@ -210,13 +191,13 @@ fn field_workers() -> usize {
 
 /// Same horizontal distance test as Prepared::append. A cell covers one
 /// separation distance, so all possible neighbours lie within a 3×3 stencil.
-struct Spacing {
+pub(super) struct Spacing {
     distance: f64,
     cells: HashMap<(i64, i64), Vec<[f64; 2]>>,
 }
 
 impl Spacing {
-    fn new(distance: f64) -> Self {
+    pub(super) fn new(distance: f64) -> Self {
         Self {
             distance,
             cells: HashMap::new(),
@@ -228,15 +209,26 @@ impl Spacing {
             (z / self.distance).floor() as i64,
         )
     }
-    fn insert(&mut self, point: GlobalPosition) {
+    pub(super) fn insert(&mut self, point: GlobalPosition) {
         let [x, _, z] = point.metres();
         self.cells.entry(self.cell(x, z)).or_default().push([x, z]);
+    }
+    pub(super) fn append_group(&mut self, points: &[GlobalPosition]) -> Result<()> {
+        // Check the whole batch before inserting. Points within one group
+        // have already passed their own placement rules.
+        if points.iter().any(|&point| self.overlaps(point)) {
+            return Err("Additional creatures overlap another checked spawn".into());
+        }
+        for &point in points {
+            self.insert(point);
+        }
+        Ok(())
     }
     fn overlaps(&self, point: GlobalPosition) -> bool {
         let [x, _, z] = point.metres();
         let (cx, cz) = self.cell(x, z);
-        (cx - 1..=cx + 1).any(|a| {
-            (cz - 1..=cz + 1).any(|b| {
+        (cx.saturating_sub(1)..=cx.saturating_add(1)).any(|a| {
+            (cz.saturating_sub(1)..=cz.saturating_add(1)).any(|b| {
                 self.cells.get(&(a, b)).is_some_and(|others| {
                     others
                         .iter()
@@ -250,6 +242,33 @@ impl Spacing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn indexed_group_append_matches_ordered_scan_and_rejects_atomically() {
+        let point = |x, z| GlobalPosition::new([x, 0., z]).unwrap();
+        let mut index = Spacing::new(INTER_GROUP_SPACING);
+        let mut accepted = Vec::<GlobalPosition>::new();
+        for batch in [
+            [point(-2.5, 0.), point(-2., 0.)],
+            [point(10., 10.), point(-1., 1.)],
+            [point(10., 10.), point(0.5, 0.)],
+            [point(12.49, 10.), point(20., 0.)],
+            [point(12.5, 10.), point(20., 0.)],
+        ] {
+            let overlap = batch.iter().any(|p| {
+                let [x, _, z] = p.metres();
+                accepted.iter().any(|q| {
+                    let [ox, _, oz] = q.metres();
+                    (x - ox).hypot(z - oz) < INTER_GROUP_SPACING
+                })
+            });
+            assert_eq!(index.append_group(&batch).is_err(), overlap);
+            if !overlap {
+                accepted.extend(batch);
+            }
+        }
+        assert_eq!(accepted.len(), 6);
+    }
+
     #[test]
     fn checked_home_separation_includes_camps_and_diagonal_neighbours() {
         let point = |x, z| GlobalPosition::new([x, 0., z]).unwrap();
@@ -316,6 +335,27 @@ mod tests {
             .field(&mut authority, &report.accepted, true)
             .unwrap();
         assert_eq!(accepted.accepted, report.accepted);
+        let mut cached = prepare();
+        let field_feet = authority.points[request.count..].to_vec();
+        let mut overlapping = field_feet.clone();
+        overlapping[0] = cached.points[0];
+        let before = (cached.points.clone(), cached.patches.len());
+        assert!(
+            checks
+                .restore_field(&mut cached, &report.accepted, overlapping)
+                .is_err()
+        );
+        assert_eq!(cached.points, before.0);
+        assert_eq!(cached.patches.len(), before.1);
+        let cached_report = checks
+            .restore_field(&mut cached, &report.accepted, field_feet)
+            .unwrap();
+        assert_eq!(cached_report.accepted, report.accepted);
+        assert_eq!(cached.points, authority.points);
+        assert_eq!(
+            cached.profile_identity([0; 32]),
+            authority.profile_identity([0; 32])
+        );
         assert_eq!(export.points, authority.points);
         assert_eq!(
             export.profile_identity([0; 32]),

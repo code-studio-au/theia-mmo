@@ -276,7 +276,10 @@ impl Authority {
             casting_non_melee,
             in_front: front(facing, player.position, creature.position),
             usable_melee_weapon: self.melee_weapon(id).is_ok(),
-            usable_shield: false,
+            usable_shield: self.catalog.warrior_training()
+                && self
+                    .melee_weapon(id)
+                    .is_ok_and(|weapon| weapon.item().as_str() == "theia.warrior.bastion"),
             disarmed: false,
         })
     }
@@ -377,6 +380,9 @@ impl Authority {
         );
         // Valid misses/parries/full blocks can provoke too. The previewed policy
         // also guarantees a clock failure cannot follow a committed damage roll.
+        if result.health_lost > 0 {
+            self.landed(actor.entity.value(), world.tick, world.rate, 6);
+        }
         self.commit_retaliation_attempt(retaliation);
         self.commit_membership(membership);
         self.commit_credit(credit);

@@ -7,7 +7,7 @@ use crate::{
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_CATALOG_BYTES: usize = 16 * 1024;
-pub const MAX_OFFERS: usize = 8;
+pub const MAX_OFFERS: usize = 12;
 pub const MAX_TRADE_UNITS: u32 = 1000;
 pub const PROFILE_DOMAIN: &[u8] = b"theia-vendor-barter-profile-v1\0";
 #[derive(Deserialize)]

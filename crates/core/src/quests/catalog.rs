@@ -714,10 +714,30 @@ impl Catalog {
             quests.insert(quest_id, definition);
         }
         if local_dependencies {
-            for quest in quests.values() {
+            let build = || {
                 let mut visiting = BTreeSet::new();
                 let mut done = BTreeSet::new();
-                dependencies(&quest.id, &quests, &mut visiting, &mut done)?;
+                let mut order = Vec::new();
+                for quest in quests.values() {
+                    dependencies(&quest.id, &quests, &mut visiting, &mut done, &mut order)?;
+                }
+                Ok::<_, &'static str>(order)
+            };
+            if crate::preparation::active() {
+                let key = ("quest-order-1", crate::preparation::hash(bytes));
+                let order = crate::preparation::cached("catalogue", key, build)?;
+                let mut seen = BTreeSet::new();
+                for name in &order {
+                    let quest = quests.get(&id(name)?).ok_or("Unknown prepared quest")?;
+                    if !quest.dependencies().all(|p| seen.contains(p)) || !seen.insert(quest.id()) {
+                        return Err("Invalid prepared prerequisite order");
+                    }
+                }
+                if seen.len() != quests.len() {
+                    return Err("Incomplete prepared prerequisite order");
+                }
+            } else {
+                build()?;
             }
         }
         // External gameplay targets cannot masquerade as quest definition IDs.
@@ -832,6 +852,7 @@ fn dependencies(
     quests: &BTreeMap<ContentId, Definition>,
     visiting: &mut BTreeSet<ContentId>,
     done: &mut BTreeSet<ContentId>,
+    order: &mut Vec<String>,
 ) -> Result<()> {
     if done.contains(current) {
         return Ok(());
@@ -844,9 +865,10 @@ fn dependencies(
         .ok_or("Unknown prerequisite quest")?
         .dependencies()
     {
-        dependencies(prerequisite, quests, visiting, done)?;
+        dependencies(prerequisite, quests, visiting, done, order)?;
     }
     visiting.remove(current);
     done.insert(current.clone());
+    order.push(current.as_str().to_owned());
     Ok(())
 }

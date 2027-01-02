@@ -201,8 +201,7 @@ fn sampler(document: &Value, texture: &Value) -> Result<[u32; 4]> {
     }
     Ok(result)
 }
-fn glb_json(path: &Path, required: bool) -> Result<Option<Value>> {
-    let mut file = File::open(path)?;
+fn glb_json(mut file: impl Read, len: u64, required: bool) -> Result<Option<Value>> {
     let mut magic = [0; 4];
     if file.read(&mut magic)? != 4 || &magic != b"glTF" {
         return if required {
@@ -217,7 +216,7 @@ fn glb_json(path: &Path, required: bool) -> Result<Option<Value>> {
     let total = u32::from_le_bytes(header[4..8].try_into().unwrap());
     let size = u32::from_le_bytes(header[8..12].try_into().unwrap());
     if version != 2
-        || u64::from(total) != file.metadata()?.len()
+        || u64::from(total) != len
         || &header[12..16] != b"JSON"
         || size == 0
         || size > MAX_GLB_JSON
@@ -239,7 +238,35 @@ pub(crate) fn verify(
     images: &[SharedImage],
     schema: u32,
 ) -> Result<()> {
-    let Some(document) = glb_json(path, schema >= 2)? else {
+    let file = File::open(path)?;
+    let len = file.metadata()?.len();
+    verify_document(
+        Some(path),
+        root,
+        images,
+        schema,
+        glb_json(file, len, schema >= 2)?,
+    )
+}
+
+pub(crate) fn verify_embedded(bytes: &[u8], schema: u32) -> Result<()> {
+    verify_document(
+        None,
+        None,
+        &[],
+        schema,
+        glb_json(bytes, bytes.len() as u64, schema >= 2)?,
+    )
+}
+
+fn verify_document(
+    path: Option<&Path>,
+    root: Option<&Path>,
+    images: &[SharedImage],
+    schema: u32,
+    document: Option<Value>,
+) -> Result<()> {
+    let Some(document) = document else {
         return Ok(());
     };
     let descriptors = images
@@ -364,7 +391,7 @@ pub(crate) fn verify(
         .ok_or("Shared images require an explicit world asset root")?
         .canonicalize()?;
     if path
-        .parent()
+        .and_then(Path::parent)
         .and_then(Path::parent)
         .ok_or("Missing package parent")?
         .canonicalize()?

@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "id": "theia.dev.training-vendor",
+  "npc": "theia.dev.guide",
+  "item_catalog": "theia.dev.equipment-items",
+  "offers": [
+    {
+      "id": "theia.dev.training-vendor.stones",
+      "name": "Training stones",
+      "cost": {
+        "item": "theia.dev.training-token",
+        "count": 1
+      },
+      "grant": {
+        "item": "theia.dev.training-stone",
+        "count": 3
+      }
+    },
+    {
+      "id": "theia.warrior.bastion.offer",
+      "name": "Bastion - Sword and Shield",
+      "cost": {
+        "item": "theia.dev.training-token",
+        "count": 1
+      },
+      "grant": {
+        "item": "theia.warrior.bastion",
+        "count": 1
+      }
+    },
+    {
+      "id": "theia.warrior.breaker.offer",
+      "name": "Breaker - Two-Handed Greatsword",
+      "cost": {
+        "item": "theia.dev.training-token",
+        "count": 1
+      },
+      "grant": {
+        "item": "theia.warrior.breaker",
+        "count": 1
+      }
+    },
+    {
+      "id": "theia.warrior.skirmisher.offer",
+      "name": "Skirmisher - Paired Blades",
+      "cost": {
+        "item": "theia.dev.training-token",
+        "count": 1
+      },
+      "grant": {
+        "item": "theia.warrior.skirmisher",
+        "count": 1
+      }
+    }
+  ]
+}

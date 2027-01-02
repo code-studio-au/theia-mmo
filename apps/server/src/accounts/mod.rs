@@ -1,6 +1,7 @@
 //! In-process development account HTTP boundary. Optional account-owned ticket
 //! admission shares sessions; provider/SQL work stays outside simulation steps.
 mod routes;
+pub(crate) mod starts;
 mod transport;
 use axum::{
     Router,
@@ -175,7 +176,7 @@ struct Inner {
     base: String,
     host: String,
     world: [u8; 32],
-    spawn: GlobalPosition,
+    starts: starts::Starts,
     fatal: watch::Sender<bool>,
 }
 type Shared = Arc<Inner>;
@@ -354,6 +355,14 @@ impl AccountService {
         world: [u8; 32],
         spawn: GlobalPosition,
     ) -> Result<Self> {
+        Self::prepare_starts(config, publisher, world, starts::Starts::single(spawn)).await
+    }
+    pub(crate) async fn prepare_starts(
+        config: Config,
+        publisher: Publisher,
+        world: [u8; 32],
+        starts: starts::Starts,
+    ) -> Result<Self> {
         if !config.listen.ip().is_loopback() || world == [0; 32] {
             return Err(ApiError::bad());
         }
@@ -409,7 +418,7 @@ impl AccountService {
             base,
             host,
             world,
-            spawn,
+            starts,
             fatal,
         });
         let router = if hosted {

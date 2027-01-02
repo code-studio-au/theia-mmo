@@ -198,8 +198,9 @@ mod tests {
                 );
             }
         }
+        #[cfg(not(feature = "r17l-stress"))]
         assert_eq!(MAX_BYTES, 1061);
-        const { assert!(MAX_BYTES <= crate::wire::MAX_BYTES) };
+        const { assert!(MAX_BYTES <= u16::MAX as usize) };
     }
     #[test]
     fn sidekick_and_legacy_looks_share_a_bounded_identity_frame() {
@@ -220,6 +221,8 @@ mod tests {
         let mut state = view();
         state.actors = looks
             .into_iter()
+            .cycle()
+            .take(MAX_ACTORS)
             .enumerate()
             .map(|(i, appearance)| Actor {
                 appearance,

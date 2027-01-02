@@ -23,6 +23,8 @@ pub(in crate::simulation) struct Actor {
     excursion: usize,
     waypoint: usize,
     wander_after: u64,
+    next_plan: u64,
+    patrol_goal: Option<GlobalPosition>,
     wander_cycle: u64,
     flee_trail: Vec<GlobalPosition>,
     flee_limit: f64,
@@ -58,6 +60,8 @@ impl Actor {
             excursion: 0,
             waypoint: 0,
             wander_after: 0,
+            next_plan: 0,
+            patrol_goal: None,
             wander_cycle: 0,
             flee_trail: Vec::new(),
             flee_limit,
@@ -68,6 +72,8 @@ impl Actor {
         self
     }
     pub fn respawn(&mut self, key: EntityKey) -> GlobalPosition {
+        self.next_plan = 0;
+        self.patrol_goal = None;
         self.key = key;
         self.position = self.home;
         self.facing = Facing::default();
@@ -90,6 +96,10 @@ impl Actor {
         mut directive: PursuitMotion,
         neighbours: &[(EntityKey, GlobalPosition)],
     ) {
+        if self.blocked || directive.mode != Mode::Patrol {
+            self.next_plan = 0;
+            self.patrol_goal = None;
+        }
         if directive.mode != Mode::Patrol {
             // Pursuit returns to the captured interruption anchor, which may
             // lie midway along this segment. Preserve the next checked waypoint
@@ -106,64 +116,99 @@ impl Actor {
         }
         self.blocked = false;
         if directive.mode == Mode::Patrol && !self.roaming.is_empty() {
-            let pause = if self.kind.wildlife_id().is_some() {
-                (12, 13)
-            } else {
-                (2, 5)
-            };
-            if self.wander_after == 0 {
-                let hz = u64::from(world.rate.hz());
-                let delay = if self.kind.enemy_group().is_some()
-                    && world
-                        .population_slots
-                        .get(&self.key.entity.value())
-                        .is_some_and(|slot| *slot >= world.field_start())
-                {
-                    // Newly visible wild enemies often wake on the same tick.
-                    // Spread departures across the next six seconds without
-                    // changing the start of a resumed, interrupted segment.
-                    let seed = crate::navigation::field_routes::home_seed(self.home);
-                    hz / 5 + seed.rotate_left(17) % (6 * hz - 2 * (hz / 5))
-                } else {
-                    let pause = if self.kind.wildlife_id().is_some() && self.flee_limit > 26. {
-                        (1, 8)
+            // Cache route decisions only. Threats, physics and attack interrupts run every tick.
+            let graduated = crate::optimise::enabled(crate::optimise::AI) && world.rate.hz() >= 20;
+            if graduated && world.tick < self.next_plan {
+                if let Some(goal) = self.patrol_goal {
+                    directive.goal = Some(goal);
+                    directive.speed = if self.kind.wildlife_id().is_some() {
+                        1.2
                     } else {
-                        pause
+                        1.5
                     };
-                    hz * (pause.0 + self.key.entity.value() % pause.1)
-                };
-                self.wander_after = world.tick.saturating_add(delay);
-            }
-            if world.tick >= self.wander_after {
-                let route = &self.roaming[self.excursion];
-                while self.waypoint < route.len() {
-                    let mut point = route[self.waypoint].metres();
-                    point[1] += f64::from(crate::world::PAWN_Y);
-                    let p = self.position.metres();
-                    if (p[0] - point[0]).hypot(p[2] - point[2]) > 0.1 {
-                        directive.goal = GlobalPosition::new(point);
-                        directive.speed = if self.kind.wildlife_id().is_some() {
-                            1.2
-                        } else {
-                            1.5
-                        };
-                        break;
-                    }
-                    self.waypoint += 1;
                 }
-                if self.waypoint == route.len() {
-                    self.wander_cycle = self.wander_cycle.wrapping_add(1);
-                    let random = self
-                        .key
-                        .entity
-                        .value()
-                        .wrapping_mul(6364136223846793005)
-                        .wrapping_add(self.wander_cycle.wrapping_mul(1442695040888963407));
-                    self.excursion = (random as usize) % self.roaming.len();
-                    self.waypoint = 0;
-                    self.wander_after = world
-                        .tick
-                        .saturating_add(u64::from(world.rate.hz()) * (pause.0 + random % pause.1));
+            } else {
+                let pause = if self.kind.wildlife_id().is_some() {
+                    (12, 13)
+                } else {
+                    (2, 5)
+                };
+                if self.wander_after == 0 {
+                    let hz = u64::from(world.rate.hz());
+                    let delay = if self.kind.enemy_group().is_some()
+                        && world
+                            .population_slots
+                            .get(&self.key.entity.value())
+                            .is_some_and(|slot| *slot >= world.field_start())
+                    {
+                        // Newly visible wild enemies often wake on the same tick.
+                        // Spread departures across the next six seconds without
+                        // changing the start of a resumed, interrupted segment.
+                        let seed = crate::navigation::field_routes::home_seed(self.home);
+                        hz / 5 + seed.rotate_left(17) % (6 * hz - 2 * (hz / 5))
+                    } else {
+                        let pause = if self.kind.wildlife_id().is_some() && self.flee_limit > 26. {
+                            (1, 8)
+                        } else {
+                            pause
+                        };
+                        hz * (pause.0 + self.key.entity.value() % pause.1)
+                    };
+                    self.wander_after = world.tick.saturating_add(delay);
+                }
+                if world.tick >= self.wander_after {
+                    let route = &self.roaming[self.excursion];
+                    while self.waypoint < route.len() {
+                        let mut point = route[self.waypoint].metres();
+                        point[1] += f64::from(crate::world::PAWN_Y);
+                        let p = self.position.metres();
+                        if (p[0] - point[0]).hypot(p[2] - point[2]) > 0.1 {
+                            directive.goal = GlobalPosition::new(point);
+                            directive.speed = if self.kind.wildlife_id().is_some() {
+                                1.2
+                            } else {
+                                1.5
+                            };
+                            break;
+                        }
+                        self.waypoint += 1;
+                    }
+                    if self.waypoint == route.len() {
+                        self.wander_cycle = self.wander_cycle.wrapping_add(1);
+                        let random = self
+                            .key
+                            .entity
+                            .value()
+                            .wrapping_mul(6364136223846793005)
+                            .wrapping_add(self.wander_cycle.wrapping_mul(1442695040888963407));
+                        self.excursion = (random as usize) % self.roaming.len();
+                        self.waypoint = 0;
+                        self.wander_after = world.tick.saturating_add(
+                            u64::from(world.rate.hz()) * (pause.0 + random % pause.1),
+                        );
+                    }
+                }
+                if graduated {
+                    let hz = u64::from(world.rate.hz());
+                    self.patrol_goal = directive.goal;
+                    self.next_plan = if let Some(goal) = directive.goal {
+                        let [x, _, z] = self.position.metres();
+                        let [gx, _, gz] = goal.metres();
+                        let near = world.players.values().any(|p| {
+                            let [a, _, b] = p.position.metres();
+                            (a - x).powi(2) + (b - z).powi(2) <= 1600.
+                        });
+                        let step = hz.div_ceil(if near { 10 } else { 5 });
+                        let remaining = (gx - x).hypot(gz - z);
+                        let interval = if remaining > 0.1 + step as f64 * 5. / hz as f64 {
+                            step
+                        } else {
+                            1
+                        };
+                        world.tick.saturating_add(interval)
+                    } else {
+                        self.wander_after.min(world.tick.saturating_add(hz))
+                    };
                 }
             }
         }

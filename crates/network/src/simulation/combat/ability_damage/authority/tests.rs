@@ -9,6 +9,16 @@ use crate::{
 };
 use serde_json::{Value, json};
 use theia_core::{facing::Facing, time::TickRate};
+macro_rules! company {
+    ($file:literal) => {
+        include_bytes!(concat!(
+            "../../../../../../../content/gameplay/development-warrior-company-",
+            $file,
+            ".json"
+        ))
+        .as_slice()
+    };
+}
 const DATA: &[u8] =
     include_bytes!("../../../../../../../content/gameplay/development-white-melee.json");
 const ITEMS: &[u8] =
@@ -44,6 +54,12 @@ fn inactive_with_abilities(
     perception: f64,
     abilities: &[u8],
 ) -> (World, EntityKey) {
+    let catalog = theia_core::abilities::Catalog::from_json(abilities).unwrap();
+    let vitals: &[u8] = if catalog.warrior_training() {
+        include_bytes!("../../../../../../../content/gameplay/development-warrior-stats.json")
+    } else {
+        VITALS
+    };
     let mut creature: Value = serde_json::from_slice(include_bytes!(
         "../../../../../../../content/gameplay/development-creature-patrol.json"
     ))
@@ -58,13 +74,13 @@ fn inactive_with_abilities(
         abilities,
         1000,
         5000,
-        VITALS,
+        vitals,
         include_bytes!("../../../../../../../content/gameplay/development-statuses.json"),
     )
     .unwrap();
     w.enable_player_life(Arc::new(
         crate::player_life_wire::Profile::from_json(
-            VITALS,
+            vitals,
             &creature,
             include_bytes!(
                 "../../../../../../../content/gameplay/development-creature-retaliation.json"
@@ -74,15 +90,25 @@ fn inactive_with_abilities(
         .unwrap(),
     ))
     .unwrap();
-    w.enable_autoattack(WEAPONS, ITEMS).unwrap();
-    w.enable_physical_damage(
-        include_bytes!(
-            "../../../../../../../content/gameplay/development-physical-damage-definitions.json"
-        ),
-        stats,
-        ITEMS,
-    )
-    .unwrap();
+    let (weapons, items, definitions) =
+        if catalog.abilities().len() >= 9 && catalog.warrior_training() {
+            (
+                company!("melee-weapons"),
+                company!("items"),
+                company!("physical-definitions"),
+            )
+        } else {
+            (
+            WEAPONS,
+            ITEMS,
+            include_bytes!(
+                "../../../../../../../content/gameplay/development-physical-damage-definitions.json"
+            )
+            .as_slice(),
+        )
+        };
+    w.enable_autoattack(weapons, items).unwrap();
+    w.enable_physical_damage(definitions, stats, items).unwrap();
     if let Some(profile) = profile {
         w.enable_white_melee(profile).unwrap();
     }
@@ -123,13 +149,17 @@ fn gear(w: &mut World, id: u64, revision: u64, item: &str) {
     );
 }
 fn join(w: &mut World) -> u64 {
+    let id = join_unarmed(w);
+    gear(w, id, 1, "theia.dev.training-sword");
+    id
+}
+fn join_unarmed(w: &mut World) -> u64 {
     let point = GlobalPosition::new([8008., 0., 8002.]).unwrap();
     let patch = w.procedural.as_ref().unwrap().patch(point).unwrap();
     let mut p = patch.try_spawn(8008., 8002.).unwrap().metres();
     p[1] += f64::from(crate::world::PAWN_Y);
     let id = w.join_restored(GlobalPosition::new(p).unwrap()).unwrap();
     ready(w, id, 1, true);
-    gear(w, id, 1, "theia.dev.training-sword");
     id
 }
 fn engage(w: &mut World, id: u64, target: Option<EntityKey>, sequence: u64) -> autoattack::Reply {
@@ -633,3 +663,247 @@ mod threat;
 mod public_attack;
 
 mod public_avatar;
+
+#[test]
+fn warrior_training_paths_use_committed_levels_and_landed_momentum() {
+    use theia_core::abilities::warrior::*;
+    macro_rules! path {
+        ($name:literal, $skill:expr) => {
+            (
+                $skill,
+                include_bytes!(concat!(
+                    "../../../../../../../content/gameplay/development-warrior-",
+                    $name,
+                    "-abilities.json"
+                ))
+                .as_slice(),
+                include_bytes!(concat!(
+                    "../../../../../../../content/gameplay/development-warrior-",
+                    $name,
+                    "-starting.json"
+                ))
+                .as_slice(),
+                include_bytes!(concat!(
+                    "../../../../../../../content/gameplay/development-warrior-",
+                    $name,
+                    "-damage.json"
+                ))
+                .as_slice(),
+            )
+        };
+    }
+    for (special, abilities, starting, damage) in [
+        path!("bastion", BASTION),
+        path!("breaker", BREAKER),
+        path!("skirmisher", SKIRMISHER),
+    ] {
+        for (level, key, initial, expected) in [
+            (1, SLASH, 0, Some(12)),
+            (1, SLASH, 95, Some(100)),
+            (2, SLASH, 0, Some(0)),
+            (3, CUT, 50, None),
+            (4, CUT, 0, None),
+            (4, CUT, 50, Some(25)),
+            (9, special, 50, None),
+            (
+                10,
+                special,
+                50,
+                Some(50 + skill(special).unwrap().gain - skill(special).unwrap().cost),
+            ),
+        ] {
+            let (mut w, npc) = inactive_with_abilities(
+                TickRate::Hz30,
+                Some(DATA),
+                include_bytes!(
+                    "../../../../../../../content/gameplay/development-physical-damage-stats.json"
+                ),
+                1.,
+                abilities,
+            );
+            // Force a hit or a miss independently of the simulation's per-world seed.
+            let mut policy: Value = serde_json::from_slice(damage).unwrap();
+            for row in policy["abilities"].as_array_mut().unwrap() {
+                row["miss_bp"] = json!(if level == 2 { 10_000 } else { 0 });
+                row["critical_bp"] = json!(0);
+            }
+            w.enable_ability_damage(starting, &serde_json::to_vec(&policy).unwrap(), abilities)
+                .unwrap();
+            let id = join(&mut w);
+            w.observe_combat_level(id, level);
+            w.combat
+                .as_mut()
+                .unwrap()
+                .actors
+                .get_mut(&id)
+                .unwrap()
+                .momentum_until = 180;
+            let mana = &mut w.combat.as_mut().unwrap().actors.get_mut(&id).unwrap().mana;
+            assert_eq!(mana.unwrap().current(), 0);
+            *mana = theia_core::resources::Pool::new(initial, 100);
+            let result = cast(&mut w, id, npc, 1, key);
+            assert_eq!(
+                matches!(result.reply.outcome, CastOutcome::Started { .. }),
+                expected.is_some(),
+                "{key} {level} {:?}",
+                result.reply.outcome
+            );
+            w.step();
+            assert_eq!(facts(&w).len(), usize::from(expected.is_some()));
+            assert_eq!(
+                w.combat.as_ref().unwrap().actors[&id]
+                    .mana
+                    .unwrap()
+                    .current(),
+                expected.unwrap_or(initial),
+                "{key}"
+            );
+            if key == SLASH && expected == Some(12) {
+                for _ in 0..179 {
+                    w.step();
+                }
+                assert_eq!(
+                    w.combat.as_ref().unwrap().actors[&id]
+                        .mana
+                        .unwrap()
+                        .current(),
+                    12
+                );
+                w.step();
+                assert_eq!(
+                    w.combat.as_ref().unwrap().actors[&id]
+                        .mana
+                        .unwrap()
+                        .current(),
+                    7
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn warrior_company_restores_three_players_and_rejects_cross_path_casts() {
+    use theia_core::{
+        abilities::warrior::*,
+        inventory::{Bag, Catalog, EquipmentCommand, EquipmentOperation, Stack},
+    };
+    let abilities = company!("abilities");
+    let (mut w, npc) = inactive_with_abilities(
+        TickRate::Hz30,
+        Some(company!("white-melee")),
+        include_bytes!(
+            "../../../../../../../content/gameplay/development-physical-damage-stats.json"
+        ),
+        1.,
+        abilities,
+    );
+    w.enable_ability_damage(
+        company!("ability-starting"),
+        company!("ability-damage"),
+        abilities,
+    )
+    .unwrap();
+    let catalog = Catalog::from_json(company!("items")).unwrap();
+    let mut players = Vec::new();
+    for (special, wrong) in [
+        (BASTION, BREAKER),
+        (BREAKER, SKIRMISHER),
+        (SKIRMISHER, BASTION),
+    ] {
+        let item = ContentId::new(kit(special).unwrap()).unwrap();
+        let mut slots = std::array::from_fn(|_| None);
+        slots[0] = Stack::new(&catalog, item.clone(), 1);
+        let bag = Bag::from_slots(&catalog, 1, slots).unwrap();
+        let equip = EquipmentCommand {
+            expected_revision: 1,
+            operation: EquipmentOperation::Equip { from: 0 },
+        };
+        let saved = bag.propose_equipment(&catalog, equip).unwrap().to_json();
+        let restored = Bag::from_json(&catalog, &saved).unwrap();
+        assert!(restored.propose_equipment(&catalog, equip).is_err());
+        let hand = restored.main_hand().unwrap().item();
+        assert_eq!(hand, &item);
+        let id = join_unarmed(&mut w);
+        w.observe_combat_equipment(
+            w.entity_key(id).unwrap(),
+            Some((
+                crate::terrain::sha256(company!("items")),
+                restored.revision(),
+                Some(hand.clone()),
+            )),
+        );
+        w.observe_combat_level(id, 10);
+        w.combat.as_mut().unwrap().actors.get_mut(&id).unwrap().mana =
+            theia_core::resources::Pool::new(50, 100);
+        players.push((id, special, wrong));
+    }
+    for (id, special, wrong) in players {
+        assert!(matches!(
+            cast(&mut w, id, npc, 1, wrong).reply.outcome,
+            CastOutcome::Rejected(crate::simulation::combat::Reason::EquipmentRequired)
+        ));
+        let outcome = cast(&mut w, id, npc, 2, special).reply.outcome;
+        assert!(
+            matches!(outcome, CastOutcome::Started { .. }),
+            "{special} {outcome:?}"
+        );
+    }
+    w.step();
+    assert_eq!(facts(&w).len(), 3);
+}
+
+#[test]
+fn mixed_warrior_changes_resource_only_on_a_committed_kit_change() {
+    let mut mixed: Value = serde_json::from_slice(company!("abilities")).unwrap();
+    let classic: Value = serde_json::from_slice(include_bytes!(
+        "../../../../../../../content/gameplay/development-classic-abilities.json"
+    ))
+    .unwrap();
+    mixed["abilities"].as_array_mut().unwrap().extend(
+        classic["abilities"].as_array().unwrap()[..2]
+            .iter()
+            .cloned(),
+    );
+    let abilities = serde_json::to_vec(&mixed).unwrap();
+    let (mut w, _) = inactive_with_abilities(
+        TickRate::Hz30,
+        Some(company!("white-melee")),
+        include_bytes!(
+            "../../../../../../../content/gameplay/development-physical-damage-stats.json"
+        ),
+        1.,
+        &abilities,
+    );
+    let id = join_unarmed(&mut w);
+    let other = join_unarmed(&mut w);
+    let pool = |w: &World, id| {
+        w.combat.as_ref().unwrap().actors[&id]
+            .mana
+            .unwrap()
+            .current()
+    };
+    let observe = |w: &mut World, id, revision, item: &str| {
+        w.observe_combat_equipment(
+            w.entity_key(id).unwrap(),
+            Some((
+                crate::terrain::sha256(company!("items")),
+                revision,
+                Some(ContentId::new(item).unwrap()),
+            )),
+        );
+    };
+    observe(&mut w, other, 1, "theia.dev.training-wand");
+    observe(&mut w, id, 1, "theia.dev.training-sword");
+    assert_eq!(pool(&w, id), 100);
+    observe(&mut w, id, 2, "theia.warrior.bastion");
+    assert_eq!(pool(&w, id), 0);
+    w.combat.as_mut().unwrap().landed(id, 0, TickRate::Hz30, 12);
+    observe(&mut w, id, 3, "theia.warrior.bastion");
+    assert_eq!(pool(&w, id), 12);
+    observe(&mut w, id, 2, "theia.warrior.breaker");
+    assert_eq!(pool(&w, id), 12);
+    observe(&mut w, id, 4, "theia.warrior.breaker");
+    assert_eq!(pool(&w, id), 0);
+    assert_eq!(pool(&w, other), 100);
+}

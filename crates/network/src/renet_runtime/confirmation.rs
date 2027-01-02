@@ -106,7 +106,7 @@ mod tests {
         let now = Instant::now();
         let mut gate = Gate::default();
         let mut server = RenetServer::new(connection_config());
-        for id in [0, 1, 9] {
+        for id in [0, 1, crate::wire::MAX_PLAYERS as u64 + 1] {
             server.add_connection(id);
             gate.connected(id, now, &mut server);
         }

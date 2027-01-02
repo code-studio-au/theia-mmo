@@ -52,6 +52,11 @@ pub(super) struct Planned {
     state: State,
 }
 impl Runtime {
+    pub(super) fn engaged(&self, id: u64) -> bool {
+        self.states
+            .get(&id)
+            .is_some_and(|s| s.summary().in_combat())
+    }
     fn new(
         profile: Arc<crate::combat_membership_wire::Profile>,
         npcs: &[EntityKey],

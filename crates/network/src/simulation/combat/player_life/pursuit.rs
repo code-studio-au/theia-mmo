@@ -66,11 +66,7 @@ fn distance(a: GlobalPosition, b: GlobalPosition) -> f64 {
 }
 // Match prepared route support tolerance. Collision owns actual grounding;
 // a baked detail-height approximation must not stall a reached XZ waypoint.
-fn waypoint_reached(goal: GlobalPosition, position: GlobalPosition) -> bool {
-    let a = goal.metres();
-    let b = position.metres();
-    (a[0] - b[0]).hypot(a[2] - b[2]) <= 0.1 && (a[1] - b[1]).abs() <= 0.25
-}
+use theia_core::pursuit::waypoint_reached;
 fn feet(p: GlobalPosition) -> Result<GlobalPosition> {
     let mut p = p.metres();
     p[1] -= f64::from(crate::world::PAWN_Y);
@@ -167,8 +163,7 @@ impl Runtime {
             // Chase/Attack share a target, but a phase change must not retain
             // movement from the preceding phase or an old return request.
             self.invalidate()?;
-            // A finished or blocked return will submit no further path until
-            // the next engagement. Reclaim its mailbox as players cross zones.
+            // Release the mailbox during backoff. A retry takes a fresh revision.
             if matches!(directive.mode, policy::Mode::Patrol | policy::Mode::Blocked) {
                 navigation.retire(npc);
             }
@@ -178,7 +173,7 @@ impl Runtime {
                 self.metrics.acquisitions += 1;
                 self.metrics.last_anchor = directive.anchor.map(|p| p.metres());
             }
-            if directive.mode == policy::Mode::Return {
+            if directive.mode == policy::Mode::Return && previous != policy::Mode::Blocked {
                 self.metrics.returns += 1;
             }
             if previous == policy::Mode::Return && directive.mode == policy::Mode::Patrol {

@@ -74,7 +74,19 @@ struct Entry {
     version: u64,
     queued: Option<(u64, u64)>, // exact pose version and SQL mailbox generation
 }
-#[derive(Default)]
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            slots: std::array::from_fn(|_| None),
+            generation: 0,
+            sequence: 0,
+            failed: false,
+            draining: false,
+            hosted_joins: Default::default(),
+            hosted_snapshot_at: 0,
+        }
+    }
+}
 struct State {
     slots: [Option<Entry>; MAX_PLAYERS],
     generation: u64,

@@ -154,6 +154,7 @@ async fn exact_pickup_waits_for_commit_and_shares_the_backpack_sequence() {
     })
     .unwrap();
     let actor = f.pickup.request.actor;
+    assert!(f.peer.needs_publication());
     let View::State(initial) = f.peer.view(actor).unwrap() else {
         panic!()
     };
@@ -166,6 +167,9 @@ async fn exact_pickup_waits_for_commit_and_shares_the_backpack_sequence() {
         )
         .unwrap();
     f.peer.sent(*initial);
+    if crate::optimise::enabled(crate::optimise::PUBLISH) {
+        assert!(!f.peer.needs_publication());
+    }
     client
         .receive_rewards(
             &f.peer
@@ -219,6 +223,7 @@ async fn exact_pickup_waits_for_commit_and_shares_the_backpack_sequence() {
             outcome: Outcome::Rejected(Reason::Full),
         })
     });
+    assert!(f.peer.needs_publication());
     let View::State(refused) = f.peer.view(actor).unwrap() else {
         panic!()
     };

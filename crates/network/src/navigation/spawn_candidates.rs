@@ -78,8 +78,6 @@ fn proposals_inner(
     if tiles.is_empty() || tiles.len() > MAX_TILES || !(1..=MAX_ATTEMPTS).contains(&attempts) {
         return Err("Spawn proposals exceed tile or attempt budget".into());
     }
-    let mut ordered = tiles.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|t| t.id);
     let min = [0, 1].map(|axis| {
         volume
             .polygon()
@@ -94,6 +92,18 @@ fn proposals_inner(
             .map(|p| p[axis])
             .fold(f64::NEG_INFINITY, f64::max)
     });
+    // Manifest admission guarantees strict [x, z] order. Narrow the scan
+    // before collecting references, keeping the existing one-metre margin.
+    // Untrusted editor inputs still need every tile checked and sorted.
+    let ordered = if verified {
+        let first = tiles.partition_point(|t| t.id[0] as f64 * 128. + 129. < min[0]);
+        let end = tiles.partition_point(|t| t.id[0] as f64 * 128. - 1. <= max[0]);
+        tiles[first..end].iter().collect::<Vec<_>>()
+    } else {
+        let mut ordered = tiles.iter().collect::<Vec<_>>();
+        ordered.sort_by_key(|t| t.id);
+        ordered
+    };
     let mut triangles = Vec::new();
     let mut total_area = 0.;
     let mut previous = None;
@@ -225,6 +235,16 @@ mod tests {
         )
         .unwrap();
         let tiles = [tile([62, 62], 0.), tile([63, 62], 0.)];
+        let sparse = [
+            tile([1, 62], 0.),
+            tiles[0].clone(),
+            tiles[1].clone(),
+            tile([99, 62], 0.),
+        ];
+        assert_eq!(
+            verified_proposals(&sparse, &volume, 42).unwrap(),
+            proposals(&sparse, &volume, 42, MAX_ATTEMPTS).unwrap()
+        );
         let points = proposals(&tiles, &volume, 42, 512).unwrap();
         assert!(points.len() > 30);
         assert!(

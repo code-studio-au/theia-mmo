@@ -322,7 +322,7 @@ async fn accepted_turn_in_survives_lost_reply_shutdown_duplicates_and_following_
         .enqueue_quest_journal_command(who, WORLD, &p.journal, &p.xp, cmd.clone())
         .unwrap();
     tokio::time::timeout(Duration::from_secs(3),async {
-        loop {let waiting:bool=guard.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE '%theia.backpacks%')",&[]).await.unwrap().get(0);if waiting {break;}tokio::time::sleep(Duration::from_millis(5)).await;}
+        loop {guard.query_one("SELECT pg_stat_clear_snapshot()",&[]).await.unwrap();let waiting:bool=guard.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE '%theia.backpacks%')",&[]).await.unwrap().get(0);if waiting {break;}tokio::time::sleep(Duration::from_millis(5)).await;}
     }).await.unwrap();
     drop(answer);
     let retry = publisher

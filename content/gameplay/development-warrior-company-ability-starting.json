@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "id": "theia.dev.ability-starting-fixture-v1",
+  "ruleset": "ability_starting_fixture_v1",
+  "weapon_definitions": "theia.dev.physical-damage-v1",
+  "recipes": [
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.slash",
+      "weapon_attack": "theia.warrior.bastion.swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 10000,
+      "flat_bonus": 5
+    },
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.driving-cut",
+      "weapon_attack": "theia.warrior.bastion.swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 17500,
+      "flat_bonus": 11
+    },
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.shield-drive",
+      "weapon_attack": "theia.warrior.bastion.swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 9000,
+      "flat_bonus": 9
+    },
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.breaker.slash",
+      "weapon_attack": "theia.warrior.breaker.swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 10000,
+      "flat_bonus": 5
+    },
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.breaker.driving-cut",
+      "weapon_attack": "theia.warrior.breaker.swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 17500,
+      "flat_bonus": 11
+    },
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.splintering-blow",
+      "weapon_attack": "theia.warrior.breaker.swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 14500,
+      "flat_bonus": 14
+    },
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.skirmisher.slash",
+      "weapon_attack": "theia.warrior.skirmisher.swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 10000,
+      "flat_bonus": 5
+    },
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.skirmisher.driving-cut",
+      "weapon_attack": "theia.warrior.skirmisher.swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 17500,
+      "flat_bonus": 11
+    },
+    {
+      "kind": "weapon_special",
+      "ability": "theia.warrior.twin-cut",
+      "weapon_attack": "theia.warrior.skirmisher.swing",
+      "ap_speed": {
+        "kind": "weapon_base"
+      },
+      "weapon_percent_bp": 10000,
+      "flat_bonus": 10
+    }
+  ]
+}

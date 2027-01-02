@@ -1,0 +1,100 @@
+{
+  "schema": 7,
+  "global_cooldown_ms": 1500,
+  "queue_window_ms": 300,
+  "abilities": [
+    {
+      "id": "theia.warrior.slash",
+      "target": "hostile_alive",
+      "range_metres": 3.0,
+      "cast_ms": 0,
+      "cooldown_ms": 4000,
+      "cast_while_moving": true,
+      "uses_global_cooldown": true,
+      "mana_cost": 0,
+      "requires_main_hand": "theia.dev.training-sword",
+      "animation": "sword_attack",
+      "effect": {
+        "kind": "damage",
+        "amount": 20
+      },
+      "hit_table": {
+        "hit_bp": 8500,
+        "miss_bp": 1000,
+        "deflect_bp": 500
+      },
+      "combat": {
+        "minimum_range_metres": 0.0,
+        "facing": {
+          "kind": "frontal",
+          "arc_degrees": 180.0
+        },
+        "autoattack": {
+          "kind": "continue"
+        }
+      }
+    },
+    {
+      "id": "theia.warrior.driving-cut",
+      "target": "hostile_alive",
+      "range_metres": 3.0,
+      "cast_ms": 0,
+      "cooldown_ms": 6000,
+      "cast_while_moving": true,
+      "uses_global_cooldown": true,
+      "mana_cost": 25,
+      "requires_main_hand": "theia.dev.training-sword",
+      "animation": "sword_attack",
+      "effect": {
+        "kind": "damage",
+        "amount": 20
+      },
+      "hit_table": {
+        "hit_bp": 8500,
+        "miss_bp": 1000,
+        "deflect_bp": 500
+      },
+      "combat": {
+        "minimum_range_metres": 0.0,
+        "facing": {
+          "kind": "frontal",
+          "arc_degrees": 180.0
+        },
+        "autoattack": {
+          "kind": "continue"
+        }
+      }
+    },
+    {
+      "id": "theia.warrior.twin-cut",
+      "target": "hostile_alive",
+      "range_metres": 3.0,
+      "cast_ms": 0,
+      "cooldown_ms": 4000,
+      "cast_while_moving": true,
+      "uses_global_cooldown": true,
+      "mana_cost": 0,
+      "requires_main_hand": "theia.dev.training-sword",
+      "animation": "sword_attack",
+      "effect": {
+        "kind": "damage",
+        "amount": 20
+      },
+      "hit_table": {
+        "hit_bp": 8500,
+        "miss_bp": 1000,
+        "deflect_bp": 500
+      },
+      "combat": {
+        "minimum_range_metres": 0.0,
+        "facing": {
+          "kind": "frontal",
+          "arc_degrees": 180.0
+        },
+        "autoattack": {
+          "kind": "continue"
+        }
+      }
+    }
+  ]
+}

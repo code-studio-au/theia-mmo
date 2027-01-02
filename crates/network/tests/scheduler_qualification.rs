@@ -37,6 +37,7 @@ struct Peer {
     transport: NetcodeClientTransport,
     welcome: Option<Welcome>,
     snapshot: Option<Snapshot>,
+    motion: MovementReceiver,
     sequence: u64,
     sent: u64,
     snapshots: u64,
@@ -91,10 +92,16 @@ impl Load {
                     peer.welcome = Some(Welcome::decode(&bytes, GRAYBOX_ID).unwrap());
                 }
                 while let Some(bytes) = peer.client.receive_message(MOVEMENT_CHANNEL) {
-                    let snapshot = Snapshot::decode(&bytes).unwrap();
                     let Some(welcome) = &peer.welcome else {
                         continue;
                     };
+                    let Some((snapshot, ack)) = peer.motion.decode(&bytes, welcome.id).unwrap()
+                    else {
+                        continue;
+                    };
+                    if let Some(a) = ack {
+                        peer.client.send_message(MOVEMENT_CHANNEL, a);
+                    }
                     assert!(welcome.accepts(&snapshot));
                     if let Some(old) = &peer.snapshot {
                         if snapshot.tick <= old.tick {
@@ -240,6 +247,7 @@ async fn eight_authenticated_clients_rates_expiry_stall_recovery_and_input_budge
                 .unwrap(),
                 welcome: None,
                 snapshot: None,
+                motion: Default::default(),
                 sequence: 0,
                 sent: 0,
                 snapshots: 0,

@@ -1,6 +1,6 @@
-//! Latest-only ordinary checkpoints and a bounded account-command queue. SQL
+//! Latest-per-character ordinary checkpoints and a bounded account-command queue. SQL
 //! belongs to this asynchronous owner;
-//! producers copy at most eight records and never await a database operation.
+//! producers copy at most one bounded roster and never await a database operation.
 mod accounts;
 #[cfg(test)]
 mod document_tests;
@@ -18,23 +18,62 @@ use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
+use theia_core::party::MAX_ACTORS;
 use tokio::{
     sync::{mpsc, watch},
     task::JoinHandle,
 };
-#[derive(Clone)]
-struct Batch {
+
+// A watch receiver only borrows the slot. Take the records while holding that
+// borrow, leaving the generation in place for the next publisher. No lock is
+// held over a database operation.
+#[derive(Default)]
+struct Mailbox {
     generation: u64,
-    records: [Option<SavedCharacter>; MAX_BATCH],
+    records: std::sync::Mutex<Vec<SavedCharacter>>,
 }
-impl Batch {
-    fn records(&self) -> Vec<SavedCharacter> {
-        self.records.iter().flatten().copied().collect()
+impl Mailbox {
+    fn merge(&mut self, incoming: &[SavedCharacter]) -> Result<u64> {
+        let next = self
+            .generation
+            .checked_add(1)
+            .ok_or(Error::Invalid("Checkpoint mailbox generation exhausted"))?;
+        let records = self.records.get_mut().expect("checkpoint mailbox poisoned");
+        let mut merged = records.clone();
+        for record in incoming {
+            if let Some(old) = merged
+                .iter_mut()
+                .find(|old| old.binding.character == record.binding.character)
+            {
+                if old.binding != record.binding
+                    || old.world != record.world
+                    || record.sequence < old.sequence
+                    || (record.sequence == old.sequence && old != record)
+                {
+                    return Err(Error::Invalid("Conflicting pending checkpoint"));
+                }
+                *old = *record;
+            } else {
+                if merged.len() >= MAX_ACTORS {
+                    return Err(Error::Invalid("Checkpoint mailbox full"));
+                }
+                merged.push(*record);
+            }
+        }
+        *records = merged;
+        self.generation = next;
+        Ok(next)
+    }
+    fn take(&self) -> (u64, Vec<SavedCharacter>) {
+        (
+            self.generation,
+            std::mem::take(&mut *self.records.lock().expect("checkpoint mailbox poisoned")),
+        )
     }
 }
 #[derive(Clone)]
 pub struct Publisher {
-    latest: watch::Sender<Option<Batch>>,
+    latest: watch::Sender<Mailbox>,
     submitted: Arc<AtomicU64>,
     accounts: mpsc::Sender<Request>,
     inventory: mpsc::Sender<inventory::Request>,
@@ -42,14 +81,13 @@ pub struct Publisher {
 impl Publisher {
     /// Queue acceptance only. Successful publication never means database commit.
     pub fn publish(&self, records: &[SavedCharacter]) -> Result<u64> {
-        if records.is_empty() || records.len() > MAX_BATCH {
+        if records.is_empty() || records.len() > MAX_ACTORS {
             return Err(Error::Invalid("Checkpoint batch outside bounded capacity"));
         }
         if self.latest.is_closed() {
             return Err(Error::Invalid("Persistence worker is closed"));
         }
         // Validate the bounded copy before changing the mailbox/generation.
-        let mut array = [None; MAX_BATCH];
         for (i, record) in records.iter().enumerate() {
             if record.sequence == 0
                 || record.sequence > i64::MAX as u64
@@ -60,26 +98,16 @@ impl Publisher {
             {
                 return Err(Error::Invalid("Invalid or duplicate checkpoint record"));
             }
-            array[i] = Some(*record);
         }
-        let mut generation = 0;
-        // Serialize generation allocation with replacement: concurrent producers
-        // cannot overwrite a newer generation after allocating an older one.
-        self.latest.send_modify(|slot| {
-            let next = slot.as_ref().map_or(0, |b| b.generation).checked_add(1);
-            if let Some(next) = next {
-                generation = next;
-                *slot = Some(Batch {
-                    generation,
-                    records: array,
-                });
-            }
+        let mut result = Err(Error::Invalid("Checkpoint publication failed"));
+        self.latest.send_if_modified(|slot| {
+            result = slot.merge(records);
+            result.is_ok()
         });
-        if generation == 0 {
-            return Err(Error::Invalid("Checkpoint mailbox generation exhausted"));
+        if result.is_ok() {
+            self.submitted.fetch_add(1, Ordering::Relaxed);
         }
-        self.submitted.fetch_add(1, Ordering::Relaxed);
-        Ok(generation)
+        result
     }
     pub fn submissions(&self) -> u64 {
         self.submitted.load(Ordering::Relaxed)
@@ -163,7 +191,7 @@ impl Drop for Worker {
 }
 impl Worker {
     pub fn start(store: Store) -> (Publisher, Self) {
-        let (latest, receiver) = watch::channel(None);
+        let (latest, receiver) = watch::channel(Mailbox::default());
         let (stop, shutdown) = watch::channel(false);
         let (report, status) = watch::channel(WorkerStatus::default());
         let (accounts, requests) = mpsc::channel(16);
@@ -212,44 +240,44 @@ impl Worker {
 }
 async fn apply(
     store: &mut Store,
-    batch: Option<Batch>,
+    (generation, records): (u64, Vec<SavedCharacter>),
     status: &mut WorkerStatus,
     report: &watch::Sender<WorkerStatus>,
 ) -> Result<()> {
-    let Some(batch) = batch else {
-        return Ok(());
-    };
-    if batch.generation <= status.completed_generation {
+    if records.is_empty() {
         return Ok(());
     }
-    // No watch borrow is retained across SQL/COMMIT.
-    match store.checkpoint(&batch.records()).await {
-        Ok(outcomes) => {
-            status.coalesced_batches = status
-                .coalesced_batches
-                .saturating_add(batch.generation - status.completed_generation - 1);
-            status.completed_generation = batch.generation;
-            status.processed_batches = status.processed_batches.saturating_add(1);
-            status.committed_records = status
-                .committed_records
-                .saturating_add(outcomes.iter().filter(|o| **o == Saved::Committed).count() as u64);
-            status.stale_records = status
-                .stale_records
-                .saturating_add(outcomes.iter().filter(|o| **o == Saved::Stale).count() as u64);
-            report.send_replace(status.clone());
-            Ok(())
-        }
-        Err(error) => {
-            status.failed = true;
-            status.error = Some(error.to_string());
-            report.send_replace(status.clone());
-            Err(error)
+    // Each transaction remains bounded. Only acknowledge a generation when
+    // every chunk has committed. A later error must not release a logout.
+    for chunk in records.chunks(MAX_BATCH) {
+        match store.checkpoint(chunk).await {
+            Ok(outcomes) => {
+                status.committed_records = status.committed_records.saturating_add(
+                    outcomes.iter().filter(|o| **o == Saved::Committed).count() as u64,
+                );
+                status.stale_records = status
+                    .stale_records
+                    .saturating_add(outcomes.iter().filter(|o| **o == Saved::Stale).count() as u64);
+            }
+            Err(error) => {
+                status.failed = true;
+                status.error = Some(error.to_string());
+                report.send_replace(status.clone());
+                return Err(error);
+            }
         }
     }
+    status.coalesced_batches = status
+        .coalesced_batches
+        .saturating_add(generation - status.completed_generation - 1);
+    status.completed_generation = generation;
+    status.processed_batches = status.processed_batches.saturating_add(1);
+    report.send_replace(status.clone());
+    Ok(())
 }
 async fn run(
     mut store: Store,
-    mut latest: watch::Receiver<Option<Batch>>,
+    mut latest: watch::Receiver<Mailbox>,
     mut requests: mpsc::Receiver<Request>,
     mut inventory_requests: mpsc::Receiver<inventory::Request>,
     mut stop: watch::Receiver<bool>,
@@ -289,7 +317,7 @@ async fn run(
                 result=latest.changed()=>result.is_err(),
             }
         };
-        let batch = { latest.borrow_and_update().clone() };
+        let batch = { latest.borrow_and_update().take() };
         apply(&mut store, batch, &mut status, &report).await?;
         if ending {
             break;
@@ -310,4 +338,39 @@ async fn run(
         return Err(error);
     }
     Ok(status)
+}
+
+#[cfg(test)]
+mod checkpoint_tests {
+    use super::*;
+    use crate::{Binding, CharacterId, OwnerId};
+    fn record() -> SavedCharacter {
+        SavedCharacter {
+            binding: Binding {
+                character: CharacterId::random(),
+                owner: OwnerId::random(),
+            },
+            world: [1; 32],
+            sequence: 1,
+            position: theia_core::coordinates::GlobalPosition::new([1., 2., 3.]).unwrap(),
+        }
+    }
+    #[test]
+    fn partial_updates_preserve_other_characters_and_reject_overflow_atomically() {
+        let mut pending = Mailbox::default();
+        let mut rows: Vec<_> = (0..MAX_ACTORS).map(|_| record()).collect();
+        assert_eq!(pending.merge(&rows).unwrap(), 1);
+        rows[0].sequence = 2;
+        assert_eq!(pending.merge(&rows[..1]).unwrap(), 2);
+        let mut newer = rows[0];
+        newer.sequence = 3;
+        assert!(pending.merge(&[newer, record()]).is_err());
+        let mut stale = rows[0];
+        stale.sequence = 1;
+        assert!(pending.merge(&[stale]).is_err());
+        newer.binding.owner = OwnerId::random();
+        assert!(pending.merge(&[newer]).is_err());
+        assert_eq!(pending.take(), (2, rows));
+        assert_eq!(pending.merge(&[record()]).unwrap(), 3);
+    }
 }

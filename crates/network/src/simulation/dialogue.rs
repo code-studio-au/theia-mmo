@@ -11,7 +11,20 @@ use theia_core::{
     identity::{EntityId, EntityKey},
 };
 
+struct PlacementIdentity {
+    base: [u8; 32],
+    profile: [u8; 32],
+    digest: [u8; 32],
+}
+fn cell(x: f64) -> i64 {
+    (x / 512.).floor() as i64
+}
 pub(super) struct Authority {
+    revision: u64,
+    cells: BTreeMap<(i64, i64), Vec<ContentId>>,
+    // Placements are immutable after installation. Session state and guide
+    // availability are deliberately excluded from the content identity.
+    placement_identity: std::sync::OnceLock<PlacementIdentity>,
     pub(super) profile: Arc<Profile>,
     contacts: BTreeMap<ContentId, Contact>,
     actors: BTreeMap<u64, Session>,
@@ -56,12 +69,24 @@ impl Authority {
             .filter(|c| c.available)
             .map(|c| c.guide)
     }
-    pub(super) fn identity(&self, mut base: [u8; 32]) -> [u8; 32] {
-        // Sorted content IDs make allocation and identity independent of input order.
-        for contact in self.contacts.values() {
-            base = contact.placement.identity(base, self.profile.hash());
+    pub(super) fn identity(&self, base: [u8; 32]) -> [u8; 32] {
+        let profile = self.profile.hash();
+        let compute = || {
+            self.contacts.values().fold(base, |prior, contact| {
+                contact.placement.identity(prior, profile)
+            })
+        };
+        let cached = self.placement_identity.get_or_init(|| PlacementIdentity {
+            base,
+            profile,
+            digest: compute(),
+        });
+        // A different world or dialogue profile must still change the binding.
+        if (cached.base, cached.profile) == (base, profile) {
+            cached.digest
+        } else {
+            compute()
         }
-        base
     }
     pub(super) fn available(&self) -> bool {
         self.contacts.values().all(|c| c.available)
@@ -372,7 +397,20 @@ impl World {
             .collect();
         // Commit only after every support/reference check succeeds.
         self.next_id = next;
+        let mut cells = BTreeMap::<_, Vec<_>>::new();
+        if crate::optimise::enabled(crate::optimise::CONTACT) {
+            for (id, c) in &contacts {
+                let [x, _, z] = c.guide.position.metres();
+                cells
+                    .entry((cell(x), cell(z)))
+                    .or_default()
+                    .push(id.clone());
+            }
+        }
         self.dialogue = Some(Authority {
+            cells,
+            revision: 0,
+            placement_identity: Default::default(),
             profile,
             contacts,
             actors: BTreeMap::new(),
@@ -398,6 +436,9 @@ impl World {
                 ..c.guide
             })
     }
+    pub(crate) fn contact_revision(&self) -> u64 {
+        self.dialogue.as_ref().map_or(0, |d| d.revision)
+    }
     pub fn visible_contacts(&self, actor: u64) -> Vec<crate::dialogue::ContactPresence> {
         let Some(authority) = &self.dialogue else {
             return vec![];
@@ -405,9 +446,32 @@ impl World {
         let Some(position) = self.global_position(actor) else {
             return vec![];
         };
-        let mut visible: Vec<_> = authority
-            .contacts
-            .iter()
+        let candidates;
+        let iter: Box<dyn Iterator<Item = (&ContentId, &Contact)> + '_> =
+            if crate::optimise::enabled(crate::optimise::CONTACT) {
+                let [x, _, z] = position.metres();
+                let mut ids = Vec::new();
+                for cx in cell(x - 1024.)..=cell(x + 1024.) {
+                    for (_, bucket) in authority
+                        .cells
+                        .range((cx, cell(z - 1024.))..=(cx, cell(z + 1024.)))
+                    {
+                        ids.extend(bucket.iter());
+                    }
+                }
+                ids.extend(self.follow.moving_contacts(actor));
+                ids.sort_unstable();
+                ids.dedup();
+                candidates = ids;
+                Box::new(
+                    candidates
+                        .into_iter()
+                        .filter_map(|id| authority.contacts.get_key_value(id)),
+                )
+            } else {
+                Box::new(authority.contacts.iter())
+            };
+        let mut visible: Vec<_> = iter
             .filter(|(npc, c)| {
                 c.available
                     && crate::targeting::relevant(
@@ -499,6 +563,7 @@ impl World {
             return false;
         };
         contact.available = false;
+        authority.revision += 1;
         for state in authority.actors.values_mut() {
             if state.open.as_ref().is_some_and(|o| o.guide == key) {
                 state.close();

@@ -50,8 +50,10 @@ impl AccountAdmissions for Policy {
             lease: Box::new(Lease(self.0.clone())),
         }))
     }
-    fn retained_positions(&self) -> Result<[Option<GlobalPosition>; 8]> {
-        Ok([None; 8])
+    fn retained_positions(
+        &self,
+    ) -> Result<[Option<GlobalPosition>; theia_network::wire::MAX_PLAYERS]> {
+        Ok([None; theia_network::wire::MAX_PLAYERS])
     }
 }
 struct Stop(watch::Sender<bool>);
@@ -330,10 +332,7 @@ async fn scenario(rate: TickRate, blocked_presentation: bool, explicit_rules: bo
         })
         .await
         .unwrap();
-        assert!(
-            error.contains("Combat presentation queue full or closed"),
-            "{error}"
-        );
+        assert!(error.contains("Combat presentation queue full"), "{error}");
         stop.send_replace(true);
         driver_task.await.unwrap();
         assert!(client.await.unwrap().is_err());

@@ -60,6 +60,8 @@ async fn run() -> Result<()> {
     let spawn = store.spawn(0).unwrap();
     let [x, _, z] = spawn.metres();
     let source = procedural::Source::Authored(store);
+    // Account admission persists the authored terrain identity across gameplay revisions.
+    let w = source.identity();
     let config = package.join("population.json");
     // The first pass writes verified routes into the runner's private
     // temporary directory. Reuse only that file for subsequent processes.
@@ -180,7 +182,6 @@ async fn run() -> Result<()> {
     )?);
     assert_eq!(reward_wire.hash(), rewards.hash());
     world.enable_quest_loot(reward_wire)?;
-    let w = world.identity();
     let mut db = db::Store::connect_loopback(
         &std::env::var("THEIA_TEST_DATABASE_URL")?,
         db::RealmId::parse("6974656d-7265-4761-8000-000000000001").unwrap(),

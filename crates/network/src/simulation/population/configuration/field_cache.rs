@@ -165,6 +165,10 @@ impl<'a> Cache<'a> {
         })
     }
 
+    pub(super) fn has_checked_feet(&self) -> bool {
+        self.checked_feet.is_some()
+    }
+
     pub(super) fn checked_feet(&self, count: usize) -> Result<Option<Vec<GlobalPosition>>> {
         let Some(mut feet) = self.checked_feet else {
             return Ok(None);

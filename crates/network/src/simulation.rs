@@ -6,6 +6,7 @@ pub mod creatures;
 mod development_tests;
 pub mod dialogue;
 mod follow;
+mod interest;
 mod parties;
 pub mod population;
 pub mod progression;
@@ -47,6 +48,8 @@ pub struct World {
     population_binding: Option<population::Binding>,
     population_motion: Vec<population::motion::Actor>,
     field: Option<population::Field>,
+    frame_views: BTreeMap<u64, Vec<usize>>,
+    population_scratch: population::Scratch,
     population_slots: BTreeMap<u64, usize>,
     population_identity: Option<[u8; 32]>,
     population_demand: Vec<GlobalPosition>,
@@ -139,6 +142,8 @@ impl Default for World {
             population_binding: None,
             population_motion: Vec::new(),
             field: None,
+            frame_views: BTreeMap::new(),
+            population_scratch: Default::default(),
             population_slots: BTreeMap::new(),
             population_identity: None,
             population_demand: Vec::new(),
@@ -499,7 +504,16 @@ impl World {
             }
         }
     }
+    pub(crate) fn replication_target(&self, id: u64) -> Option<u64> {
+        self.players
+            .get(&id)?
+            .selected_target
+            .map(|key| key.entity.value())
+    }
     pub fn snapshot_for(&self, id: u64) -> Snapshot {
+        self.snapshot_from(id, self.players.values())
+    }
+    fn snapshot_from<'a>(&self, id: u64, actors: impl Iterator<Item = &'a Actor>) -> Snapshot {
         let focus = self
             .players
             .get(&id)
@@ -515,9 +529,7 @@ impl World {
             origin: frame.origin().metres(),
             tick: self.tick,
             tick_hz: self.rate.hz(),
-            players: self
-                .players
-                .values()
+            players: actors
                 .filter_map(|a| {
                     if !crate::targeting::relevant(focus, a.position) {
                         return None;
@@ -1307,6 +1319,10 @@ impl World {
         true
     }
     pub fn step(&mut self) -> Snapshot {
+        self.step_observed(|| {})
+    }
+
+    pub(crate) fn step_observed(&mut self, mut boundary: impl FnMut()) -> Snapshot {
         self.advance_player_lives(self.tick.checked_add(1).expect("Simulation tick exhausted"));
         let before = self.combat.as_ref().map(|_| {
             self.players
@@ -1315,6 +1331,7 @@ impl World {
                 .collect()
         });
         let snapshot = self.step_movement();
+        boundary();
         if let Some(parties) = &mut self.parties {
             parties
                 .advance(snapshot.tick)
@@ -1323,6 +1340,7 @@ impl World {
         self.advance_creature_threat();
         self.advance_patrol();
         self.advance_population_pursuit();
+        boundary();
         self.advance_creature_credit();
         self.advance_creature_reset();
         if let Some(before) = before {

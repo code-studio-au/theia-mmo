@@ -418,3 +418,32 @@ fn lift_checks_open_operator_choice_range_sequence_and_moves_only_the_passenger(
     assert!((arrival.metres()[0] - lower.position.metres()[0]).abs() > 1.);
     assert_eq!(world.global_position(second), waiting);
 }
+
+#[test]
+fn cached_placements_bind_both_incoming_world_and_catalogue() {
+    let mut world = World::with_procedural([8060., 8000.], 1.).unwrap();
+    world
+        .spawn_placed_contacts(profile(), placements())
+        .unwrap();
+    let authority = world.dialogue.as_mut().unwrap();
+    let digest = |base, profile| {
+        placements()
+            .into_iter()
+            .fold(base, |id, (_, p)| p.identity(id, profile))
+    };
+    let first = authority.identity([1; 32]);
+    assert_eq!(first, digest([1; 32], authority.profile.hash()));
+    assert_eq!(first, authority.identity([1; 32]));
+    assert_eq!(
+        authority.identity([2; 32]),
+        digest([2; 32], authority.profile.hash())
+    );
+    let mut changed = CONTACTS.to_vec();
+    changed.push(b' ');
+    authority.profile = Arc::new(Profile::from_catalog_json(&changed).unwrap());
+    assert_ne!(authority.identity([1; 32]), first);
+    assert_eq!(
+        authority.identity([1; 32]),
+        digest([1; 32], authority.profile.hash())
+    );
+}

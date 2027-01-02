@@ -428,3 +428,61 @@ async fn worker_recovers_cancelled_equipment_response_and_never_acknowledges_fai
     drop(admin);
     driver.await.unwrap().unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires owned PostgreSQL; run tools/qualify_persistence.py"]
+async fn warrior_paths_are_character_bound_across_reconnects_and_retries() {
+    let (url, admin, driver) = support::owned().await;
+    let realm = RealmId::random();
+    let mut store = Store::connect_loopback(&url, realm).await.unwrap();
+    let profile = InventoryCatalog::from_json(include_bytes!(
+        "../../../content/gameplay/development-warrior-company-items.json"
+    ))
+    .unwrap();
+    let mut slots = std::array::from_fn(|_| None);
+    for (i, path) in ["bastion", "breaker", "skirmisher"].iter().enumerate() {
+        slots[i] = Stack::new(
+            profile.catalog(),
+            ContentId::new(&format!("theia.warrior.{path}")).unwrap(),
+            1,
+        );
+    }
+    let seed = Bag::from_slots(profile.catalog(), 0, slots).unwrap();
+    let mut saved = Vec::new();
+    for (from, name) in ["Shield", "Hammer", "Twins"].into_iter().enumerate() {
+        let who = character(&mut store, name).await;
+        store
+            .ensure_inventory(who, WORLD, &profile, &seed)
+            .await
+            .unwrap();
+        let command = EquipmentCommand {
+            expected_revision: 0,
+            operation: Op::Equip { from: from as u8 },
+        };
+        let result = store
+            .mutate_equipment(who, WORLD, &profile, command)
+            .await
+            .unwrap();
+        assert!(!result.replayed);
+        assert_eq!(result.bag.main_hand(), seed.slots()[from].as_ref());
+        saved.push((who, command, result.bag));
+    }
+    store.close().await.unwrap();
+    let mut store = Store::connect_loopback(&url, realm).await.unwrap();
+    for (who, command, expected) in saved {
+        assert_eq!(
+            store.load_inventory(who, WORLD, &profile).await.unwrap(),
+            expected
+        );
+        let result = store
+            .mutate_equipment(who, WORLD, &profile, command)
+            .await
+            .unwrap();
+        assert!(result.replayed);
+        assert_eq!(result.bag, expected);
+        assert_eq!(totals(&expected), totals(&seed));
+    }
+    store.close().await.unwrap();
+    drop(admin);
+    driver.await.unwrap().unwrap();
+}

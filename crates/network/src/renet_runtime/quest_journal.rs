@@ -1,6 +1,7 @@
 //! Owner-private expanded journals on the existing bounded reliable channel.
 //! Queue acceptance never publishes success; only committed owner views do.
 mod client;
+use super::RenetServer;
 use super::{ServerStats, progression::Port};
 use crate::{
     Result, quest_journal::Profile, quest_journal_wire as wire, renet_transport::EVENT_CHANNEL,
@@ -8,7 +9,6 @@ use crate::{
 };
 pub use client::{Client, Intent};
 pub(super) use client::{ClientState, is_frame};
-use renet::RenetServer;
 use std::sync::Arc;
 use theia_core::identity::EntityKey;
 
