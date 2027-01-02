@@ -88,6 +88,17 @@ impl Menu {
     pub(crate) fn active(&self) -> bool {
         self.page != Page::Entering
     }
+    pub(crate) fn startup_phase(&self) -> &'static str {
+        if self.last_snapshot.is_empty() {
+            "handoff"
+        } else if self.pending {
+            "account"
+        } else if matches!(self.page, Page::Characters | Page::Create) {
+            "roster"
+        } else {
+            "login"
+        }
+    }
     fn clear_account(&mut self) {
         self.page = Page::Login;
         self.characters.clear();

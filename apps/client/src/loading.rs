@@ -61,6 +61,8 @@ pub(crate) struct State {
     held_keys: std::collections::HashSet<KeyCode>,
     #[serde(skip)]
     started: Instant,
+    #[serde(skip)]
+    stage: &'static str,
 }
 impl Default for State {
     fn default() -> Self {
@@ -73,10 +75,18 @@ impl Default for State {
             blocked_key_frames: 0,
             held_keys: default(),
             started: Instant::now(),
+            stage: "initial",
         }
     }
 }
 impl State {
+    fn stage(&mut self, stage: &'static str) {
+        if self.stage != stage {
+            self.stage = stage;
+            self.started = Instant::now();
+            eprintln!("theia_startup phase={stage}");
+        }
+    }
     pub(crate) fn blocks_input(&self) -> bool {
         self.phase != Phase::Playing
     }
@@ -96,6 +106,7 @@ impl State {
             self.fail(message);
         } else if self.settled_frames >= 4 {
             self.phase = Phase::Playing;
+            self.stage("playing");
             self.entered_with = Some(checks);
             info!("Initial world loading complete; player controls enabled");
         }
@@ -105,6 +116,7 @@ impl State {
             return false;
         }
         self.phase = Phase::Failed;
+        self.stage("failed");
         self.failure.get_or_insert(message);
         true
     }
@@ -248,13 +260,27 @@ fn authority_ready(state: &theia_network::client::State, predicted: bool) -> boo
                 .is_some_and(|c| c.state.ready_sequence == report.sequence))
 }
 pub(crate) fn observe(world: &mut World) {
+    if world.resource::<State>().phase != Phase::Loading {
+        return;
+    }
     if crate::frontend::active(world) {
-        world.resource_mut::<State>().started = Instant::now();
+        let ready = world.resource::<crate::capture_ready::CaptureReady>();
+        let failed = ready.failed > 0;
+        let phase = world.resource::<crate::frontend::Menu>().startup_phase();
+        let mut stage = phase;
+        if !ready.ready() && matches!(phase, "roster" | "login") {
+            stage = "pipelines";
+        }
+        let mut state = world.resource_mut::<State>();
+        state.stage(stage);
+        if failed {
+            state.fail("Graphics preparation failed. Check the launcher diagnostics.");
+        } else if !matches!(stage, "roster" | "login") && state.started.elapsed().as_secs() > 120 {
+            state.fail("Sign-in or graphics preparation timed out. Restart from the launcher.");
+        }
         return;
     }
-    if !world.resource::<State>().blocks_input() {
-        return;
-    }
+    world.resource_mut::<State>().stage("entering");
     let window_visible = world.query::<&Window>().iter(world).any(|w| w.visible);
     let network = world.resource::<crate::network::Network>();
     let remote = network.state();
