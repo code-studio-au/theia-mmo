@@ -51,7 +51,7 @@ jobs:
           if realm:
               profile = json.loads(realm)
               raw = json.dumps(profile, sort_keys=True, separators=(',', ':')).encode()
-              if hashlib.sha256(raw).hexdigest() != '3fcb87ecd5cb6b0f87d3e68685499e86b1d1f087f9eadb170917492cd29148a2':
+              if hashlib.sha256(raw).hexdigest() != 'a728a4e8f8ac0650cde70ff9cf6f626767a9ac9db7b95da5da685cdd3505f810':
                   raise ValueError('Unreviewed realm')
               if any(rows[name]['version'] != profile['realm']['client_version'] for name in clients):
                   raise ValueError('Realm and client versions differ')
