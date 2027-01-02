@@ -519,6 +519,7 @@ pub(super) fn rotate_keyboard(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sync(
     menu: Res<Menu>,
+    loading: Option<Res<crate::loading::State>>,
     preview: Res<preview::Preview>,
     mut commands: Commands,
     mut viewports: Query<&mut Visibility, With<ViewportNode>>,
@@ -546,6 +547,12 @@ pub(super) fn sync(
     mut cameras: Query<&mut Camera, With<FrontCamera>>,
     mut entered: Local<bool>,
 ) {
+    if loading.is_some_and(|state| state.phase == crate::loading::Phase::Failed) {
+        for mut camera in &mut cameras {
+            camera.is_active = false;
+        }
+        return;
+    }
     if menu.page == Page::Entering && *entered {
         return;
     }

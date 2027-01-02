@@ -1098,12 +1098,17 @@ impl RemotePawn {
             authority.filter(|p| frame.render.to_local(*p).is_some())
         }
     }
-    pub(crate) fn retarget(&mut self, to: GlobalPosition, interval: f32) -> f32 {
+    /// None marks a discontinuity. Buffered visuals must discard their
+    /// outstanding segments before presenting a teleport.
+    pub(crate) fn segment_distance(&self, to: GlobalPosition) -> Option<f64> {
         let a = self.to.metres();
         let b = to.metres();
         let distance = (b[0] - a[0]).hypot(b[2] - a[2]);
-        let discontinuity = distance > 64. || (b[1] - a[1]).abs() > 32.;
-        self.from = if discontinuity {
+        (distance <= 64. && (b[1] - a[1]).abs() <= 32.).then_some(distance)
+    }
+    pub(crate) fn retarget(&mut self, to: GlobalPosition, interval: f32) -> f32 {
+        let distance = self.segment_distance(to);
+        self.from = if distance.is_none() {
             to
         } else {
             self.global_sample()
@@ -1111,11 +1116,7 @@ impl RemotePawn {
         self.to = to;
         self.elapsed = 0.;
         self.duration = interval.clamp(1. / 120., 0.25);
-        if discontinuity {
-            0.
-        } else {
-            distance as f32 / interval.max(1. / 120.)
-        }
+        distance.unwrap_or(0.) as f32 / interval.max(1. / 120.)
     }
     fn sample(&self, frame: &crate::floating_origin::Frame) -> Vec3 {
         frame

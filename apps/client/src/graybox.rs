@@ -712,6 +712,11 @@ fn report(
             mesh_bytes as f64 / 1048576.
         );
     }
+    if cfg!(feature = "public-client") && std::env::var_os("THEIA_GRAYBOX_PROFILE").is_none() {
+        gray.frames.clear();
+        gray.last_report = Instant::now();
+        return;
+    }
     eprintln!(
         "{}",
         serde_json::json!({"graybox":{"render_motion":gray.render_motion,"saved_terrain": gray.saved.as_ref().map(|s| s.stats()),"seconds":gray.started.elapsed().as_secs_f64(),"position":p,"rendered_position":gray.last_render.map(|p|p.metres()),"rendered_forward":pawn.single().ok().map(|(t,_)|(t.rotation*Vec3::NEG_Z).xz().to_array()),"visual_mode":gray.view.name(),"visual_limit":gray.view.budget(),"resident":resident,"visible":visible,"loaded":gray.loaded,"unloaded":gray.unloaded,"patches":gray.patches,"visited":gray.visited.len(),"max_resident":gray.max_resident,"mesh_bytes":mesh_bytes,"mean_ms":mean,"p95_ms":p95,"frame_count":gray.frames.len(),"mesh_assets":meshes.len(),"gpu_mesh_assets":gray.gpu_mesh_assets,"probes":gray.probes,"moving_frames":gray.moving_frames,"held_frames":gray.held_frames,"max_ground_error":gray.max_ground_error,"pose_changes":gray.pose_changes,"rebases":frame.revision,"minimap":minimap.as_deref()}})

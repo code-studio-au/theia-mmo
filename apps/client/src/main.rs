@@ -76,6 +76,7 @@ use std::time::Duration;
 const PUBLIC_ENTRY_ERROR: &str = "Start Theia Online from the launcher to sign in";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    eprintln!("theia_startup phase=executable");
     let mut args: Vec<_> = std::env::args().skip(1).collect();
     if cfg!(feature = "public-client")
         && !args
@@ -167,7 +168,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("Missing saved terrain directory".into());
         }
         Some(std::sync::Arc::new(
-            theia_network::saved_terrain::Store::open(std::path::Path::new(&args.remove(i)))
+            theia_network::saved_terrain::Store::open_client(std::path::Path::new(&args.remove(i)))
                 .map_err(|e| e.to_string())?,
         ))
     } else {
@@ -180,8 +181,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("Missing authored world directory".into());
         }
         let directory = std::path::PathBuf::from(args.remove(i));
-        let store =
-            theia_network::authored_world::Store::open(&directory).map_err(|e| e.to_string())?;
+        eprintln!("theia_startup phase=terrain");
+        let store = theia_network::authored_world::Store::open_client(&directory)
+            .map_err(|e| e.to_string())?;
+        eprintln!("theia_startup phase=verified");
         loading_artwork = loading::Artwork::for_package(&directory).map_err(|e| e.to_string())?;
         Some(std::sync::Arc::new(store))
     } else {
@@ -1048,6 +1051,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("Game front end requires the prepared modular hero player assets".into());
     }
+    eprintln!("theia_startup phase=assets");
     let mut app = App::new();
     let sidekick_players = sidekick_avatar::register(&mut app, &mut args)?;
     if let Some(references) = &references
@@ -1516,6 +1520,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .before(bevy::transform::TransformSystems::Propagate),
             );
     }
+    eprintln!("theia_startup phase=renderer");
     creature_assets.install(&mut app);
     app.insert_resource(ClearColor(Color::srgb(0.16, 0.23, 0.33)))
         .insert_resource(Time::<Fixed>::from_hz(60.))
@@ -1688,6 +1693,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sidekick_customiser::install_game(&mut app);
         }
     }
+    eprintln!("theia_startup phase=window");
     match app.run() {
         AppExit::Success => Ok(()),
         AppExit::Error(code) => Err(format!("Client exited with code {code}").into()),
