@@ -42,7 +42,17 @@ impl CaptureReady {
         *self = Self::default();
     }
 }
-fn observe(mut main: ResMut<MainWorld>, pipelines: Res<PipelineCache>) {
+#[derive(Default)]
+struct StartupTrace {
+    last_report: Option<std::time::Instant>,
+    finished: bool,
+}
+
+fn observe(
+    mut main: ResMut<MainWorld>,
+    pipelines: Res<PipelineCache>,
+    mut trace: Local<StartupTrace>,
+) {
     let retrying = pipelines
         .pipelines()
         .filter(|p| matches!(&p.state, CachedPipelineState::Err(error) if !terminal_error(error)))
@@ -67,6 +77,23 @@ fn observe(mut main: ResMut<MainWorld>, pipelines: Res<PipelineCache>) {
             }
         }
         ready.record(pending, failed, compiled);
+        // Report only initial pipeline preparation, without account or world
+        // data. A native retest can distinguish a renderer wait from a stall
+        // before or after the renderer begins extracting frames.
+        if !trace.finished {
+            if ready.ready() {
+                info!("Startup renderer ready: {compiled} compiled pipelines");
+                trace.finished = true;
+            } else if trace
+                .last_report
+                .is_none_or(|last| last.elapsed().as_secs() >= 5)
+            {
+                info!(
+                    "Startup renderer: {pending} pending, {retrying} retrying, {failed} failed, {compiled} compiled"
+                );
+                trace.last_report = Some(std::time::Instant::now());
+            }
+        }
     }
 }
 fn terminal_error(error: &ShaderCacheError) -> bool {

@@ -131,7 +131,9 @@ pub(super) fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, m
             Camera2d,
             Camera {
                 order: 1100,
-                clear_color: ClearColorConfig::None,
+                // The title camera owns the surface before its artwork loads.
+                // Clear to a deterministic dark backdrop on the first frame.
+                clear_color: ClearColorConfig::Custom(Color::srgb(0.035, 0.028, 0.023)),
                 ..default()
             },
             bevy::camera::visibility::RenderLayers::none(),

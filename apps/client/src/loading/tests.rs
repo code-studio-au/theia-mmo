@@ -541,3 +541,26 @@ fn native_window_waits_for_rendered_loading_then_relinquishes_visibility() {
     app.update();
     assert!(!app.world().get::<Window>(window).unwrap().visible);
 }
+
+#[test]
+fn initially_visible_window_is_not_reopened_by_renderer_gate() {
+    let mut app = App::new();
+    app.init_resource::<State>()
+        .init_resource::<crate::capture_ready::CaptureReady>()
+        .add_systems(Last, presentation::reveal);
+    let window = app
+        .world_mut()
+        .spawn(Window {
+            visible: true,
+            ..default()
+        })
+        .id();
+    app.update();
+    assert!(app.world().get::<Window>(window).unwrap().visible);
+    app.world_mut().get_mut::<Window>(window).unwrap().visible = false;
+    app.world_mut()
+        .resource_mut::<crate::capture_ready::CaptureReady>()
+        .clear_frames = 3;
+    app.update();
+    assert!(!app.world().get::<Window>(window).unwrap().visible);
+}
